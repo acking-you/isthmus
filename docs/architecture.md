@@ -236,11 +236,14 @@ to be sent. The Runner (`ui/macos/Runner`)
 makes the app a menu-bar agent (`LSUIElement`), keeps a single instance,
 routes SIGTERM to AppKit, and calls `isthmus_shutdown` from
 `applicationWillTerminate`; its Info.plist declares the Local Network use
-and the `_isthmus._tcp` service. On Windows (`ui/windows`) the app shows
-the Devices and Settings pages only, keeps the native title bar, and lives
-in the notification area; `ui/windows/packaging` and
-`ui/distribute_options.yaml` make its installer with fastforge and Inno
-Setup.
+and the `_isthmus._tcp` service. Only the main window returns on reopen.
+The Windows app shows Devices and Settings and draws its own caption
+buttons. Its runner owns the notification-area icon, consumes `WM_CLOSE`
+before Flutter's exit path and restores the existing window on a second
+launch. Both runners handle `isthmus/window` and `isthmus/notifier`
+on the platform thread. See the [app contracts](../ui/README.md).
+`ui/windows/packaging` and `ui/distribute_options.yaml` make the installer
+with fastforge and Inno Setup.
 
 ## Development workflow
 

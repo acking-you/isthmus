@@ -27,12 +27,18 @@ Rules the code keeps:
 
 - The settings model keeps the raw JSON and edits a copy of it, so keys a
   newer library writes survive this app.
-- The window starts hidden (`MainFlutterWindow.swift`); the app shows it on
-  first run, while Accessibility is missing, or when the service did not
-  start. Closing hides it. Quitting goes through
-  `ServicesBinding.instance.exitApplication(AppExitType.required)`, never
-  `dart:io` `exit()`, which would skip `applicationWillTerminate` and leave
-  the keyboard remapped.
+- macOS starts hidden and opens on first run, missing Accessibility or a
+  service error. The menu, a second launch, the Dock and notification clicks
+  present only `MainFlutterWindow`. Quit goes through AppKit so
+  `applicationWillTerminate` restores the keyboard.
+- Windows shows the first frame. Its runner owns the tray icon and handles
+  close before Flutter asks to exit. If Explorer cannot display the icon,
+  close minimizes instead. Only Quit and the updater shut down the service.
+  A second launch of the same executable with the same data directory
+  reopens the existing window.
+- The `isthmus/window` channel presents the main window on both platforms.
+  macOS also handles `hide`. On Windows, `setTrayMenu` supplies localized
+  labels and state. The runner sends `toggleAwake` and `quit` back to Dart.
 - Files dropped anywhere on the window wait in `LinkStore.staged` until a
   device's Send button takes them; the drop target attaches to the native
   window only (`windowReady` set), so widget tests never reach the plugin.
@@ -51,10 +57,23 @@ From `ui/`:
 ```bash
 flutter pub get
 flutter gen-l10n                 # l10n_untranslated.json must stay {}
-dart format --output=none --set-exit-if-changed lib test tool
+dart format --output=none --set-exit-if-changed lib test tool integration_test
 flutter analyze --no-fatal-infos
 flutter test
 grep -rnE '\bIcons\.' lib        # must find nothing
+```
+
+Run the desktop regression on the matching host. It uses fake services,
+in-memory preferences and the real window, including a second launch. On
+macOS stage the library for Xcode and use a separate local bundle.
+
+```bash
+# macOS
+make -C .. build-isthmus-ffi-macos-debug
+FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX=-local flutter test integration_test/tray_test.dart -d macos
+
+# Windows
+flutter test integration_test/tray_test.dart -d windows
 ```
 
 `ISTHMUS_UI_PREVIEW_DIR=/tmp/isthmus flutter test test/preview_test.dart`
