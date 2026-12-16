@@ -25,10 +25,10 @@ bool TrayIcon::Ensure(HWND window) const {
   auto data = Icon(window);
   data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
   data.uCallbackMessage = kCallback;
-  data.hIcon = static_cast<HICON>(::LoadImageW(
-      ::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_TRAY_ICON), IMAGE_ICON,
-      ::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON),
-      LR_SHARED));
+  data.hIcon = static_cast<HICON>(
+      ::LoadImageW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_TRAY_ICON),
+                   IMAGE_ICON, ::GetSystemMetrics(SM_CXSMICON),
+                   ::GetSystemMetrics(SM_CYSMICON), LR_SHARED));
   if (!data.hIcon) return false;
   StringCchCopyW(data.szTip, ARRAYSIZE(data.szTip), status.c_str());
   if (::Shell_NotifyIconW(NIM_MODIFY, &data)) return true;
@@ -60,6 +60,7 @@ TrayIcon::Action TrayIcon::OnEvent(HWND window, WPARAM wparam,
                                    LPARAM lparam) const {
   if (HIWORD(lparam) == kIconId) {
     switch (LOWORD(lparam)) {
+      case WM_LBUTTONUP:
       case NIN_SELECT:
       case NIN_KEYSELECT:
       case NIN_BALLOONUSERCLICK:
@@ -67,7 +68,7 @@ TrayIcon::Action TrayIcon::OnEvent(HWND window, WPARAM wparam,
       case WM_CONTEXTMENU:
         return ShowMenu(window, {GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam)});
     }
-  } else if (wparam == kIconId) {
+  } else if (!HIWORD(lparam) && wparam == kIconId) {
     // Explorer uses the legacy layout if NIM_SETVERSION failed.
     if (lparam == WM_LBUTTONUP || lparam == NIN_BALLOONUSERCLICK) {
       return Action::kOpen;

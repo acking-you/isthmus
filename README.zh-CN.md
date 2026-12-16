@@ -100,7 +100,7 @@ hidutil property --set '{"UserKeyMapping":[]}'   # 手动清除所有键位映�
 
 拔下再插上键盘或鼠标，或者重启 Mac，同样会清除 Isthmus 设置的一切。
 
-**在 PC 上**，Windows 版提供文件互传和防休眠：从 [Releases](https://github.com/acking-you/isthmus/releases) 运行 `Isthmus-windows-x86_64-setup.exe` 一键安装（之后可在应用内自动更新），或解压免安装的 `Isthmus-windows-x86_64.zip`。关闭窗口后，Isthmus 会继续运行。单击托盘图标，或再次启动同一份应用，就能回到原来的页面。右键单击图标可打开菜单或退出。如果系统无法显示托盘图标，窗口会最小化到任务栏。
+**在 PC 上**，Windows 版提供文件互传和防休眠：从 [Releases](https://github.com/acking-you/isthmus/releases) 运行 `Isthmus-windows-x86_64-setup.exe` 一键安装（之后可在应用内自动更新），或解压免安装的 `Isthmus-windows-x86_64.zip`。关闭窗口后，Isthmus 会继续运行。单击托盘图标，或再次启动同一份应用，就能回到原来的页面。右键单击图标可打开菜单或退出。如果系统无法显示托盘图标，窗口会最小化到任务栏。断开显示器后，再次打开应用会把屏幕外的窗口移回可用的显示器。
 
 在 PowerShell 中构建 Windows 版需要 Rust、Flutter 和 Visual Studio 的 C++ 工具。
 

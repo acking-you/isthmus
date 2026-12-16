@@ -16,6 +16,7 @@ import 'package:isthmus_ui/src/common/tray/tray_service.dart';
 import 'package:isthmus_ui/src/shell/app_prefs.dart';
 import 'package:isthmus_ui/src/shell/window_chrome.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tray_manager/tray_manager.dart' show MenuItem;
 import 'package:window_manager/window_manager.dart';
@@ -77,10 +78,16 @@ Future<void> _restored(WidgetTester tester, FakeIsthmusApi api) async {
   expect(api.calls, isNot(contains('shutdown')));
 }
 
+/// Check both native window state and the content that must survive a close.
 void main() {
   // If handoff regresses, never recursively launch the suite.
   if (Platform.environment.containsKey('ISTHMUS_TEST_RELAUNCH')) return;
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // A desktop accessibility client can first request semantics mid-test.
+  // Enable them before Flutter counts handles, keeping the native request
+  // stable while still checking for any handles leaked by the app.
+  binding.platformDispatcher.semanticsEnabledTestValue = true;
+  tearDownAll(binding.platformDispatcher.clearSemanticsEnabledTestValue);
 
   testWidgets('closing and reopening keeps the desktop app responsive', (
     tester,
@@ -112,7 +119,7 @@ void main() {
       await windowManager.close();
     }
     await _until('the window to hide', () async => !await _shown());
-    api.calls.clear();
+    api.calls.removeWhere((op) => op == 'status');
 
     if (Platform.isWindows) {
       await SystemNotice.show(
@@ -122,7 +129,7 @@ void main() {
       );
       await _trayEvent(0x404); // NIN_BALLOONTIMEOUT
       expect(await _shown(), isFalse);
-      await _trayEvent(0x400); // NIN_SELECT
+      await _trayEvent(0x202); // WM_LBUTTONUP
     } else {
       TrayService.instance.onTrayMenuItemClick(MenuItem(key: 'open'));
     }
@@ -135,21 +142,31 @@ void main() {
     // A second launch restores the same page, even after minimizing.
     await windowManager.minimize();
     await _until('minimization', windowManager.isMinimized);
-    api.calls.clear();
+    api.calls.removeWhere((op) => op == 'status');
     await _launchAgain();
     await _restored(tester, api);
     expect(find.byKey(const Key('settings-list')), findsOneWidget);
 
-    // Close a second time to catch a listener released by the first close.
+    // A display can disappear while the window is hidden. Give the window
+    // a position beyond every current screen, as on a disconnected monitor.
     await windowManager.close();
     await _until('the second close', () async => !await _shown());
-    api.calls.clear();
+    final screens = [
+      for (final display in await screenRetriever.getAllDisplays())
+        (display.visiblePosition ?? Offset.zero) &
+            (display.visibleSize ?? display.size),
+    ];
+    final desktop = screens.reduce((a, b) => a.expandToInclude(b));
+    await windowManager.setPosition(desktop.centerRight + const Offset(200, 0));
+    api.calls.removeWhere((op) => op == 'status');
     if (Platform.isWindows) {
       await _trayEvent(0x405); // NIN_BALLOONUSERCLICK
     } else {
       await _launchAgain();
     }
     await _restored(tester, api);
+    final bounds = await windowManager.getBounds();
+    expect(screens.any(bounds.overlaps), isTrue, reason: 'offscreen $bounds');
     expect(find.byKey(const Key('settings-list')), findsOneWidget);
   }, skip: !Platform.isWindows && !Platform.isMacOS);
 }

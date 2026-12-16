@@ -10,15 +10,15 @@
 
 namespace {
 
-// A shortcut, a portable copy and a local build may coexist. Only hand
-// off to this executable using this data directory in this desktop session.
+// Keep local and portable copies independent. A shortcut hands off to the
+// same executable and data directory in this desktop session.
 std::wstring InstanceKey() {
   std::wstring path(32768, L'\0');
   path.resize(::GetModuleFileNameW(nullptr, path.data(),
                                    static_cast<DWORD>(path.size())));
   std::wstring data(32768, L'\0');
   data.resize(::GetEnvironmentVariableW(L"ISTHMUS_DATA_DIR", data.data(),
-                                         static_cast<DWORD>(data.size())));
+                                        static_cast<DWORD>(data.size())));
   path += L"|" + data;
   ::CharLowerBuffW(path.data(), static_cast<DWORD>(path.size()));
   return L"Local\\dev.acking.isthmus." +
@@ -51,7 +51,8 @@ class LaunchGuard {
 
 bool Reopen(const std::wstring& key) {
   HWND window = nullptr;
-  while ((window = ::FindWindowExW(nullptr, window, nullptr, nullptr)) != nullptr) {
+  while ((window = ::FindWindowExW(nullptr, window, Win32Window::kClassName,
+                                   nullptr)) != nullptr) {
     if (!::GetPropW(window, key.c_str())) continue;
     DWORD owner = 0;
     ::GetWindowThreadProcessId(window, &owner);
@@ -64,8 +65,7 @@ bool Reopen(const std::wstring& key) {
 int Run() {
   flutter::DartProject project(L"data");
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
+  std::vector<std::string> command_line_arguments = GetCommandLineArguments();
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
@@ -102,7 +102,7 @@ int Run() {
 }  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
-                      _In_ wchar_t *command_line, _In_ int show_command) {
+                      _In_ wchar_t* command_line, _In_ int show_command) {
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }

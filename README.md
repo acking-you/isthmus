@@ -194,7 +194,8 @@ and keeps it up to date, or unzip the portable `Isthmus-windows-x86_64.zip`.
 Closing the window keeps Isthmus running. Click its notification-area icon
 to bring it back, or launch the same copy again. Right-click the icon to
 open the menu or quit. If Windows cannot show the icon, the window minimizes
-to the taskbar.
+to the taskbar. If you disconnect a display, reopening brings a window left
+offscreen back to an available display.
 
 Build it in PowerShell with Rust, Flutter and Visual Studio's C++ tools.
 

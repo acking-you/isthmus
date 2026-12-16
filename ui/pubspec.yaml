@@ -53,9 +53,10 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  # The real app on a real Windows runner in CI (integration_test/).
+  # Desktop runners and the displays on which a window can be reached.
   integration_test:
     sdk: flutter
+  screen_retriever: ^0.2.2
   # The recommended lint set, activated in analysis_options.yaml.
   flutter_lints: ^6.0.0
 

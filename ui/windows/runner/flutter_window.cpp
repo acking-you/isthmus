@@ -2,6 +2,7 @@
 
 #include <flutter/standard_method_codec.h>
 
+#include <algorithm>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -18,11 +19,31 @@ std::wstring Utf16(const std::string& utf8) {
   return wide;
 }
 
-std::wstring StringArgument(const flutter::EncodableMap& args, const char* key) {
+std::wstring StringArgument(const flutter::EncodableMap& args,
+                            const char* key) {
   auto found = args.find(flutter::EncodableValue(key));
   if (found == args.end()) return {};
   const auto* value = std::get_if<std::string>(&found->second);
   return value ? Utf16(*value) : std::wstring();
+}
+
+// A window can outlive the display that used to contain it. Preserve every
+// placement still on a monitor, including negative coordinates.
+void RecoverOffscreenWindow(HWND window) {
+  if (::MonitorFromWindow(window, MONITOR_DEFAULTTONULL)) return;
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  RECT bounds{};
+  const auto nearest = ::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+  if (!::GetMonitorInfoW(nearest, &info) || !::GetWindowRect(window, &bounds)) {
+    return;
+  }
+  const RECT& work = info.rcWork;
+  const LONG dx = (work.right - work.left) - (bounds.right - bounds.left);
+  const LONG dy = (work.bottom - work.top) - (bounds.bottom - bounds.top);
+  ::SetWindowPos(window, nullptr, work.left + std::max(0L, dx / 2),
+                 work.top + std::max(0L, dy / 2), 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 }  // namespace
@@ -82,7 +103,8 @@ bool FlutterWindow::OnCreate() {
   // WinRT toast thread used to freeze the app when a banner disappeared.
   notifier_channel_ =
       std::make_unique<Channel>(messenger, "isthmus/notifier", codec);
-  notifier_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+  notifier_channel_->SetMethodCallHandler([this](const auto& call,
+                                                 auto result) {
     if (call.method_name() != "notify") {
       result->NotImplemented();
       return;
@@ -97,9 +119,7 @@ bool FlutterWindow::OnCreate() {
     result->Success(flutter::EncodableValue(shown));
   });
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
-  });
+  flutter_controller_->engine()->SetNextFrameCallback([this]() { Show(); });
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the
@@ -112,13 +132,20 @@ bool FlutterWindow::OnCreate() {
 // Restore a minimized window without losing a maximized window's placement.
 void FlutterWindow::Open(bool user_requested) {
   HWND window = GetHandle();
-  ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  // A second launch or icon activation can arrive inside TrackPopupMenu.
+  // Stop tracking before restoring the window, even for an inactive owner.
+  if (user_requested) ::EndMenu();
+  if (!::IsWindowVisible(window) || ::IsIconic(window)) {
+    ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  }
+  RecoverOffscreenWindow(window);
+  if (::GetForegroundWindow() == window) return;
   if (!::SetForegroundWindow(window) && user_requested) {
     // Windows can deny keyboard focus (e.g. an accessibility invocation
     // through Explorer). Surface the requested window at the top of the
     // ordinary stack, leaving focus and the user's topmost windows alone.
-    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
-                           SWP_NOOWNERZORDER;
+    constexpr UINT flags =
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
     ::SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, flags);
     ::SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
   }
@@ -169,7 +196,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     tray_.Remove(hwnd);
   } else if ((taskbar_created_ && message == taskbar_created_) ||
              (message == WM_POWERBROADCAST &&
-              (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND))) {
+              (wparam == PBT_APMRESUMEAUTOMATIC ||
+               wparam == PBT_APMRESUMESUSPEND))) {
     if (!tray_.Ensure(hwnd) && !::IsWindowVisible(hwnd)) {
       ::ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
     }
