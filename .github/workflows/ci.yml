@@ -107,6 +107,9 @@ jobs:
         env:
           FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX: -local
         run: flutter test integration_test/tray_test.dart -d ${{ matrix.platform }}
+      - name: Quit exits cleanly after the Windows host hides
+        if: matrix.platform == 'windows'
+        run: pwsh -NoProfile -File integration_test/windows_exit.ps1
 
   app:
     runs-on: ubuntu-latest

@@ -74,6 +74,7 @@ FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX=-local flutter test integration_test/tray_tes
 
 # Windows
 flutter test integration_test/tray_test.dart -d windows
+pwsh -NoProfile -File integration_test/windows_exit.ps1  # checks the process exit code
 ```
 
 `ISTHMUS_UI_PREVIEW_DIR=/tmp/isthmus flutter test test/preview_test.dart`
