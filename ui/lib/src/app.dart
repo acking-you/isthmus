@@ -22,6 +22,7 @@ import 'package:isthmus_ui/src/pages/settings_page.dart';
 import 'package:isthmus_ui/src/shell/app_prefs.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/shell/app_shell.dart';
+import 'package:isthmus_ui/src/shell/window_chrome.dart' show desktopWindow;
 import 'package:isthmus_ui/src/state/app_store.dart';
 import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/theme/motion.dart';
@@ -326,17 +327,11 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
 
   void _startDesktop() {
     _lifecycle = AppLifecycleListener(
-      // Command-Q and the Dock's Quit ask here on a Mac; Rust puts the system
-      // back in the Runner's applicationWillTerminate, which runs once this
-      // answers. On Windows, Flutter asks here when the window is closed too,
-      // before window_manager's close reaches onWindowClose: that is a trip
-      // to the notification area, never a quit, so it is cancelled with
-      // nothing torn down. Answering "exit" there released the tray and the
-      // library while preventClose kept the process alive, and the app no
-      // longer answered anything. Only the tray's Quit (`_quit`) quits.
+      // AppKit asks here before quitting. The Windows runner consumes
+      // WM_CLOSE itself. Never tear down a resident service for a
+      // cancellable exit request on Windows.
       onExitRequested: () async {
-        if (!Platform.isMacOS && _quitting == null) {
-          await _hideWindow();
+        if (Platform.isWindows && _quitting == null) {
           return AppExitResponse.cancel;
         }
         _prepareToQuit();
@@ -349,7 +344,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
 
   Future<void> _startTray() async {
     try {
-      await windowManager.setPreventClose(true);
+      if (Platform.isMacOS) await windowManager.setPreventClose(true);
       await TrayService.instance.initialize(
         view: _trayView(),
         onOpen: () => unawaited(_showWindow()),
@@ -421,38 +416,43 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     );
   }
 
-  /// Show the window, with a Dock icon while it shows.
+  /// All entry points use the runner's main-window restoration path.
   Future<void> _showWindow() async {
     try {
-      await windowManager.setSkipTaskbar(false);
-      if (await windowManager.isMinimized()) await windowManager.restore();
-      await windowManager.show();
-      await windowManager.focus();
+      await desktopWindow.invokeMethod<void>('show');
+      if (!mounted) return;
+      _store.setVisible(true);
+      unawaited(_prefs.markOnboarded());
     } catch (error) {
       debugPrint('Could not show the window: $error');
     }
-    _store.setVisible(true);
-    unawaited(_prefs.markOnboarded());
   }
 
-  /// Hide the window and its Dock icon: Isthmus lives in the menu bar.
-  Future<void> _hideWindow() async {
-    _store.setVisible(false);
+  /// On a Mac closing hides the window and removes its Dock icon together.
+  @override
+  void onWindowClose() async {
+    if (!Platform.isMacOS) return;
     try {
-      await windowManager.hide();
-      await windowManager.setSkipTaskbar(true);
+      await desktopWindow.invokeMethod<void>('hide');
+      if (mounted) _store.setVisible(false);
     } catch (error) {
       debugPrint('Could not hide the window: $error');
     }
   }
 
+  /// A hidden Windows owner can receive focus just for its tray menu.
+  /// Track actual visibility there so right-clicks never restart polling.
   @override
-  void onWindowClose() => unawaited(_hideWindow());
-
-  // The Runner also brings the window back by itself (reopening the app, a
-  // second copy handing over); focus is how Dart hears of it.
-  @override
-  void onWindowFocus() => _store.setVisible(true);
+  void onWindowEvent(String eventName) {
+    switch (eventName) {
+      case 'hide' || 'minimize':
+        _store.setVisible(false);
+      case 'show' || 'restore' || 'maximize':
+        _store.setVisible(true);
+      case 'focus' when Platform.isMacOS:
+        _store.setVisible(true);
+    }
+  }
 
   /// Let go of the tray and the library's callback. Never throws: nothing
   /// may stand between a quit and AppKit's terminate.

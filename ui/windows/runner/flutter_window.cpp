@@ -1,19 +1,12 @@
 #include "flutter_window.h"
 
 #include <flutter/standard_method_codec.h>
-#include <shellapi.h>
-#include <strsafe.h>
 
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
 
 namespace {
-
-// The id tray_manager gives the app's notification-area icon on the main
-// window (tray_manager_plugin.cpp, nid.uID). A balloon is shown on that
-// icon rather than on a second one.
-constexpr UINT kTrayIconId = 1;
 
 std::wstring Utf16(const std::string& utf8) {
   if (utf8.empty()) return std::wstring();
@@ -25,11 +18,11 @@ std::wstring Utf16(const std::string& utf8) {
   return wide;
 }
 
-std::string StringArgument(const flutter::EncodableMap& args, const char* key) {
+std::wstring StringArgument(const flutter::EncodableMap& args, const char* key) {
   auto found = args.find(flutter::EncodableValue(key));
-  if (found == args.end()) return std::string();
+  if (found == args.end()) return {};
   const auto* value = std::get_if<std::string>(&found->second);
-  return value ? *value : std::string();
+  return value ? Utf16(*value) : std::wstring();
 }
 
 }  // namespace
@@ -57,32 +50,52 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  // Notifications while the window is hidden: Dart's SystemNotice calls
-  // "notify" with a title and a body. The handler runs on the platform
-  // thread, as every channel call must; local_notifier, used before, called
-  // Flutter from WinRT's toast threads, which froze the app once a toast
-  // shown while it waited in the tray was dismissed.
+  auto* messenger = flutter_controller_->engine()->messenger();
+  const auto* codec = &flutter::StandardMethodCodec::GetInstance();
+  window_channel_ =
+      std::make_unique<Channel>(messenger, "isthmus/window", codec);
+  window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "show") {
+      Open(false);
+      result->Success();
+    } else if (call.method_name() == "setTrayMenu") {
+      const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+      if (!args) {
+        result->Error("bad-arguments", "setTrayMenu takes a map");
+        return;
+      }
+      tray_.status = StringArgument(*args, "status");
+      tray_.awake_label = StringArgument(*args, "awakeLabel");
+      tray_.open_label = StringArgument(*args, "openLabel");
+      tray_.quit_label = StringArgument(*args, "quitLabel");
+      const auto awake = args->find(flutter::EncodableValue("awake"));
+      tray_.awake = awake != args->end() &&
+                    awake->second == flutter::EncodableValue(true);
+      tray_.Ensure(GetHandle());
+      result->Success();
+    } else {
+      result->NotImplemented();
+    }
+  });
+
+  // Keep notifications on the platform thread. Calling Flutter from a
+  // WinRT toast thread used to freeze the app when a banner disappeared.
   notifier_channel_ =
-      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-          flutter_controller_->engine()->messenger(), "isthmus/notifier",
-          &flutter::StandardMethodCodec::GetInstance());
-  notifier_channel_->SetMethodCallHandler(
-      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
-             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
-                 result) {
-        if (call.method_name() != "notify") {
-          result->NotImplemented();
-          return;
-        }
-        const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
-        if (args == nullptr) {
-          result->Error("bad-arguments", "notify takes a map");
-          return;
-        }
-        bool shown =
-            ShowBalloon(StringArgument(*args, "title"), StringArgument(*args, "body"));
-        result->Success(flutter::EncodableValue(shown));
-      });
+      std::make_unique<Channel>(messenger, "isthmus/notifier", codec);
+  notifier_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() != "notify") {
+      result->NotImplemented();
+      return;
+    }
+    const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+    if (!args) {
+      result->Error("bad-arguments", "notify takes a map");
+      return;
+    }
+    const bool shown = tray_.Notify(GetHandle(), StringArgument(*args, "title"),
+                                    StringArgument(*args, "body"));
+    result->Success(flutter::EncodableValue(shown));
+  });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -96,29 +109,41 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
-bool FlutterWindow::ShowBalloon(const std::string& title,
-                                const std::string& body) {
-  // Windows 10 and 11 show a notification-area balloon as a notification,
-  // under the app's name; NIIF_RESPECT_QUIET_TIME holds it back during the
-  // first hour after sign-in and in Focus. Nothing else of the icon changes.
-  NOTIFYICONDATAW nid = {};
-  nid.cbSize = sizeof(nid);
-  nid.hWnd = GetHandle();
-  nid.uID = kTrayIconId;
-  nid.uFlags = NIF_INFO;
-  nid.dwInfoFlags = NIIF_NONE | NIIF_RESPECT_QUIET_TIME;
-  StringCchCopyW(nid.szInfoTitle, ARRAYSIZE(nid.szInfoTitle),
-                 Utf16(title).c_str());
-  StringCchCopyW(nid.szInfo, ARRAYSIZE(nid.szInfo), Utf16(body).c_str());
-  return ::Shell_NotifyIconW(NIM_MODIFY, &nid) != FALSE;
+// Restore a minimized window without losing a maximized window's placement.
+void FlutterWindow::Open(bool user_requested) {
+  HWND window = GetHandle();
+  ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+  if (!::SetForegroundWindow(window) && user_requested) {
+    // Windows can deny keyboard focus (e.g. an accessibility invocation
+    // through Explorer). Surface the requested window at the top of the
+    // ordinary stack, leaving focus and the user's topmost windows alone.
+    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                           SWP_NOOWNERZORDER;
+    ::SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    ::SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+  }
+}
+
+void FlutterWindow::HandleTrayEvent(WPARAM wparam, LPARAM lparam) {
+  switch (tray_.OnEvent(GetHandle(), wparam, lparam)) {
+    case TrayIcon::Action::kOpen:
+      Open(true);
+      break;
+    case TrayIcon::Action::kToggleAwake:
+      window_channel_->InvokeMethod("toggleAwake", nullptr);
+      break;
+    case TrayIcon::Action::kQuit:
+      window_channel_->InvokeMethod("quit", nullptr);
+      break;
+    case TrayIcon::Action::kNone:
+      break;
+  }
 }
 
 void FlutterWindow::OnDestroy() {
+  window_channel_ = nullptr;
   notifier_channel_ = nullptr;
-  if (flutter_controller_) {
-    flutter_controller_ = nullptr;
-  }
-
+  flutter_controller_ = nullptr;
   Win32Window::OnDestroy();
 }
 
@@ -126,6 +151,30 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // A close must never reach Flutter's exit negotiation. Finish hiding
+  // synchronously so a following click cannot race a pending Dart hide.
+  if (message == WM_CLOSE) {
+    ::ShowWindow(hwnd, tray_.Ensure(hwnd) ? SW_HIDE : SW_MINIMIZE);
+    return 0;
+  }
+  if (message == kReopen) {
+    Open(true);
+    return 0;
+  }
+  if (message == TrayIcon::kCallback && window_channel_) {
+    HandleTrayEvent(wparam, lparam);
+    return 0;
+  }
+  if (message == WM_DESTROY) {
+    tray_.Remove(hwnd);
+  } else if ((taskbar_created_ && message == taskbar_created_) ||
+             (message == WM_POWERBROADCAST &&
+              (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND))) {
+    if (!tray_.Ensure(hwnd) && !::IsWindowVisible(hwnd)) {
+      ::ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+    }
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
@@ -136,10 +185,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
   }
 
-  switch (message) {
-    case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
-      break;
+  if (message == WM_FONTCHANGE && flutter_controller_) {
+    flutter_controller_->engine()->ReloadSystemFonts();
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);

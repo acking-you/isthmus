@@ -85,23 +85,19 @@ class AppDelegate: FlutterAppDelegate {
     _ sender: NSApplication,
     hasVisibleWindows flag: Bool
   ) -> Bool {
-    if !flag {
-      showMainWindow()
-    }
-    return true
+    // A visible helper panel says nothing about the main window.
+    showMainWindow()
+    return false
   }
 
   @objc private func showWindowRequested(_ notification: Notification) {
     showMainWindow()
   }
 
-  private func showMainWindow() {
-    NSApp.setActivationPolicy(.regular)
-    for window in NSApp.windows {
-      window.setIsVisible(true)
-      window.makeKeyAndOrderFront(self)
-    }
-    NSApp.activate(ignoringOtherApps: true)
+  /// Only the outlet in MainMenu.xib is an app window. Permission panels
+  /// and menus retained by AppKit must stay in their current state.
+  func showMainWindow() {
+    (mainFlutterWindow as? MainFlutterWindow)?.present()
   }
 
   /// Whether the quit being handled is loginwindow's for a logout, restart
