@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-17
 - On Windows, clicking the tray icon or a notification, choosing Open, or launching the same copy again brings back the existing window and page. A window left on a disconnected display returns to an available screen. Closing keeps the app running. If the notification area is unavailable, the window minimizes to the taskbar.
 - Quitting from the Windows tray now closes the app cleanly.
 - On macOS, Open, Dock reopen, notification clicks and a second launch restore the main window, including when minimized. Hidden permission panels stay hidden.
