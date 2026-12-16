@@ -152,7 +152,9 @@ make build-ui-macos-release   # builds the Rust library, then Isthmus.app
 open ui/build/macos/Build/Products/Release/Isthmus.app
 ```
 
-Isthmus appears in the menu bar, switched off: nothing changes yet.
+Isthmus appears in the menu bar, switched off. Closing the window keeps
+the app running. Choose Open from the menu bar or reopen the app to return
+to the same window.
 
 **2. Allow Accessibility** when Isthmus asks, in System Settings › Privacy &
 Security. macOS sometimes applies a new grant only after the app restarts;
@@ -189,8 +191,13 @@ clears everything Isthmus set.
 awake: run `Isthmus-windows-x86_64-setup.exe` from
 [Releases](https://github.com/acking-you/isthmus/releases), which installs it
 and keeps it up to date, or unzip the portable `Isthmus-windows-x86_64.zip`.
-To build it (with Rust, Flutter and Visual Studio's C++ tools, in
-PowerShell):
+Closing the window keeps Isthmus running. Click its notification-area icon
+to bring it back, or launch the same copy again. Right-click the icon to
+open the menu or quit. If Windows cannot show the icon, the window minimizes
+to the taskbar. If you disconnect a display, reopening brings a window left
+offscreen back to an available display.
+
+Build it in PowerShell with Rust, Flutter and Visual Studio's C++ tools.
 
 ```bash
 make build-ui-windows-release   # builds isthmus_ffi.dll, then Isthmus.exe

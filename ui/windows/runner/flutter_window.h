@@ -9,11 +9,14 @@
 #include <memory>
 #include <string>
 
+#include "tray_icon.h"
 #include "win32_window.h"
 
-// A window that does nothing but host a Flutter view.
+// The main window outlives trips to the notification area.
 class FlutterWindow : public Win32Window {
  public:
+  static constexpr UINT kReopen = WM_APP + 2;
+
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
@@ -32,13 +35,14 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
-  // "isthmus/notifier": notifications while the window waits in the
-  // notification area (ShowBalloon in flutter_window.cpp).
-  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
-      notifier_channel_;
+  using Channel = flutter::MethodChannel<flutter::EncodableValue>;
+  std::unique_ptr<Channel> window_channel_;
+  std::unique_ptr<Channel> notifier_channel_;
+  TrayIcon tray_;
+  const UINT taskbar_created_ = ::RegisterWindowMessageW(L"TaskbarCreated");
 
-  // Shows a notification from the app's own notification-area icon.
-  bool ShowBalloon(const std::string& title, const std::string& body);
+  void Open(bool user_requested);
+  void HandleTrayEvent(WPARAM wparam, LPARAM lparam);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

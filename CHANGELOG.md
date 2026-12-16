@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-17
+- On Windows, clicking the tray icon or a notification, choosing Open, or launching the same copy again brings back the existing window and page. A window left on a disconnected display returns to an available screen. Closing keeps the app running. If the notification area is unavailable, the window minimizes to the taskbar.
+- Quitting from the Windows tray now closes the app cleanly.
+- On macOS, Open, Dock reopen, notification clicks and a second launch restore the main window, including when minimized. Hidden permission panels stay hidden.
+
 ## [0.1.4] - 2026-11-23
 - On Windows the app answers again after its window is closed to the notification area; 0.1.3's notification fix did not reach this. Closing the window also makes Flutter ask whether to exit the app, and Isthmus answered as if quitting: it let go of the notification-area icon and the Rust library, while the window, kept from closing, stayed behind with nothing left to answer clicks. Closing the window now only hides it, and only Quit in the menu quits. The Windows test in CI now clicks the tray as Windows does, which is what let this through before.
 

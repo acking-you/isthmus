@@ -102,6 +102,12 @@ updates once by hand.
 
 ## Making a release
 
+Keep `version` first under `[workspace.package]`. Never reuse a tag or
+republish a version. Keep the installer AppId and update key stable.
+Change any future asset names together in `packageFor`, the release workflow
+and `ui_release_manifest.py`. Keep published names intact. Signing secrets
+belong in the repository's Actions settings and must stay out of the tree.
+
 1. Rename `## [Unreleased]` in `CHANGELOG.md` to the version, and set the
    same version in `Cargo.toml` (`[workspace.package]`) and `ui/pubspec.yaml`
    (raising its build number).

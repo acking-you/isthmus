@@ -55,4 +55,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
   ) {
     completionHandler([.banner])
   }
+
+  /// Only an explicit click opens Isthmus. A dismissed banner leaves it
+  /// in the menu bar. The notification center can call off the main queue.
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else {
+      completionHandler()
+      return
+    }
+    DispatchQueue.main.async {
+      (NSApp.delegate as? AppDelegate)?.showMainWindow()
+      completionHandler()
+    }
+  }
 }

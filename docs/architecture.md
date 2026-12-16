@@ -70,6 +70,65 @@ Later features (display alignment, keyboard and mouse across devices)
 become sibling crates on top of `isthmus-core`, and further `op`s of the
 same FFI export ([roadmap.md](roadmap.md)).
 
+## Compatibility contracts
+
+### Input and recovery
+
+- `instance.lock` gives one process control of the Mac, including across
+  release, `-local` and CLI builds. Other processes leave the system alone.
+  `link.lock` separately decides who can listen and advertise the device.
+- Journal each HID property in `journal.json` before writing it. On pause,
+  quit, user switch or startup after a crash, `journal::recover` restores
+  only values Isthmus still owns. Discard journals from another boot.
+  `hidmap::merge` preserves every non-modifier entry in `UserKeyMapping`.
+  `hidmap::profile_for` requires a running keyboard tap for the Windows
+  mapping so Ctrl+Q cannot accidentally quit an app.
+- Leave trackpads and Magic Mouse alone. Rewrite only notched wheel events
+  and apply pointer properties only to mouse services. Put each shortcut in
+  the portable input engine with a test and a row in both
+  [English](keyboard-and-mouse.md) and [Chinese](keyboard-and-mouse.zh-CN.md).
+- Bound every tap callback. Clone the snapshot `Arc` under the lock, then
+  release it. Replace snapshots whole. Pass-through allocates nothing.
+  Keep blocking work, Objective-C, AX and file calls off the tap. Send slow
+  actions to `isthmus-actions`. Tag synthetic events with `ISTHMUS_TAG` so the
+  tap passes them through. Release all held synthetic keys if the tap is
+  disabled and re-enable it on `kCGEventTapDisabledByTimeout`.
+
+### Data and protocols
+
+- Use atomic state replacement and report unreadable files. Preserve
+  unknown fields on rewrite with a `#[serde(flatten)] unknown` map. In
+  `settings.json` this applies at the root, in both input sections, in each
+  device entry and in each app rule. Add defaulted fields only to types
+  with this map. Keep the `Copy` types `ShortcutGroups` and `MouseProfile`
+  closed. Unknown settings variants must leave behavior unchanged.
+- Keep each FFI error code and change kind stable. Dart treats unknown
+  codes as `INTERNAL` and unknown changes as a request to refresh everything.
+  New operations use the [JSON ABI](#how-the-ui-talks-to-rust).
+  `isthmus_shutdown` is reserved for the Swift quit hook.
+- Peers on different versions must interoperate. Accept unknown fields,
+  messages and enum values with an inert fallback. Bump the preamble version
+  in `isthmus-link/src/wire.rs` for incompatible changes. Report unreadable
+  `peers.json` or `link-identity.json` and never silently regenerate keys.
+- Check every offered path with `files::safe_relative`. Stage the complete
+  transfer before making it visible. Send clipboard text only between
+  paired v2 peers with sharing enabled at both ends. Exclude concealed and
+  transient content. macOS also requires persistent permission before reading.
+
+### App and packaging
+
+Keep input pages, the restore and System Settings cards and the Windows
+habits menu item behind `hasInputPages` on macOS. The other platforms
+return `Unsupported` for input. Sharing, clipboard and keep-awake support
+both macOS and Windows.
+
+Keep the binary, library and bundle names stable across the Dart loader,
+xcconfigs, Xcode embed phase, Windows CMake files, build scripts, Makefile
+and ignore rules. Accessibility grants depend on `dev.acking.isthmus` and
+its `-local` variant. Windows places `isthmus_ffi.dll` from
+`ui/native/windows/x64` beside `Isthmus.exe`. See [updates](updates.md)
+for package names, installer identity and signing.
+
 ## Threads
 
 | Thread | Owns | Talks to others by |
@@ -177,20 +236,45 @@ to be sent. The Runner (`ui/macos/Runner`)
 makes the app a menu-bar agent (`LSUIElement`), keeps a single instance,
 routes SIGTERM to AppKit, and calls `isthmus_shutdown` from
 `applicationWillTerminate`; its Info.plist declares the Local Network use
-and the `_isthmus._tcp` service. On Windows (`ui/windows`) the app shows
-the Devices and Settings pages only, keeps the native title bar, and lives
-in the notification area; `ui/windows/packaging` and
-`ui/distribute_options.yaml` make its installer with fastforge and Inno
-Setup.
+and the `_isthmus._tcp` service. Only the main window returns on reopen.
+The Windows app shows Devices and Settings and draws its own caption
+buttons. Its runner owns the notification-area icon, consumes `WM_CLOSE`
+before Flutter's exit path and restores the existing window on a second
+launch. Both runners handle `isthmus/window` and `isthmus/notifier`
+on the platform thread. See the [app contracts](../ui/README.md).
+`ui/windows/packaging` and `ui/distribute_options.yaml` make the installer
+with fastforge and Inno Setup.
 
 ## Development workflow
 
+Run the checks for each layer you change. Report which platform behavior
+you exercised and what remains untested.
+
+```bash
+cargo fmt --all
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+make check-windows
+```
+
+`make check-windows` needs the `x86_64-pc-windows-msvc` target. Run the tests
+on Windows too, as [CI](../.github/workflows/ci.yml) does. File and power
+APIs behave differently there. Follow the [app checks](../ui/README.md#checks)
+from `ui/` for Flutter changes. Use `AppIcons` throughout.
+
+The runners need their respective desktops. The macOS tap needs Accessibility
+for the process running it. Cross-machine discovery needs Local Network
+access. If every LAN packet fails with `No route to host` from an agent's
+shell, verify discovery in the app or Terminal. Keep automated peer tests on
+loopback.
+
+### Local builds
+
 ```bash
 make build-isthmus-ffi-macos        # build and stage libisthmus_ffi.dylib
-cd ui && flutter run -d macos       # permissions then belong to the terminal
+(cd ui && flutter run -d macos)     # permissions then belong to the terminal
 make build-ui-macos-local           # Isthmus-local.app, its own TCC identity
 make build-isthmus-cli              # target/release/isthmus
-cargo test --workspace --all-features
-make check-windows                  # lint every crate for Windows, tests included
 cargo run -p isthmus-link --example peer -- "Test peer"   # a second device to pair with
 ```

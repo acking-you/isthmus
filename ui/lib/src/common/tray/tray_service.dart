@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:isthmus_ui/src/shell/window_chrome.dart' show desktopWindow;
 import 'package:tray_manager/tray_manager.dart';
 
 /// What the menu bar item shows, words included: the tray is not a widget,
@@ -28,7 +29,7 @@ typedef TrayView = ({
 /// One keyboard's mode checkbox in the menu.
 typedef TrayKeyboardMode = ({String id, String label, bool windows});
 
-/// The menu bar item: a template icon and a short menu.
+/// The menu bar item on macOS and the native tray menu on Windows.
 ///
 /// A template image is black plus alpha, and macOS tints it to match the menu
 /// bar: light in dark mode, dark in light mode, inverted while the item is
@@ -43,12 +44,7 @@ class TrayService with TrayListener {
   /// key and never resolves a resolution variant, then pins the image to
   /// 18 pt. The 2x file fills those points on Retina, and macOS scales it
   /// down cleanly on a 1x display.
-  ///
-  /// Windows has no template images and wants an `.ico`; it gets the app's
-  /// own colours, which read on a dark taskbar and a light one.
-  static String get iconAsset => Platform.isWindows
-      ? 'assets/tray/tray_icon.ico'
-      : 'assets/tray/tray_icon@2x.png';
+  static const iconAsset = 'assets/tray/tray_icon@2x.png';
 
   final TrayManager _tray = TrayManager.instance;
 
@@ -94,11 +90,13 @@ class TrayService with TrayListener {
     _onQuit = onQuit;
     if (_initialized) return update(view);
     _initialized = true;
-    _tray.addListener(this);
-    await _call(
-      () => _tray.setIcon(iconAsset, isTemplate: !Platform.isWindows),
-    );
-    await update(view);
+    if (Platform.isWindows) {
+      desktopWindow.setMethodCallHandler(_onWindowsAction);
+    } else {
+      _tray.addListener(this);
+      await _call(() => _tray.setIcon(iconAsset, isTemplate: true));
+    }
+    await update(_wanted ?? view);
   }
 
   /// Show [view]. Renders are serialized, and one wanted while the menu is
@@ -115,6 +113,20 @@ class TrayService with TrayListener {
         !_supported ||
         view == null ||
         _sameView(view, _rendered)) {
+      return;
+    }
+    if (Platform.isWindows) {
+      // The runner handles Open directly, even while Flutter is hidden.
+      await _call(
+        () => desktopWindow.invokeMethod<void>('setTrayMenu', {
+          'status': view.status,
+          'awakeLabel': view.awakeLabel,
+          'awake': view.awake,
+          'openLabel': view.openLabel,
+          'quitLabel': view.quitLabel,
+        }),
+      );
+      _rendered = view;
       return;
     }
     _statusItem.label = view.status;
@@ -162,16 +174,20 @@ class TrayService with TrayListener {
     }
   }
 
-  @override
-  void onTrayIconMouseDown() {
-    // A left click opens the menu, as every menu bar item does on macOS; on
-    // Windows it opens the window, and the menu is the right click's.
-    if (Platform.isWindows) {
-      _onOpen?.call();
-      return;
+  /// Only commands that change app state need to come back from Win32.
+  Future<void> _onWindowsAction(MethodCall call) async {
+    switch (call.method) {
+      case 'toggleAwake':
+        _onAwake?.call(!(_rendered?.awake ?? false));
+      case 'quit':
+        _onQuit?.call();
+      default:
+        throw MissingPluginException(call.method);
     }
-    _popUp();
   }
+
+  @override
+  void onTrayIconMouseDown() => _popUp();
 
   @override
   void onTrayIconRightMouseDown() => _popUp();
@@ -186,12 +202,7 @@ class TrayService with TrayListener {
     try {
       await _rendering;
       await _render();
-      // Windows dismisses a tray menu on an outside click only when its
-      // window is in front, so it is brought there first (a no-op on Mac).
-      await _call(
-        // ignore: deprecated_member_use
-        () => _tray.popUpContextMenu(bringAppToFront: Platform.isWindows),
-      );
+      await _call(() => _tray.popUpContextMenu());
     } finally {
       _menuOpen = false;
       final wanted = _wanted;
@@ -236,8 +247,13 @@ class TrayService with TrayListener {
   /// to end, and AppKit removes the item with it.
   void dispose() {
     if (!_initialized) return;
-    _tray.removeListener(this);
+    if (Platform.isWindows) {
+      desktopWindow.setMethodCallHandler(null);
+    } else {
+      _tray.removeListener(this);
+    }
     _initialized = false;
+    _wanted = null;
     _rendered = null;
   }
 }

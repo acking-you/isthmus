@@ -1,137 +1,172 @@
-/// The Windows app, run for real (CI's `windows-app` job): closing the
-/// window puts it in the notification area, and the tray's click brings it
-/// back drawing and answering. Up to 0.1.3 the app stopped responding at
-/// that point: closing the window also asked Flutter to exit the app, and
-/// the app's answer released the tray and the library.
-///
-/// Tray clicks arrive over tray_manager's platform channel, as the plugin's
-/// native side sends them, so a tray listener that was dropped is caught.
-///
-/// Windows only: on a Mac the tray's click opens its menu instead.
-///
-/// ```sh
-/// flutter test integration_test/tray_test.dart -d windows
-/// ```
+/// Runs the desktop runner and Flutter view with fake services. On macOS
+/// build with FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX=-local to keep the test
+/// separate from an installed app.
 library;
 
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:ffi';
+import 'dart:io' show Platform, Process;
 
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:isthmus_ui/src/app.dart';
 import 'package:isthmus_ui/src/common/system_notice.dart';
+import 'package:isthmus_ui/src/common/tray/tray_service.dart';
 import 'package:isthmus_ui/src/shell/app_prefs.dart';
 import 'package:isthmus_ui/src/shell/window_chrome.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:screen_retriever/screen_retriever.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tray_manager/tray_manager.dart' show MenuItem;
 import 'package:window_manager/window_manager.dart';
 
 import '../test/fake_isthmus_api.dart';
 
-/// Waits, in real time, until [ready] holds, failing after [limit].
-Future<void> _until(
-  String what,
-  Future<bool> Function() ready, {
-  Duration limit = const Duration(seconds: 10),
-}) async {
-  final deadline = DateTime.now().add(limit);
+/// A hidden desktop view need not draw frames. Wait on native state.
+Future<void> _until(String what, Future<bool> Function() ready) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 10));
   while (!await ready()) {
     if (DateTime.now().isAfter(deadline)) fail('timed out waiting for $what');
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 }
 
-/// A left click on the tray icon, delivered as tray_manager's native side
-/// delivers it on Windows: a method call on its channel.
-Future<void> _trayClick() {
-  final answered = Completer<void>();
-  ServicesBinding.instance.channelBuffers.push(
-    'tray_manager',
-    const StandardMethodCodec().encodeMethodCall(
-      const MethodCall('onTrayIconMouseDown'),
-    ),
-    (_) => answered.complete(),
-  );
-  return answered.future.timeout(const Duration(seconds: 5));
+/// Explorer's version 4 callback goes to this test's own HWND, including
+/// the icon ID in the high word. No system mouse or keyboard input is sent.
+Future<void> _trayEvent(int event) async {
+  final send = DynamicLibrary.open('user32.dll')
+      .lookupFunction<
+        IntPtr Function(IntPtr, Uint32, UintPtr, IntPtr),
+        int Function(int, int, int, int)
+      >('SendMessageW');
+  const callback = 0x8001; // TrayIcon::kCallback
+  const iconId = 1;
+  send(await windowManager.getId(), callback, 0, (iconId << 16) | event);
 }
 
-/// A frame drawn within a few seconds, or a failure saying frames stopped.
-Future<void> _drawsAFrame(WidgetTester tester, String when) async {
-  expect(
-    SchedulerBinding.instance.framesEnabled,
-    isTrue,
-    reason:
-        'frames are off $when (lifecycle '
-        '${SchedulerBinding.instance.lifecycleState})',
+/// A second executable must hand off before starting another Flutter app.
+Future<void> _launchAgain() async {
+  final second = await Process.start(
+    Platform.resolvedExecutable,
+    const [],
+    environment: {'ISTHMUS_TEST_RELAUNCH': '1'},
   );
-  await tester
-      .pump(const Duration(milliseconds: 50))
-      .timeout(
-        const Duration(seconds: 5),
-        onTimeout: () => fail('no frame was drawn $when'),
-      );
+  final code = await second.exitCode.timeout(
+    const Duration(seconds: 10),
+    onTimeout: () {
+      second.kill();
+      fail('the second launch stayed running');
+    },
+  );
+  expect(code, 0);
 }
 
+/// A minimized window on Windows can still have its visible bit set.
+Future<bool> _shown() async =>
+    await windowManager.isVisible() && !await windowManager.isMinimized();
+
+/// Restoration must restart frames and the status refresh in the same app.
+Future<void> _restored(WidgetTester tester, FakeIsthmusApi api) async {
+  await _until('the main window to return', _shown);
+  await _until('a fresh status', () async => api.calls.contains('status'));
+  await _until(
+    'frames to resume',
+    () async => SchedulerBinding.instance.framesEnabled,
+  );
+  await tester.pump().timeout(const Duration(seconds: 5));
+  expect(api.calls, isNot(contains('shutdown')));
+}
+
+/// Check both native window state and the content that must survive a close.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // If handoff regresses, never recursively launch the suite.
+  if (Platform.environment.containsKey('ISTHMUS_TEST_RELAUNCH')) return;
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // A desktop accessibility client can first request semantics mid-test.
+  // Enable them before Flutter counts handles, keeping the native request
+  // stable while still checking for any handles leaked by the app.
+  binding.platformDispatcher.semanticsEnabledTestValue = true;
+  tearDownAll(binding.platformDispatcher.clearSemanticsEnabledTestValue);
 
-  testWidgets('the window comes back from the tray drawing and answering', (
+  testWidgets('closing and reopening keeps the desktop app responsive', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({});
     await windowManager.ensureInitialized();
     final ready = windowManager.waitUntilReadyToShow(isthmusWindowOptions);
-    // Onboarded, so the launch shows the window once (the runner's first
-    // frame) and never again behind the test's back.
-    final prefs = AppPrefs(persist: false)
-      ..autoCheckUpdates = false
-      ..onboarded = true;
+    final prefs = AppPrefs(persist: false)..autoCheckUpdates = false;
+    final api = FakeIsthmusApi();
     await tester.pumpWidget(
       IsthmusApp(
-        api: FakeIsthmusApi(),
+        api: api,
+        changes: const Stream.empty(),
         prefs: prefs,
         windowReady: ready,
         pollInterval: null,
       ),
     );
-    await _until('the window to show', windowManager.isVisible);
-    await _drawsAFrame(tester, 'at launch');
-
-    // Closing hides to the notification area (setPreventClose).
-    await windowManager.close();
-    await _until('the window to hide', () async {
-      return !await windowManager.isVisible();
-    });
-
-    // A clipboard copy crossing while hidden posts a notification, which
-    // Windows dismisses a few seconds later; 0.1.2's notifications froze
-    // the app at that dismissal.
-    await SystemNotice.show(
-      id: 'isthmus-clipboard',
-      title: 'Clipboard from Desk PC',
-      body: 'hello from the other computer',
+    await _until(
+      'the first launch',
+      () async => prefs.onboarded && await _shown(),
     );
-    await Future<void>.delayed(const Duration(seconds: 12));
+    await tester.pump();
 
-    // What Windows sends for a left click on the tray icon.
-    await _trayClick();
-    await _until('the window to come back', windowManager.isVisible);
-    await _drawsAFrame(tester, 'after coming back from the tray');
+    // Exercise the actual caption button on Windows and performClose on Mac.
+    if (Platform.isWindows) {
+      await tester.tap(find.byKey(const Key('caption-close')));
+    } else {
+      await windowManager.close();
+    }
+    await _until('the window to hide', () async => !await _shown());
+    api.calls.removeWhere((op) => op == 'status');
 
-    // And it still answers a click.
+    if (Platform.isWindows) {
+      await SystemNotice.show(
+        id: 'isthmus-test',
+        title: 'Isthmus',
+        body: 'Testing notification dismissal',
+      );
+      await _trayEvent(0x404); // NIN_BALLOONTIMEOUT
+      expect(await _shown(), isFalse);
+      await _trayEvent(0x202); // WM_LBUTTONUP
+    } else {
+      TrayService.instance.onTrayMenuItemClick(MenuItem(key: 'open'));
+    }
+    await _restored(tester, api);
     await tester.tap(find.byKey(const Key('nav-settings')));
-    await _drawsAFrame(tester, 'after a click');
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byKey(const Key('settings-list')), findsOneWidget);
 
-    // Twice, as a day of use does.
+    // A second launch restores the same page, even after minimizing.
+    await windowManager.minimize();
+    await _until('minimization', windowManager.isMinimized);
+    api.calls.removeWhere((op) => op == 'status');
+    await _launchAgain();
+    await _restored(tester, api);
+    expect(find.byKey(const Key('settings-list')), findsOneWidget);
+
+    // A display can disappear while the window is hidden. Give the window
+    // a position beyond every current screen, as on a disconnected monitor.
     await windowManager.close();
-    await _until('the window to hide again', () async {
-      return !await windowManager.isVisible();
-    });
-    await _trayClick();
-    await _until('the window to come back again', windowManager.isVisible);
-    await _drawsAFrame(tester, 'after the second return');
-  }, skip: !Platform.isWindows);
+    await _until('the second close', () async => !await _shown());
+    final screens = [
+      for (final display in await screenRetriever.getAllDisplays())
+        (display.visiblePosition ?? Offset.zero) &
+            (display.visibleSize ?? display.size),
+    ];
+    final desktop = screens.reduce((a, b) => a.expandToInclude(b));
+    await windowManager.setPosition(desktop.centerRight + const Offset(200, 0));
+    api.calls.removeWhere((op) => op == 'status');
+    if (Platform.isWindows) {
+      await _trayEvent(0x405); // NIN_BALLOONUSERCLICK
+    } else {
+      await _launchAgain();
+    }
+    await _restored(tester, api);
+    final bounds = await windowManager.getBounds();
+    expect(screens.any(bounds.overlaps), isTrue, reason: 'offscreen $bounds');
+    expect(find.byKey(const Key('settings-list')), findsOneWidget);
+  }, skip: !Platform.isWindows && !Platform.isMacOS);
 }
