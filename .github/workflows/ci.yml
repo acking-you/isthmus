@@ -1,6 +1,6 @@
 name: CI
 
-# The checks AGENTS.md lists under Verification, on every push to main and
+# The checks in docs/architecture.md, on every push to main and
 # every pull request: the Rust workspace on macOS, the Windows build linted
 # from Linux (every crate is pure Rust) and its tests run on Windows itself,
 # where file and power APIs differ, and the Flutter app.
