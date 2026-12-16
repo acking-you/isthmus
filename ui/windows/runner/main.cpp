@@ -5,18 +5,9 @@
 #include "flutter_window.h"
 #include "utils.h"
 
-int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
-                      _In_ wchar_t *command_line, _In_ int show_command) {
-  // Attach to console when present (e.g., 'flutter run') or create a
-  // new console when running with a debugger.
-  if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
-    CreateAndAttachConsole();
-  }
+namespace {
 
-  // Initialize COM, so that it is available for use in the library and/or
-  // plugins.
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-
+int Run() {
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =
@@ -32,12 +23,34 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
   window.SetQuitOnClose(true);
 
-  ::MSG msg;
-  while (::GetMessage(&msg, nullptr, 0, 0)) {
+  ::MSG msg{};
+  BOOL status;
+  while ((status = ::GetMessage(&msg, nullptr, 0, 0)) > 0) {
     ::TranslateMessage(&msg);
     ::DispatchMessage(&msg);
   }
 
+  // Flutter's required exit posts WM_QUIT directly. Deliver WM_DESTROY
+  // while the controller and COM are still alive so plugin callbacks
+  // cannot reach a partially destructed engine.
+  if (window.GetHandle()) {
+    ::DestroyWindow(window.GetHandle());
+  }
+  return status == -1 ? EXIT_FAILURE : static_cast<int>(msg.wParam);
+}
+
+}  // namespace
+
+int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
+                      _In_ wchar_t *command_line, _In_ int show_command) {
+  if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
+    CreateAndAttachConsole();
+  }
+
+  if (FAILED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+    return EXIT_FAILURE;
+  }
+  const int result = Run();
   ::CoUninitialize();
-  return EXIT_SUCCESS;
+  return result;
 }
