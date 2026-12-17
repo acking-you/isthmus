@@ -12,6 +12,7 @@ import 'package:isthmus_ui/src/theme/app_icons.dart';
 import 'package:isthmus_ui/src/theme/glass.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';
 import 'package:isthmus_ui/src/updates/update_dialog.dart';
+import 'package:isthmus_ui/src/updates/update_proxy_dialog.dart';
 import 'package:isthmus_ui/src/widgets/brand_mark.dart';
 import 'package:isthmus_ui/src/widgets/setting_rows.dart';
 import 'package:isthmus_ui/src/widgets/surfaces.dart';
@@ -375,6 +376,7 @@ class _UpdateRow extends StatelessWidget {
               value: prefs.autoCheckUpdates,
               onChanged: prefs.setAutoCheckUpdates,
             ),
+            UpdateProxyTile(prefs: prefs),
           ],
         );
       },

@@ -2,11 +2,12 @@ import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:isthmus_ui/src/common/locale_controller.dart';
+import 'package:isthmus_ui/src/updates/update_proxy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The user's choices about the app itself: the language, whether the
-/// window has been shown once, and the update check. Remembered across launches; a failed read or
-/// write only costs the choice, never the launch.
+/// window has been shown once, and the updater. Preference errors must
+/// never prevent the app from launching.
 class AppPrefs extends ChangeNotifier {
   AppPrefs({this.persist = true});
 
@@ -18,6 +19,7 @@ class AppPrefs extends ChangeNotifier {
   static const _autoUpdateKey = 'updateAutoCheck';
   static const _lastUpdateCheckKey = 'updateLastCheckMs';
   static const _announcedUpdateKey = 'updateAnnounced';
+  static const _updateProxyKey = 'updateProxy';
 
   /// Two automatic relaunches this close together mean the relaunch did not
   /// help: the second time the app asks the user instead of looping.
@@ -38,6 +40,10 @@ class AppPrefs extends ChangeNotifier {
   /// Whether the app looks for a newer release on its own, about twice a
   /// day. Nothing is downloaded without the user.
   bool autoCheckUpdates = true;
+
+  /// Read afresh for every update request, including automatic checks.
+  UpdateProxy get updateProxy => _updateProxy;
+  UpdateProxy _updateProxy = const UpdateProxy.environment();
 
   /// When it last did.
   DateTime? lastUpdateCheck;
@@ -72,6 +78,12 @@ class AppPrefs extends ChangeNotifier {
     if (!persist) return;
     try {
       final prefs = await SharedPreferences.getInstance();
+      _updateProxy = switch (prefs.get(_updateProxyKey)) {
+        null => const UpdateProxy.environment(),
+        'direct' => const UpdateProxy.direct(),
+        String address => UpdateProxy.custom(address),
+        _ => const UpdateProxy.custom(''),
+      };
       onboarded = prefs.getBool(_onboardedKey) ?? false;
       final relaunchMs = prefs.getInt(_relaunchKey);
       lastAccessibilityRelaunch = relaunchMs == null
@@ -120,6 +132,32 @@ class AppPrefs extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_autoUpdateKey, value);
     } catch (_) {}
+  }
+
+  /// A single preference holds either the address or the direct choice.
+  /// Returning to the default removes it, including any credentials. Only
+  /// report success after the store has accepted the change.
+  Future<bool> setUpdateProxy(UpdateProxy value) async {
+    if (!value.valid) return false;
+    if (persist) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final saved = await switch (value.mode) {
+          UpdateProxyMode.environment => prefs.remove(_updateProxyKey),
+          UpdateProxyMode.direct => prefs.setString(_updateProxyKey, 'direct'),
+          UpdateProxyMode.custom => prefs.setString(
+            _updateProxyKey,
+            value.address,
+          ),
+        };
+        if (!saved) return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    _updateProxy = value;
+    notifyListeners();
+    return true;
   }
 
   Future<void> markUpdateCheck(DateTime at) async {

@@ -7,6 +7,7 @@ import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/updates/release.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';
 import 'package:isthmus_ui/src/updates/update_installers.dart';
+import 'package:isthmus_ui/src/updates/update_proxy.dart';
 import 'package:isthmus_ui/src/updates/update_record.dart';
 import 'package:isthmus_ui/src/updates/update_source.dart';
 import 'package:material_ui/material_ui.dart';
@@ -401,6 +402,88 @@ void main() {
 
     await tester.tap(find.text('Cancel'));
     await settle(tester);
+    await finish(tester);
+  });
+
+  /// Masked credentials may be kept for the same proxy, but cannot be
+  /// carried to an edited address. Cancelling leaves the saved route alone.
+  testWidgets('editing the proxy never sends a saved password to a new host', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpApp(
+      tester,
+      FakeIsthmusApi(),
+      page: AppPage.settings,
+      size: const Size(760, 560),
+    );
+    final tile = find.byKey(const Key('settings-update-proxy'));
+    final field = find.byKey(const Key('update-proxy-address'));
+    final save = find.byKey(const Key('update-proxy-save'));
+    Future<void> open() => tapInList(tester, tile, list: 'settings-list');
+    await open();
+    final prefs = AppScope.of(tester.element(tile)).prefs;
+    await tester.tap(find.byKey(const Key('update-proxy-custom')));
+    await settle(tester);
+    await tester.enterText(field, 'socks5://localhost:10811');
+    await tester.pump();
+    await tester.tap(save);
+    await settle(tester);
+    expect(prefs.updateProxy.mode, UpdateProxyMode.environment);
+    expect(tester.widget<TextField>(field).decoration?.errorText, isNotNull);
+
+    const address = 'http://user:example@localhost:10811';
+    await tester.enterText(field, address);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(prefs.updateProxy.address, address);
+    final masked = prefs.updateProxy.display;
+    expect(masked, isNot(contains('example')));
+    expect(find.text(masked), findsOneWidget);
+    await open();
+    expect(tester.widget<TextField>(field).controller!.text, masked);
+    await tester.tap(save);
+    await settle(tester);
+    expect(prefs.updateProxy.address, address);
+    await open();
+    await tester.enterText(
+      field,
+      masked.replaceFirst('localhost', 'elsewhere'),
+    );
+    await tester.tap(save);
+    await settle(tester);
+    expect(tester.widget<TextField>(field).decoration?.errorText, isNotNull);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(prefs.updateProxy.address, address);
+    await finish(tester);
+  });
+
+  /// A check after changing the route must make a new request instead
+  /// of reopening a stale error from the previous connection.
+  testWidgets('checking again after a network failure retries the lookup', (
+    tester,
+  ) async {
+    final w = world();
+    final updates = controller(
+      w,
+      installer: FakeInstaller(),
+      record: MemoryRecord(),
+      quits: [],
+    );
+    final listing = w.http.bodies.remove(UpdateSource.releasesUrl)!;
+    await tester.runAsync(updates.check);
+    expect(updates.stage, UpdateStage.failed);
+    w.http.bodies[UpdateSource.releasesUrl] = listing;
+    await pumpApp(tester, w.api, page: AppPage.settings, updates: updates);
+    await tapInList(
+      tester,
+      find.byKey(const Key('settings-check-updates')),
+      list: 'settings-list',
+    );
+    expect(updates.stage, UpdateStage.available);
+    expect(w.http.downloads, isEmpty);
     await finish(tester);
   });
 

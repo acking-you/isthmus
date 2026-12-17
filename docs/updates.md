@@ -21,6 +21,32 @@ After an update that replaces the app, the next launch says whether it went
 in ("Updated to Isthmus X", or "Isthmus X was not installed" with what to do
 next): the app quit for the update, so the person never saw it finish.
 
+## Update proxy
+
+On macOS and Windows, open **Settings › About › Update proxy**. The choice
+applies to automatic and manual checks, the manifest and its signature,
+and the download, including redirects. File transfers, clipboard sharing
+and links opened in your browser keep their own network settings.
+
+- **Environment** is the default. The app follows `HTTPS_PROXY`,
+  `HTTP_PROXY` and `NO_PROXY` as read by Dart's HTTP client.
+- **No proxy** connects directly, ignoring those variables.
+- **Custom** uses one HTTP proxy. Enter a host and port such as
+  `127.0.0.1:10811` or `http://[::1]:8080`. Choose the HTTP or mixed port
+  of your proxy service. A SOCKS-only port will not work.
+
+For a proxy that requires Basic authentication, enter
+`http://user:password@host:port`. Percent-encode special characters in
+the credentials, such as `%40` for `@`. Isthmus masks the saved password
+in the interface and stores it in plain text in this app's local preferences.
+Switching away from **Custom** and saving removes the stored address and
+password. Re-enter the password if you change the host, port or username.
+
+Save the setting and choose **Check for updates** to try it. Each new
+request uses the latest choice. A download already in progress keeps its
+connection. If the custom proxy fails, the request fails without retrying
+directly. HTTPS and the release verification below still apply.
+
 ## Trust
 
 A release is an update only if every link of this chain holds:

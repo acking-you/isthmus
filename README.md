@@ -96,7 +96,9 @@ and every change it makes to macOS is put back when it stops.
   and on its own about twice a day unless you turn that off. Update
   downloads it, checks it against the release's signed manifest, and puts
   it in place: Isthmus closes and opens again on the new version, keeping
-  its Accessibility permission ([updates](docs/updates.md)).
+  its Accessibility permission ([updates](docs/updates.md)). In the same
+  card, [Update proxy](docs/updates.md#update-proxy) lets you follow the
+  environment, connect directly or use a separate HTTP proxy for updates.
 
 ## How it works
 
