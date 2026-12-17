@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 - On macOS, reopening a hidden or minimized window refreshes its status even when AppKit skips a focus or minimize event.
+- The sidebar and settings controls fit the smallest desktop window at 200% text size.
 
 ## [0.1.5] - 2026-12-17
 - On Windows, clicking the tray icon or a notification, choosing Open, or launching the same copy again brings back the existing window and page. A window left on a disconnected display returns to an available screen. Closing keeps the app running. If the notification area is unavailable, the window minimizes to the taskbar.
