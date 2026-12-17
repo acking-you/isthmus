@@ -338,6 +338,13 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
         return AppExitResponse.exit;
       },
     );
+    if (Platform.isMacOS) {
+      desktopWindow.setMethodCallHandler((call) async {
+        if (call.method == 'visibility' && mounted) {
+          _store.setVisible(call.arguments as bool);
+        }
+      });
+    }
     windowManager.addListener(this);
     unawaited(_startTray());
   }
@@ -491,6 +498,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     _store.removeListener(_hidePermissionCardOnceGranted);
     unawaited(PermissionCard.hide());
     if (_desktop) {
+      if (Platform.isMacOS) desktopWindow.setMethodCallHandler(null);
       windowManager.removeListener(this);
       TrayService.instance.dispose();
     }

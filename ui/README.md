@@ -37,8 +37,10 @@ Rules the code keeps:
   A second launch of the same executable with the same data directory
   reopens the existing window.
 - The `isthmus/window` channel presents the main window on both platforms.
-  macOS also handles `hide`. On Windows, `setTrayMenu` supplies localized
-  labels and state. The runner sends `toggleAwake` and `quit` back to Dart.
+  macOS also handles `hide` and reports `visibility` when restoring a window
+  so polling resumes even if AppKit skips a focus or minimize event.
+  On Windows, `setTrayMenu` supplies localized labels and state. The runner
+  sends `toggleAwake` and `quit` back to Dart.
 - Files dropped anywhere on the window wait in `LinkStore.staged` until a
   device's Send button takes them; the drop target attaches to the native
   window only (`windowReady` set), so widget tests never reach the plugin.
