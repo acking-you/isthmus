@@ -41,7 +41,7 @@ final class DropCorner {
     if event.type == .leftMouseDown {
       press = NSEvent.mouseLocation
       hide()
-    } else {
+    } else if tracking == nil {
       press = nil
     }
     guard tracking == nil else { return }
@@ -136,7 +136,18 @@ final class CornerTarget: NSView {
     guard draggingEntered(sender) == .copy else { return false }
     let urls = sender.draggingPasteboard.readObjects(
       forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-    let paths = urls.filter { $0.isFileURL && $0.path.hasPrefix("/") }.map(\.path)
+    // URL.path drops the authority. A remote file URL must never select
+    // an unrelated file with the same path on this Mac. Mounted shares
+    // arrive as ordinary local URLs under /Volumes.
+    let paths = urls.compactMap { url -> String? in
+      let host = url.host?.lowercased() ?? ""
+      guard url.isFileURL, host.isEmpty || host == "localhost",
+        url.user == nil, url.password == nil, url.port == nil,
+        url.query == nil, url.fragment == nil
+      else { return nil }
+      let path = url.path
+      return path.hasPrefix("/") && !path.utf8.contains(0) ? path : nil
+    }
     guard !paths.isEmpty else { return false }
     onDrop(paths)
     return true

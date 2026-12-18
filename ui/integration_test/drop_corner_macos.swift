@@ -46,7 +46,10 @@ struct DropCornerTest {
     paste.setString("https://example.org", forType: .URL)
     precondition(target.draggingEntered(drag).isEmpty)
     precondition(!target.performDragOperation(drag))
-    let paths = ["/tmp/照片", "/tmp/two words.txt"]
+    paste.clearContents()
+    paste.setString("file://remote.invalid/tmp/another.txt", forType: .fileURL)
+    precondition(!target.performDragOperation(drag) && deliveries.isEmpty)
+    let paths = ["/tmp/照片", "/tmp/two words.txt", "/Volumes/Team/Notes #1?.txt"]
     paste.clearContents()
     precondition(paste.writeObjects(paths.map { path in
       let item = NSPasteboardItem()

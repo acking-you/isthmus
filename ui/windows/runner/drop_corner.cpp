@@ -5,6 +5,8 @@
 #include <shellapi.h>
 #include <shellscalingapi.h>
 
+#include <cstdlib>
+#include <optional>
 #include <utility>
 
 #include "resource.h"
@@ -149,6 +151,8 @@ class DropCorner::Target final : public IDropTarget {
 
   void FollowDrag() {
     if (!PrimaryButtonDown()) {
+      press_.reset();
+      moving_ = false;
       rejected_ = false;
       // OLE may still be delivering Drop for this button release.
       if (highlighted_ && release_ticks_++ < 2) return;
@@ -159,6 +163,16 @@ class DropCorner::Target final : public IDropTarget {
     if (rejected_) return Hide();
     POINT point{};
     if (!::GetCursorPos(&point)) return Hide();
+    // The corner often contains another app's caption buttons. A click or
+    // stationary press must not put a hit-testable window over them.
+    if (!press_) press_ = point;
+    if (!moving_) {
+      if (std::abs(point.x - press_->x) < ::GetSystemMetrics(SM_CXDRAG) &&
+          std::abs(point.y - press_->y) < ::GetSystemMetrics(SM_CYDRAG)) {
+        return;
+      }
+      moving_ = true;
+    }
     const auto monitor = ::MonitorFromPoint(point, MONITOR_DEFAULTTONULL);
     MONITORINFO info{};
     info.cbSize = sizeof(info);
@@ -265,6 +279,8 @@ class DropCorner::Target final : public IDropTarget {
   HWND window_ = nullptr;
   bool registered_ = false;
   bool files_ = false;
+  std::optional<POINT> press_;
+  bool moving_ = false;
   bool rejected_ = false;
   bool highlighted_ = false;
   int release_ticks_ = 0;
