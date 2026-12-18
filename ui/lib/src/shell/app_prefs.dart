@@ -5,8 +5,8 @@ import 'package:isthmus_ui/src/common/locale_controller.dart';
 import 'package:isthmus_ui/src/updates/update_proxy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The user's choices about the app itself: the language, whether the
-/// window has been shown once, and the updater. Preference errors must
+/// The user's choices about the app itself, including the language,
+/// first launch, file drop corner and updater. Preference errors must
 /// never prevent the app from launching.
 class AppPrefs extends ChangeNotifier {
   AppPrefs({this.persist = true});
@@ -20,6 +20,7 @@ class AppPrefs extends ChangeNotifier {
   static const _lastUpdateCheckKey = 'updateLastCheckMs';
   static const _announcedUpdateKey = 'updateAnnounced';
   static const _updateProxyKey = 'updateProxy';
+  static const _dropCornerKey = 'dropCorner';
 
   /// Two automatic relaunches this close together mean the relaunch did not
   /// help: the second time the app asks the user instead of looping.
@@ -32,6 +33,9 @@ class AppPrefs extends ChangeNotifier {
   /// launch, so a new user sees what it is; after that it waits in the menu
   /// bar.
   bool onboarded = false;
+
+  /// Allow a file drop at the top right of a display while the app is hidden.
+  bool dropCorner = true;
 
   /// When the app last relaunched itself to apply a new Accessibility
   /// grant, or null.
@@ -95,6 +99,7 @@ class AppPrefs extends ChangeNotifier {
           ? null
           : DateTime.fromMillisecondsSinceEpoch(lastCheck);
       announcedUpdate = prefs.getString(_announcedUpdateKey);
+      dropCorner = prefs.getBool(_dropCornerKey) ?? true;
     } catch (_) {}
     locale = await LocaleController.load();
     notifyListeners();
@@ -120,6 +125,17 @@ class AppPrefs extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_onboardedKey, true);
+    } catch (_) {}
+  }
+
+  Future<void> setDropCorner(bool value) async {
+    if (value == dropCorner) return;
+    dropCorner = value;
+    notifyListeners();
+    if (!persist) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_dropCornerKey, value);
     } catch (_) {}
   }
 

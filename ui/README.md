@@ -20,7 +20,7 @@ lib/
     ├── theme/             # colours, type, radii, motion, glass, AppIcons (Lucide only)
     ├── widgets/           # surfaces, status chips, keycaps, setting rows, brand mark
     ├── updates/           # the update check, its dialog, each platform's installer (docs/updates.md)
-    └── common/            # l10n, locale, toasts, tray, the window-wide file drop
+    └── common/            # l10n, locale, toasts, tray, window and screen-corner drops
 ```
 
 Rules the code keeps:
@@ -41,9 +41,13 @@ Rules the code keeps:
   so polling resumes even if AppKit skips a focus or minimize event.
   On Windows, `setTrayMenu` supplies localized labels and state. The runner
   sends `toggleAwake` and `quit` back to Dart.
-- Files dropped anywhere on the window wait in `LinkStore.staged` until a
-  device's Send button takes them; the drop target attaches to the native
-  window only (`windowReady` set), so widget tests never reach the plugin.
+- Window and screen-corner drops share `LinkStore.staged`. Only Send passes
+  paths to Rust. Both targets require `windowReady`. The screen corner also
+  needs a working file-sharing service and the `dropCorner` preference.
+  On `isthmus/drop_corner`, Dart sends `configure` with a localized title
+  and caption, or null to disable. AppKit and OLE accept file copies on a
+  nonactivating panel at the top right of the display under the pointer.
+  A completed `drop` returns paths to Dart and restores Devices.
 - Icons come from `AppIcons`, never Material `Icons.*`.
 - `tool/gen_tray_icon.dart` draws `assets/tray/tray_icon*.png` from the same
   geometry as the brand mark. `test/brand_render_test.dart` renders the rest
@@ -73,9 +77,13 @@ macOS stage the library for Xcode and use a separate local bundle.
 # macOS
 make -C .. build-isthmus-ffi-macos-debug
 FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX=-local flutter test integration_test/tray_test.dart -d macos
+swiftc macos/Runner/DropCorner.swift integration_test/drop_corner_macos.swift -o build/drop-test
+./build/drop-test
 
 # Windows
 flutter test integration_test/tray_test.dart -d windows
+cmake --build build/windows/x64 --config Debug --target drop_corner_test
+./build/windows/x64/runner/Debug/drop_corner_test.exe
 pwsh -NoProfile -File integration_test/windows_exit.ps1  # checks the process exit code
 ```
 

@@ -21,11 +21,12 @@ import 'package:isthmus_ui/src/widgets/surfaces.dart';
 /// pairing in progress, the files waiting to be sent, paired devices with a
 /// Send button each, devices nearby to pair, and the transfers.
 ///
-/// Files arrive in [LinkStore.staged] by being dropped anywhere on the
-/// window (the app's drop target), so the page itself never needs a picker:
-/// drop, then click Send beside the device that should get them.
+/// Both the window and screen corner add files to [LinkStore.staged].
+/// Only the user can pick a recipient and start a send.
 class DevicesPage extends StatelessWidget {
-  const DevicesPage({super.key});
+  const DevicesPage({super.key, this.controller});
+
+  final ScrollController? controller;
 
   @override
   Widget build(BuildContext context) {
@@ -72,15 +73,18 @@ class DevicesPage extends StatelessWidget {
           final nearby = status.nearby;
           final finished = status.transfers.any((t) => t.state.finished);
           final pairing = status.pairing;
+          final choosing = link.stagedCount > 0;
+          final me = _MeCard(link: link, status: status);
           return PageList(
             listKey: const Key('devices-list'),
+            controller: controller,
             children: [
-              _MeCard(link: link, status: status),
+              if (!choosing) ...[me, const SizedBox(height: 16)],
               if (pairing != null) ...[
-                const SizedBox(height: 16),
                 PairingCard(link: link, pairing: pairing),
+                const SizedBox(height: 16),
               ],
-              const SizedBox(height: 16),
+              // Keep recipients in view after a drop, even on a small screen.
               _StagedCard(link: link),
               SectionHeader(
                 title: l10n.devicesPairedSection,
@@ -91,6 +95,7 @@ class DevicesPage extends StatelessWidget {
               else
                 for (final peer in paired) _PeerCard(link: link, peer: peer),
               const SizedBox(height: 12),
+              if (choosing) ...[me, const SizedBox(height: 16)],
               _ClipboardCard(link: link, info: status.clipboard),
               SectionHeader(
                 title: l10n.devicesNearbySection,
@@ -582,7 +587,7 @@ class _PairingCardState extends State<PairingCard> {
       };
 }
 
-/// The files dropped on the window, waiting for a device.
+/// The dropped files waiting for a device.
 class _StagedCard extends StatelessWidget {
   const _StagedCard({required this.link});
 
@@ -596,7 +601,9 @@ class _StagedCard extends StatelessWidget {
     final staged = link.staged;
     return GroupCard(
       key: const Key('devices-staged'),
-      title: l10n.devicesDropTitle,
+      title: staged.isEmpty
+          ? l10n.devicesDropTitle
+          : '${l10n.devicesDropTitle} · ${staged.length}',
       icon: AppIcons.drop,
       trailing: staged.isEmpty
           ? null
@@ -606,12 +613,21 @@ class _StagedCard extends StatelessWidget {
               child: Text(l10n.devicesClearStaged),
             ),
       child: staged.isEmpty
-          ? _Quiet(l10n.devicesDropHint)
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final path in staged)
-                  Padding(
+          ? _Quiet(
+              AppScope.of(context).prefs.dropCorner
+                  ? l10n.devicesCornerDropHint
+                  : l10n.devicesDropHint,
+            )
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 144),
+              child: ListView.builder(
+                primary: false,
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: staged.length,
+                itemBuilder: (context, index) {
+                  final path = staged[index];
+                  return Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Row(
                       children: [
@@ -645,8 +661,9 @@ class _StagedCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                  ),
-              ],
+                  );
+                },
+              ),
             ),
     );
   }
@@ -684,7 +701,7 @@ class _PeerCard extends StatelessWidget {
               peer.routes.map((kind) => pathLabel(l10n, kind)).join(' / '),
             ),
           );
-    final staged = link.staged.length;
+    final staged = link.stagedCount;
     final Widget action;
     if (!peer.paired) {
       action = OutlinedButton.icon(

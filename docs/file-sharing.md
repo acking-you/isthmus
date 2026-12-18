@@ -1,10 +1,9 @@
 # File sharing
 
-Isthmus finds the other computers running it, pairs with each one once
-with a click on the other computer, connects to it by itself from then on,
-sends it whatever you drop on the window, and shares the clipboard with it. A Mac and a PC work alike: the PC runs the
-Windows build of the same app. The code is in `crates/isthmus-link`; the
-rules every change keeps are in [AGENTS.md](../AGENTS.md).
+Isthmus finds other computers running the app. Pair once to send files and
+share clipboard text. A Mac and a PC work alike, and paired computers
+reconnect automatically. See `crates/isthmus-link` and the engineering rules
+in [AGENTS.md](../AGENTS.md).
 
 ## Using it
 
@@ -17,12 +16,21 @@ rules every change keeps are in [AGENTS.md](../AGENTS.md).
    type instead.)
 3. From then on the two connect by themselves whenever both are running;
    a paired device shows **Connected** and the path it uses.
-4. Drag files or folders anywhere onto the window. They wait under
-   **Files to send**; click **Send** beside the device that should get them.
+4. Drag files or folders to the **top-right corner of any display**, even when
+   the Isthmus window is hidden or minimized. Release when the Isthmus prompt
+   appears to open **Devices**. Review **Files to send** and click **Send**
+   beside the recipient. You can also drop directly on the window.
 5. Files arrive in the receiver's Downloads folder, under their own names
    (`name (1).ext` when the name is taken). **Show in Finder** (**Show in
    Explorer** on a PC) opens them; the folder button at the top opens the
    folder.
+
+Move away before releasing to cancel the corner drop. Dropping only stages
+paths on this computer. Repeated drops add to the selection, and the same
+path appears once. Remove individual items or clear the list before sending.
+The corner is on by default while Isthmus is running and file sharing is
+available. Turn it off under **Settings › General › Send files from the
+top-right corner** to keep using just the window.
 
 Copy text on one computer and paste it on the other: the clipboard is
 shared with every paired device that is connected, both ways, and each copy

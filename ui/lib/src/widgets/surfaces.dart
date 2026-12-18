@@ -311,12 +311,18 @@ class NoticeCard extends StatelessWidget {
 
 /// A page's cards, capped to a readable width and centred, scrolling.
 class PageList extends StatelessWidget {
-  const PageList({super.key, required this.children, this.listKey});
+  const PageList({
+    super.key,
+    required this.children,
+    this.listKey,
+    this.controller,
+  });
 
   final List<Widget> children;
 
   /// The scrolling list's key, for tests that scroll it.
   final Key? listKey;
+  final ScrollController? controller;
 
   @override
   Widget build(BuildContext context) => Align(
@@ -325,6 +331,7 @@ class PageList extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 760),
       child: ListView(
         key: listKey,
+        controller: controller,
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
         children: children,
       ),

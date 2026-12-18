@@ -85,8 +85,9 @@ lasts two minutes and serves one attempt.
 
 ## 3. File sharing between paired devices
 
-**Built.** Files and folders dropped on the window are sent to a paired
-device with one click and land in its Downloads folder. Paired devices are
+**Built.** Drop files and folders on the window or at the top right of
+any display. Click Send beside a paired device to put them in its
+Downloads folder. Paired devices are
 trusted to send without a prompt. Each transfer runs over the best path at
 the moment (a direct cable before the shared network) and resumes from the
 bytes the receiver holds when its connection drops, over the next path.

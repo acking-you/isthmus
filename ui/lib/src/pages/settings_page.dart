@@ -123,6 +123,13 @@ class _GeneralCard extends StatelessWidget {
                 ),
               ),
             ),
+          SwitchRow(
+            switchKey: const Key('settings-drop-corner'),
+            title: l10n.dropCorner,
+            subtitle: l10n.dropCornerHint,
+            value: prefs.dropCorner,
+            onChanged: prefs.setDropCorner,
+          ),
           const SizedBox(height: 10),
           ChoiceRow(
             label: l10n.language,

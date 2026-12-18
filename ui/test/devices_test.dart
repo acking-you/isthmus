@@ -21,13 +21,19 @@ Future<void> _hint(WidgetTester tester) async {
 }
 
 void main() {
+  /// A drop stages ordered, unique paths and never chooses a recipient.
   testWidgets('dropped files wait, and Send hands them to that device', (
     tester,
   ) async {
     final api = FakeIsthmusApi(
       link: linkJson(peers: [peerJson(_pc, 'Desk PC')]),
     );
-    await pumpApp(tester, api, page: AppPage.devices);
+    await pumpApp(
+      tester,
+      api,
+      page: AppPage.devices,
+      size: const Size(760, 560),
+    );
     final send = find.byKey(const Key('peer-send-$_pc'));
     expect(tester.widget<ButtonStyleButton>(send).onPressed, isNull);
 
@@ -44,6 +50,17 @@ void main() {
       contains('link_send $_pc /Users/me/Trip|/Users/me/notes.txt'),
     );
     expect(_link(tester).staged, isEmpty);
+    final batch = [for (var i = 0; i < 1000; i++) '/photos/相片 $i.jpg'];
+    api.calls.clear();
+    _link(tester).stage([...batch, ...batch]);
+    await settle(tester);
+    expect(_link(tester).staged, batch);
+    expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
+    expect(send.hitTestable(), findsOneWidget);
+    await tester.tap(find.byKey(const Key('devices-staged-clear')));
+    await settle(tester);
+    expect(_link(tester).staged, isEmpty);
+    expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
     await finish(tester);
   });
 

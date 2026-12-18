@@ -4,6 +4,8 @@ import window_manager
 
 class MainFlutterWindow: NSWindow {
   private var windowChannel: FlutterMethodChannel?
+  private var dropChannel: FlutterMethodChannel?
+  private var dropCorner: DropCorner?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -25,6 +27,25 @@ class MainFlutterWindow: NSWindow {
       default:
         result(FlutterMethodNotImplemented)
         return
+      }
+      result(nil)
+    }
+    let drops = FlutterMethodChannel(
+      name: "isthmus/drop_corner", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    dropChannel = drops
+    drops.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "configure" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      if let labels = call.arguments as? [String: String],
+        let title = labels["title"], let caption = labels["caption"]
+      {
+        self?.dropCorner = DropCorner(title: title, caption: caption) { [weak self] paths in
+          self?.dropChannel?.invokeMethod("drop", arguments: paths)
+        }
+      } else {
+        self?.dropCorner = nil
       }
       result(nil)
     }

@@ -7,6 +7,7 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "drop_corner.cpp"
   "flutter_window.cpp"
   "main.cpp"
   "tray_icon.cpp"
@@ -34,8 +35,16 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+set(DROP_LIBRARIES ole32 shell32 shcore uuid)
+target_link_libraries(${BINARY_NAME} PRIVATE dwmapi ${DROP_LIBRARIES})
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# Only the desktop integration job builds this standalone OLE test.
+add_executable(drop_corner_test EXCLUDE_FROM_ALL
+  "drop_corner.cpp" "../../integration_test/drop_corner_windows.cpp")
+apply_standard_settings(drop_corner_test)
+target_compile_definitions(drop_corner_test PRIVATE NOMINMAX)
+target_link_libraries(drop_corner_test PRIVATE ${DROP_LIBRARIES})

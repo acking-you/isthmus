@@ -213,6 +213,10 @@
   "trackpadLeftAlone": "Left as macOS has it",
 
   "settingsGeneral": "General",
+  "dropCorner": "Send files from the top-right corner",
+  "dropCornerHint": "Drag files or folders to the top right of any screen, even when Isthmus is hidden. Drop to choose a device.",
+  "dropCornerTitle": "Drop to choose a device",
+  "dropCornerCaption": "Isthmus · File transfer",
   "launchAtLogin": "Open at login",
   "loginApproval": "Turned off in System Settings › Login Items.",
   "loginApprovalOpen": "Open Login Items",
@@ -281,6 +285,7 @@
   "pathLan": "Local network",
   "devicesDropTitle": "Files to send",
   "devicesDropHint": "Drag files or folders onto this window, then click Send beside a paired device.",
+  "devicesCornerDropHint": "Drag files or folders here or to the top-right corner of the screen. Click Send beside a paired device.",
   "devicesDropRelease": "Drop to add them to Files to send",
   "devicesClearStaged": "Clear",
   "devicesRemoveStaged": "Remove",

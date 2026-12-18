@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show ServicesBinding;
 import 'package:material_ui/material_ui.dart';
 import 'package:isthmus_ui/l10n/app_localizations.dart';
 import 'package:isthmus_ui/src/common/app_toast.dart';
+import 'package:isthmus_ui/src/common/drop_corner.dart';
 import 'package:isthmus_ui/src/common/file_drop.dart';
 import 'package:isthmus_ui/src/common/permission_card.dart';
 import 'package:isthmus_ui/src/common/system_notice.dart';
@@ -93,6 +94,8 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
         ),
       );
   UpdateSchedule? _updateSchedule;
+  DropCorner? _corner;
+  final _deviceScroll = ScrollController();
   late AppPage _page = widget.initialPage ?? AppPage.home;
   AppLifecycleListener? _lifecycle;
   Future<void>? _quitting;
@@ -123,6 +126,15 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     final windowReady = widget.windowReady;
     if (windowReady == null || !mounted) return;
     await windowReady;
+    if (!mounted || _quitting != null) return;
+    _corner = DropCorner(
+      prefs: _prefs,
+      link: _store.link,
+      onDrop: (paths) {
+        _onDrop(paths);
+        unawaited(_showWindow(userRequested: true));
+      },
+    );
     // The window waits in the menu bar unless something needs the user: a
     // first run, a missing permission, or a service that did not start.
     if (!_prefs.onboarded ||
@@ -325,11 +337,12 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     if (_desktop) unawaited(_showWindow());
   }
 
-  /// Files dropped anywhere on the window wait on the Devices page for a
-  /// device to send them to.
+  /// Bring the new selection back into view, even if the last visit to
+  /// Devices ended at the bottom of a long transfer history.
   void _onDrop(List<String> paths) {
     _store.link.stage(paths);
     _go(AppPage.devices);
+    if (_deviceScroll.hasClients) _deviceScroll.jumpTo(0);
   }
 
   // --- The menu bar life.
@@ -433,9 +446,9 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
   }
 
   /// All entry points use the runner's main-window restoration path.
-  Future<void> _showWindow() async {
+  Future<void> _showWindow({bool userRequested = false}) async {
     try {
-      await desktopWindow.invokeMethod<void>('show');
+      await desktopWindow.invokeMethod<void>('show', userRequested);
       if (!mounted) return;
       _store.setVisible(true);
       unawaited(_prefs.markOnboarded());
@@ -473,6 +486,8 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
   /// Let go of the tray and the library's callback. Never throws: nothing
   /// may stand between a quit and AppKit's terminate.
   void _prepareToQuit() {
+    _corner?.dispose();
+    _corner = null;
     _updateSchedule?.dispose();
     TrayService.instance.dispose();
     try {
@@ -501,6 +516,8 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
 
   @override
   void dispose() {
+    _corner?.dispose();
+    _deviceScroll.dispose();
     _prefs.removeListener(_onPrefs);
     _store.removeListener(_refreshTray);
     _store.removeListener(_relaunchIfMacOSAsks);
@@ -560,7 +577,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
               AppPage.overview => const OverviewPage(),
               AppPage.keyboard => const KeyboardPage(),
               AppPage.mouse => const MousePage(),
-              AppPage.devices => const DevicesPage(),
+              AppPage.devices => DevicesPage(controller: _deviceScroll),
               AppPage.settings => const SettingsPage(),
             },
           ),

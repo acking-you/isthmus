@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "utils.h"
 
 namespace {
 
@@ -77,7 +78,8 @@ bool FlutterWindow::OnCreate() {
       std::make_unique<Channel>(messenger, "isthmus/window", codec);
   window_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     if (call.method_name() == "show") {
-      Open(false);
+      Open(call.arguments() &&
+           *call.arguments() == flutter::EncodableValue(true));
       result->Success();
     } else if (call.method_name() == "setTrayMenu") {
       const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
@@ -97,6 +99,39 @@ bool FlutterWindow::OnCreate() {
     } else {
       result->NotImplemented();
     }
+  });
+
+  drop_channel_ =
+      std::make_unique<Channel>(messenger, "isthmus/drop_corner", codec);
+  drop_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() != "configure") {
+      result->NotImplemented();
+      return;
+    }
+    const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+    if (!args) {
+      drop_corner_.Disable();
+      result->Success();
+      return;
+    }
+    const auto* target = drop_corner_.Enable(
+        StringArgument(*args, "title"), StringArgument(*args, "caption"),
+        [this](const std::vector<std::wstring>& paths) {
+          flutter::EncodableList files;
+          for (const auto& path : paths) {
+            auto utf8 = Utf8FromUtf16(path.c_str());
+            if (!utf8.empty()) files.emplace_back(std::move(utf8));
+          }
+          if (files.empty()) return;
+          drop_channel_->InvokeMethod(
+              "drop",
+              std::make_unique<flutter::EncodableValue>(std::move(files)));
+        });
+    if (!target) {
+      result->Error("drop-corner", "Could not register the drop target");
+      return;
+    }
+    result->Success();
   });
 
   // Keep notifications on the platform thread. Calling Flutter from a
@@ -168,6 +203,8 @@ void FlutterWindow::HandleTrayEvent(WPARAM wparam, LPARAM lparam) {
 }
 
 void FlutterWindow::OnDestroy() {
+  drop_corner_.Disable();
+  drop_channel_ = nullptr;
   window_channel_ = nullptr;
   notifier_channel_ = nullptr;
   flutter_controller_ = nullptr;

@@ -12,8 +12,8 @@ import 'package:isthmus_ui/src/state/app_store.dart' show StoreAction;
 /// overlap: a hint that arrives during a read asks for one more after it,
 /// so a burst of progress costs at most two reads.
 ///
-/// Files dropped on the window wait here, in the app, until a device is
-/// chosen: Rust is told about them only when they are sent.
+/// Files dropped on the window or screen corner wait in the app. Rust
+/// receives the paths only when the user chooses Send.
 class LinkStore extends ChangeNotifier {
   LinkStore({required this.api, this.onFailure});
 
@@ -41,13 +41,14 @@ class LinkStore extends ChangeNotifier {
   /// Why the snapshot cannot be read (file sharing did not start), or null.
   IsthmusCallException? error;
 
-  final List<String> _staged = [];
+  final Set<String> _staged = {};
   bool _disposed = false;
   Future<void>? _reading;
   bool _readAgain = false;
 
   /// The files and folders waiting for a device, in the order dropped.
   List<String> get staged => List.unmodifiable(_staged);
+  int get stagedCount => _staged.length;
 
   /// Read the snapshot now, or once more after the read in flight.
   Future<void> refresh() {
@@ -122,14 +123,9 @@ class LinkStore extends ChangeNotifier {
 
   /// Adds dropped paths to the files waiting, each once.
   void stage(Iterable<String> paths) {
-    var added = false;
-    for (final path in paths) {
-      if (path.isNotEmpty && !_staged.contains(path)) {
-        _staged.add(path);
-        added = true;
-      }
-    }
-    if (added) _notify();
+    final before = _staged.length;
+    _staged.addAll(paths.where((path) => path.isNotEmpty));
+    if (_staged.length != before) _notify();
   }
 
   void unstage(String path) {
@@ -152,7 +148,7 @@ class LinkStore extends ChangeNotifier {
       () => api.linkSend(peerId, paths),
     );
     if (sent) {
-      _staged.removeWhere(paths.contains);
+      _staged.removeAll(paths);
       _notify();
     }
     return sent;
