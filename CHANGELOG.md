@@ -3,6 +3,8 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+
+## [0.1.8] - 2026-12-19
 - Drag files to the top-right Isthmus hint on macOS or Windows. It expands into a drop target. Release to open Files to send, even when the app is hidden.
 - Preview photos and videos, compare paths in a list, and add or remove files and folders before sending. The receiving computer and Send button stay visible. Back keeps the draft. After sending, track the latest batch at the top of Devices.
 - Fixed a macOS crash when accessibility clients followed changes to a pairing code, transfer detail or update message. The text can still be selected and copied.
