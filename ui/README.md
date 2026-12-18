@@ -102,8 +102,10 @@ pwsh -NoProfile -File integration_test/windows_exit.ps1  # checks the process ex
 ```
 
 `ISTHMUS_UI_PREVIEW_DIR=/tmp/isthmus flutter test test/preview_test.dart`
-renders every page to PNG with the real faces; add
+renders every page to PNG with the real faces. Add
 `ISTHMUS_UI_PREVIEW_CJK=<a .ttf with Chinese>` for the Chinese ones.
+The two file-sharing guides use `grid-en.png` and `grid-zh.png` as
+`docs/assets/files-to-send.png` and `docs/assets/files-to-send.zh-CN.png`.
 
 ## Building
 

@@ -35,11 +35,15 @@ list view to compare paths, or click an item for a larger preview and its
 full name and location. Previews stay on this computer. The app does not
 scan folder contents or start a transfer until you click **Send**.
 
+<img src="assets/files-to-send.png" alt="Seven items in Files to send, with the receiving computer and Send button at the bottom" width="736" />
+
 Add more items in batches. Each path appears once. Remove individual items
 or clear the selection. The back arrow or Esc returns to **Devices** and
 keeps the draft in memory. Click **Review files** to return to it.
 While Isthmus prepares a transfer, new drops wait for the next send. If
 preparation fails, the original selection stays available for a retry.
+Once the draft is empty, the latest send appears at the top of **Devices**
+with its progress or result.
 
 The corner is on by default while Isthmus is running and file sharing is
 available. Turn it off under **Settings › General › Send files from the

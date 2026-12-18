@@ -94,15 +94,34 @@ class DevicesPage extends StatelessWidget {
     final finished = status.transfers.any((t) => t.state.finished);
     final pairing = status.pairing;
     final choosing = link.stagedCount > 0;
+    // Show progress in place of the draft. A floating confirmation can
+    // cover the Send button if another batch arrives immediately.
+    final latest = choosing ? null : link.lastSend;
+    final history = status.transfers.where((t) => t.id != latest?.id);
+    final clear = finished
+        ? TextButton(
+            key: const Key('transfers-clear'),
+            onPressed: link.clearTransfers,
+            child: Text(l10n.transfersClear),
+          )
+        : null;
     final me = _MeCard(link: link, status: status);
     return PageList(
       listKey: const Key('devices-list'),
       controller: controller,
       children: [
-        if (!choosing) ...[me, const SizedBox(height: 16)],
+        if (!choosing && latest == null) ...[me, const SizedBox(height: 16)],
         if (pairing != null) ...[
           PairingCard(link: link, pairing: pairing),
           const SizedBox(height: 16),
+        ],
+        if (latest != null) ...[
+          SectionHeader(
+            title: l10n.latestSend,
+            action: history.isEmpty ? clear : null,
+          ),
+          _TransferCard(link: link, transfer: latest),
+          const SizedBox(height: 12),
         ],
         _FilesEntry(link: link),
         SectionHeader(title: l10n.devicesPairedSection, count: paired.length),
@@ -111,26 +130,20 @@ class DevicesPage extends StatelessWidget {
         else
           for (final peer in paired) _PeerCard(link: link, peer: peer),
         const SizedBox(height: 12),
-        if (choosing) ...[me, const SizedBox(height: 16)],
+        if (choosing || latest != null) ...[me, const SizedBox(height: 16)],
         _ClipboardCard(link: link, info: status.clipboard),
         SectionHeader(title: l10n.devicesNearbySection, count: nearby.length),
         if (nearby.isEmpty)
           EmptyNote(icon: AppIcons.searching, text: l10n.devicesNearbyNone)
         else
           for (final peer in nearby) _PeerCard(link: link, peer: peer),
-        if (status.transfers.isNotEmpty) ...[
+        if (history.isNotEmpty) ...[
           SectionHeader(
             title: l10n.transfersSection,
-            count: status.transfers.length,
-            action: finished
-                ? TextButton(
-                    key: const Key('transfers-clear'),
-                    onPressed: link.clearTransfers,
-                    child: Text(l10n.transfersClear),
-                  )
-                : null,
+            count: history.length,
+            action: clear,
           ),
-          for (final transfer in status.transfers)
+          for (final transfer in history)
             _TransferCard(link: link, transfer: transfer),
         ],
       ],

@@ -38,30 +38,35 @@ class FilePreview {
   final Uint8List? thumbnail;
 }
 
-/// Request only tiles built by the lazy list. Fast scrolling must not start
-/// a system thumbnail generator for every file the user scrolls past.
+/// Retain previews exactly while their tiles are mounted. A grid and a list
+/// can share the same request for one frame when switching layouts. A fixed
+/// eviction limit would drop visible tiles on a tall display.
 class PreviewCache {
-  final _cache = <String, Future<FilePreview>>{};
-  final _waiting = <String, Completer<FilePreview>>{};
+  final _cache = <String, _PreviewRequest>{};
+  final _waiting = <String>{};
   int _running = 0;
 
-  Future<FilePreview> lookup(String path) {
-    final hit = _cache.remove(path);
-    if (hit != null) return _cache[path] = hit;
-    if (_cache.length >= 32) remove(_cache.keys.first);
-    final result = Completer<FilePreview>();
-    _cache[path] = result.future;
-    _waiting[path] = result;
+  Future<FilePreview> acquire(String path) {
+    final request = _cache.putIfAbsent(path, _PreviewRequest.new);
+    if (request.users++ == 0) _waiting.add(path);
     _start();
-    return result.future;
+    return request.result.future;
+  }
+
+  void release(String path) {
+    final request = _cache[path]!;
+    if (--request.users > 0) return;
+    _cache.remove(path);
+    // A fast scroll can retire a tile before its preview even starts.
+    if (_waiting.remove(path)) request.result.complete(const FilePreview());
   }
 
   void _start() {
     while (_running < 4 && _waiting.isNotEmpty) {
-      final path = _waiting.keys.first;
-      final result = _waiting.remove(path)!;
+      final path = _waiting.first;
+      _waiting.remove(path);
       _running++;
-      result.complete(
+      _cache[path]!.result.complete(
         LocalFiles._preview(path).whenComplete(() {
           _running--;
           _start();
@@ -69,17 +74,9 @@ class PreviewCache {
       );
     }
   }
+}
 
-  void remove(String path) {
-    _cache.remove(path);
-    _waiting.remove(path)?.complete(const FilePreview());
-  }
-
-  void dispose() {
-    _cache.clear();
-    for (final request in _waiting.values) {
-      request.complete(const FilePreview());
-    }
-    _waiting.clear();
-  }
+class _PreviewRequest {
+  final result = Completer<FilePreview>();
+  int users = 0;
 }

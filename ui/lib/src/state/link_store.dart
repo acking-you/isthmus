@@ -45,6 +45,7 @@ class LinkStore extends ChangeNotifier {
   List<String>? _snapshot;
   bool _reviewing = false;
   String? _recipient;
+  String? _lastSendId;
   bool _disposed = false;
   Future<void>? _reading;
   bool _readAgain = false;
@@ -54,6 +55,13 @@ class LinkStore extends ChangeNotifier {
   int get stagedCount => _staged.length;
   bool get reviewing => _reviewing && _staged.isNotEmpty;
   String? get recipient => _recipient;
+
+  /// Follow the batch we just handed off, even if another transfer arrives.
+  TransferEntry? get lastSend => status?.transfers
+      .where(
+        (t) => t.id == _lastSendId && t.direction == TransferDirection.send,
+      )
+      .firstOrNull;
 
   /// The recipient while Rust collects the selection. Other drops can
   /// still join the queue, but a second click must not send it twice.
@@ -200,10 +208,9 @@ class LinkStore extends ChangeNotifier {
     _preparingFor = peerId;
     _notify();
     try {
-      final sent = await _run(
-        StoreAction.linkSend,
-        () => api.linkSend(peerId, paths),
-      );
+      final sent = await _run(StoreAction.linkSend, () async {
+        _lastSendId = await api.linkSend(peerId, paths);
+      });
       if (sent) {
         _staged.removeAll(paths);
         // Another drop during preparation starts a separate draft.
@@ -276,7 +283,7 @@ class LinkStore extends ChangeNotifier {
       _run(StoreAction.linkReveal, () => api.linkReveal(id));
 
   /// Runs [call], reports a failure, and reads the snapshot after either.
-  Future<bool> _run(StoreAction action, Future<Object?> Function() call) async {
+  Future<bool> _run(StoreAction action, Future<void> Function() call) async {
     try {
       await call();
       return true;

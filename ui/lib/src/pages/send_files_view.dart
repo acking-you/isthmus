@@ -16,12 +16,6 @@ class _SendFilesViewState extends State<_SendFilesView> {
   bool _grid = true;
 
   @override
-  void dispose() {
-    _previews.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final link = widget.link;
     final text = context.l10n;
@@ -106,16 +100,12 @@ class _SendFilesViewState extends State<_SendFilesView> {
     Widget tile(BuildContext context, int i) {
       final path = files[i];
       return _FileTile(
-        key: ValueKey(path),
         path: path,
-        preview: _previews.lookup(path),
+        previews: _previews,
         single: single,
         grid: _grid,
         onRemove: widget.link.preparingFor == null
-            ? () {
-                _previews.remove(path);
-                widget.link.unstage(path);
-              }
+            ? () => widget.link.unstage(path)
             : null,
       );
     }
@@ -293,23 +283,46 @@ class _LayoutButtons extends StatelessWidget {
 
 /// Name and size stay outside the image so even a white photo is readable.
 /// The full path is available in list view and on hover in either layout.
-class _FileTile extends StatelessWidget {
-  const _FileTile({
-    super.key,
+class _FileTile extends StatefulWidget {
+  _FileTile({
     required this.path,
-    required this.preview,
+    required this.previews,
     required this.single,
     required this.grid,
     required this.onRemove,
-  });
+  }) : super(key: ValueKey(path));
   final String path;
-  final Future<FilePreview> preview;
+  final PreviewCache previews;
   final bool single;
   final bool grid;
   final VoidCallback? onRemove;
 
   @override
+  State<_FileTile> createState() => _FileTileState();
+}
+
+class _FileTileState extends State<_FileTile> {
+  // The widget key ties this state to one path for its entire lifetime.
+  late final String path;
+  late final Future<FilePreview> preview;
+
+  @override
+  void initState() {
+    super.initState();
+    path = widget.path;
+    preview = widget.previews.acquire(path);
+  }
+
+  @override
+  void dispose() {
+    widget.previews.release(path);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final grid = widget.grid;
+    final single = widget.single;
     final name = baseName(path);
     final dot = name.lastIndexOf('.');
     final ext = dot > 0 && dot < name.length - 1 && name.length - dot <= 10
@@ -322,7 +335,7 @@ class _FileTile extends StatelessWidget {
       key: ValueKey('remove-$path'),
       tooltip: text.devicesRemoveStaged,
       padding: EdgeInsets.zero,
-      onPressed: onRemove,
+      onPressed: widget.onRemove,
       icon: const Icon(AppIcons.close, size: AppIconSize.inline),
     );
     return FutureBuilder<FilePreview>(
@@ -665,7 +678,7 @@ class _RecipientBar extends StatelessWidget {
     final subtitle = switch (selected) {
       null when paired.isEmpty => text.filesNoDevices,
       null when !paired.any((p) => p.online) => text.filesNoConnection,
-      null => text.filesRecipient,
+      null => text.filesOnline(paired.where((p) => p.online).length),
       _ when !available => text.peerOffline,
       PeerEntry(connection: final connection?) => text.peerConnectedVia(
         [pathLabel(text, connection.kind), ?connection.interface].join(' · '),

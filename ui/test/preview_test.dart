@@ -73,21 +73,16 @@ void main() {
           if (path.endsWith('/Photos')) return {'folder': true};
           return {'bytes': path.length * 17309};
         });
-        await pumpApp(
-          tester,
-          FakeIsthmusApi(
-            link: linkJson(
-              peers: [peerJson('pc', 'Desk PC', connection: 'lan')],
-            ),
-          ),
-          page: AppPage.devices,
-          locale: Locale(lang),
-        );
+        const pc = '0123456789abcdef';
+        final peers = [peerJson(pc, 'Desk PC', connection: 'lan')];
+        final api = FakeIsthmusApi(link: linkJson(peers: peers));
+        await pumpApp(tester, api, page: AppPage.devices, locale: Locale(lang));
         final link = AppScope.of(
           tester.element(find.byKey(const Key('devices-list'))),
         ).store.link;
         const folder = '/Demo';
-        link.stage(['$folder/Isthmus${lang == 'zh' ? ' 功能演示' : ' demo'}.mp4']);
+        final movie = 'Isthmus${lang == 'zh' ? ' 功能演示' : ' demo'}.mp4';
+        link.stage(['$folder/$movie']);
         await settle(tester);
         // The method codec decodes a fresh byte buffer. Wait for the exact
         // provider on the tile before capturing the frame.
@@ -114,6 +109,31 @@ void main() {
         await tester.tap(find.byKey(const Key('files-list')));
         await settle(tester);
         await _capture(tester, 'list-$lang');
+        await tester.tap(find.byKey(Key('inspect-$folder/$movie')));
+        await settle(tester);
+        await _capture(tester, 'detail-$lang');
+        await tester.tap(
+          find.byTooltip(lookupAppLocalizations(Locale(lang)).close),
+        );
+        await settle(tester);
+        api.link = linkJson(
+          peers: peers,
+          transfers: [
+            {
+              ...transferJson(
+                'sent-1',
+                name: movie,
+                total: 94212000,
+                done: 31448000,
+              ),
+              'files': 8,
+              'path': 'lan',
+            },
+          ],
+        );
+        await tester.tap(find.byKey(const Key('peer-send-$pc')));
+        await settle(tester);
+        await _capture(tester, 'sending-$lang');
         await finish(tester);
       } finally {
         messenger.setMockMethodCallHandler(channel, null);

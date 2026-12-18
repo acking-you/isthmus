@@ -62,17 +62,48 @@ void main() {
     expect(blocked, isTrue);
     expect(_link(tester).staged, ['/Users/me/later.txt']);
     expect(tester.widget<ButtonStyleButton>(send).onPressed, isNotNull);
+    api.link = linkJson(
+      peers: [peerJson(_pc, 'Desk PC')],
+      transfers: [
+        transferJson('unrelated'),
+        transferJson('sent-1', name: 'later.txt'),
+      ],
+    );
     await tester.tap(send);
     await settle(tester);
     expect(api.calls, contains('link_send $_pc /Users/me/later.txt'));
+    expect(
+      find.byKey(const Key('transfer-cancel-sent-1')).hitTestable(),
+      findsOneWidget,
+    );
     expect(_link(tester).staged, isEmpty);
     final batch = [for (var i = 0; i < 1000; i++) '/photos/相片 $i.jpg'];
     api.calls.clear();
+    const channel = MethodChannel('isthmus/files');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var reads = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      reads++;
+      return {'bytes': 55091};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     _link(tester).stage([...batch, ...batch]);
     await settle(tester);
     expect(_link(tester).staged, batch);
     expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
     expect(send.hitTestable(), findsOneWidget);
+    // A tall screen can show more than 32 tiles at once. A peer status
+    // change should neither evict visible metadata nor regenerate previews.
+    tester.view.physicalSize = const Size(2100, 1820);
+    await settle(tester);
+    final visible = find.textContaining('相片').evaluate().length;
+    expect(visible, greaterThan(32));
+    expect(find.textContaining('55.1 KB'), findsNWidgets(visible));
+    final before = reads;
+    expect(before, lessThan(batch.length));
+    api.link = linkJson(peers: [peerJson(_pc, 'Desk PC', online: false)]);
+    await _hint(tester);
+    expect(reads, before);
     await tester.tap(find.byKey(const Key('devices-staged-clear')));
     await settle(tester);
     expect(_link(tester).staged, isEmpty);
@@ -349,24 +380,23 @@ void main() {
   testWidgets('a retrying transfer says why, where, and in the system words', (
     tester,
   ) async {
-    final api = FakeIsthmusApi(
-      link: linkJson(
-        peers: [peerJson(_pc, 'Desk PC')],
-        transfers: [
-          transferJson(
-            't1',
-            state: 'retrying',
-            retry: {
-              'attempt': 2,
-              'reason': 'stalled',
-              'path': 'lan',
-              'interface': 'en1',
-              'detail': 'nothing moved for 10 s',
-            },
-          ),
-        ],
-      ),
+    Map<String, Object?> retry(int attempt, String detail) => linkJson(
+      peers: [peerJson(_pc, 'Desk PC')],
+      transfers: [
+        transferJson(
+          't1',
+          state: 'retrying',
+          retry: {
+            'attempt': attempt,
+            'reason': 'stalled',
+            'path': 'lan',
+            'interface': 'en1',
+            'detail': detail,
+          },
+        ),
+      ],
     );
+    final api = FakeIsthmusApi(link: retry(2, 'nothing moved for 10 s'));
     await pumpApp(tester, api, page: AppPage.devices);
     await tester.scrollUntilVisible(
       find.byKey(const Key('transfer-detail-t1')),
@@ -383,10 +413,19 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('nothing moved for 10 s'), findsOneWidget);
-    final detail = tester.getSemantics(
-      find.byKey(const Key('transfer-detail-t1')),
-    );
-    expect(detail.flagsCollection.isTextField, isFalse);
+    // Trigger a value change on the same visible transfer. The Mac bridge
+    // must still receive a static label after each retry.
+    for (final attempt in [3, 4]) {
+      final message = 'connection reset on attempt $attempt';
+      api.link = retry(attempt, message);
+      await _link(tester).refresh();
+      await tester.pump();
+      final detail = tester.getSemantics(
+        find.byKey(const Key('transfer-detail-t1')),
+      );
+      expect(detail.flagsCollection.isTextField, isFalse);
+      expect(detail.label, contains(message));
+    }
     await finish(tester);
   });
 
