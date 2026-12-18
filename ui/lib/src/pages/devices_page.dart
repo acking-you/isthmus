@@ -14,6 +14,7 @@ import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/theme/metrics.dart';
 import 'package:isthmus_ui/src/updates/update_installers.dart'
     show openInBrowser;
+import 'package:isthmus_ui/src/widgets/copyable_text.dart';
 import 'package:isthmus_ui/src/widgets/setting_rows.dart';
 import 'package:isthmus_ui/src/widgets/status.dart';
 import 'package:isthmus_ui/src/widgets/surfaces.dart';
@@ -522,7 +523,7 @@ class _PairingCardState extends State<PairingCard> {
                   (pairing.role == PairRole.incoming &&
                       pairing.stage == PairStage.code))) ...[
             Center(
-              child: SelectableText(
+              child: CopyableText(
                 '${code.substring(0, 3)} ${code.substring(3)}',
                 key: const Key('pairing-code'),
                 style: theme.textTheme.displaySmall?.copyWith(
@@ -959,7 +960,7 @@ class _TransferCard extends StatelessWidget {
           StatusChip(color: color, label: line, filled: false),
           if (detail != null) ...[
             const SizedBox(height: 4),
-            SelectableText(
+            CopyableText(
               detail,
               key: Key('transfer-detail-${transfer.id}'),
               maxLines: 2,

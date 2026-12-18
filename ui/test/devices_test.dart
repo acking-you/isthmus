@@ -177,6 +177,10 @@ void main() {
     expect(find.text('Desk PC wants to pair'), findsOneWidget);
     expect(find.text('482 913'), findsOneWidget, reason: 'shown to compare');
     expect(find.byKey(const Key('pairing-code-field')), findsNothing);
+    // macOS must never try to start editing a displayed code when it changes.
+    final code = tester.getSemantics(find.byKey(const Key('pairing-code')));
+    expect(code.flagsCollection.isTextField, isFalse);
+    expect(code.label, contains('482 913'));
     await tester.tap(find.byKey(const Key('pairing-accept')));
     await settle(tester);
     expect(api.calls, contains('link_pair_accept'));

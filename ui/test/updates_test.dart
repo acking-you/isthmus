@@ -475,13 +475,20 @@ void main() {
     final listing = w.http.bodies.remove(UpdateSource.releasesUrl)!;
     await tester.runAsync(updates.check);
     expect(updates.stage, UpdateStage.failed);
-    w.http.bodies[UpdateSource.releasesUrl] = listing;
     await pumpApp(tester, w.api, page: AppPage.settings, updates: updates);
     await tapInList(
       tester,
       find.byKey(const Key('settings-check-updates')),
       list: 'settings-list',
     );
+    // An error and its details can both change while this dialog is open.
+    // Neither should be exposed as a read-only editor to the Mac bridge.
+    expect(updates.stage, UpdateStage.failed);
+    final detail = find.text(updates.failure!.detail!);
+    expect(tester.getSemantics(detail).flagsCollection.isTextField, isFalse);
+    w.http.bodies[UpdateSource.releasesUrl] = listing;
+    await tester.tap(find.byKey(const Key('update-retry')));
+    await settle(tester);
     expect(updates.stage, UpdateStage.available);
     expect(w.http.downloads, isEmpty);
     await finish(tester);

@@ -155,7 +155,11 @@ class _UpdateProxyDialogState extends State<UpdateProxyDialog> {
             // LayoutBuilder cannot provide. Use its scaled control height.
             SizedBox(height: scaler.scale(modes.height), child: modes),
             const SizedBox(height: 16),
-            if (custom)
+            if (custom && _saving)
+              // Keep the masked address visible without switching the
+              // active editor to a read-only accessibility field on macOS.
+              Text(_choice.display, style: mono(fontSize: 13))
+            else if (custom)
               Focus(
                 onFocusChange: (focused) {
                   if (!focused && _address.text.trim().isNotEmpty) {
@@ -171,7 +175,6 @@ class _UpdateProxyDialogState extends State<UpdateProxyDialog> {
                   autocorrect: false,
                   enableSuggestions: false,
                   enableIMEPersonalizedLearning: false,
-                  readOnly: _saving,
                   onChanged: (_) => setState(() => _saveFailed = false),
                   onSubmitted: (_) => _save(),
                   decoration: InputDecoration(
