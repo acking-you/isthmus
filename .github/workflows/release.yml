@@ -38,7 +38,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: "1.100.0"
-  FLUTTER_VERSION: "3.50.1"
+  FLUTTER_VERSION: "3.50.3"
   PUBLISH: ${{ github.event_name == 'push' && !inputs.verify_only }}
 
 jobs:

@@ -17,19 +17,34 @@ in [AGENTS.md](../AGENTS.md).
 3. From then on the two connect by themselves whenever both are running;
    a paired device shows **Connected** and the path it uses.
 4. Drag files or folders to the **top-right corner of any display**, even when
-   the Isthmus window is hidden or minimized. Release when the Isthmus prompt
-   appears to open **Devices**. Review **Files to send** and click **Send**
-   beside the recipient. You can also drop directly on the window.
-5. Files arrive in the receiver's Downloads folder, under their own names
+   the Isthmus window is hidden or minimized. Drag over the Isthmus prompt
+   until it expands, then release to open **Files to send**. Move away before
+   releasing to cancel. You can also drop directly on the window or choose
+   **Devices › Files to send › Add**.
+5. Review the files, check the receiving computer at the bottom and click
+   **Send**. A sole paired computer appears by name. With several computers,
+   choose one. If it goes offline, Isthmus waits for you to choose again or
+   for that computer to reconnect.
+6. Files arrive in the receiver's Downloads folder, under their own names
    (`name (1).ext` when the name is taken). **Show in Finder** (**Show in
    Explorer** on a PC) opens them; the folder button at the top opens the
    folder.
 
-Move away before releasing to cancel the corner drop. Dropping only stages
-paths on this computer. Repeated drops add to the selection, and the same
-path appears once. Remove individual items or clear the list before sending.
+The grid shows thumbnails for supported local photos and videos. Switch to
+list view to compare paths, or click an item for a larger preview and its
+full name and location. Previews stay on this computer. The app does not
+scan folder contents or start a transfer until you click **Send**.
+
+<img src="assets/files-to-send.png" alt="Seven items in Files to send, with the receiving computer and Send button at the bottom" width="736" />
+
+Add more items in batches. Each path appears once. Remove individual items
+or clear the selection. The back arrow or Esc returns to **Devices** and
+keeps the draft in memory. Click **Review files** to return to it.
 While Isthmus prepares a transfer, new drops wait for the next send. If
 preparation fails, the original selection stays available for a retry.
+Once the draft is empty, the latest send appears at the top of **Devices**
+with its progress or result.
+
 The corner is on by default while Isthmus is running and file sharing is
 available. Turn it off under **Settings › General › Send files from the
 top-right corner** to keep using just the window.

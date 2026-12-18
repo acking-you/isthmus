@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/pages/devices_page.dart';
@@ -23,7 +24,7 @@ Future<void> _hint(WidgetTester tester) async {
 }
 
 void main() {
-  /// A drop stages ordered, unique paths and never chooses a recipient.
+  /// A drop stages ordered, unique paths and waits for confirmation.
   testWidgets('dropped files wait, and Send hands them to that device', (
     tester,
   ) async {
@@ -48,7 +49,7 @@ void main() {
     // Collecting a large folder can outlast a second click or drop.
     final gate = api.writeGate = Completer<void>();
     await tester.tap(send);
-    final duplicate = _link(tester).sendStaged(_laptop);
+    final duplicate = _link(tester).sendStaged(_pc);
     _link(tester).stage(['/Users/me/later.txt']);
     await tester.pump();
     final blocked = tester.widget<ButtonStyleButton>(send).onPressed == null;
@@ -61,23 +62,189 @@ void main() {
     expect(blocked, isTrue);
     expect(_link(tester).staged, ['/Users/me/later.txt']);
     expect(tester.widget<ButtonStyleButton>(send).onPressed, isNotNull);
+    api.link = linkJson(
+      peers: [peerJson(_pc, 'Desk PC')],
+      transfers: [
+        transferJson('unrelated'),
+        transferJson('sent-1', name: 'later.txt'),
+      ],
+    );
     await tester.tap(send);
     await settle(tester);
     expect(api.calls, contains('link_send $_pc /Users/me/later.txt'));
+    expect(
+      find.byKey(const Key('transfer-cancel-sent-1')).hitTestable(),
+      findsOneWidget,
+    );
     expect(_link(tester).staged, isEmpty);
     final batch = [for (var i = 0; i < 1000; i++) '/photos/相片 $i.jpg'];
     api.calls.clear();
+    const channel = MethodChannel('isthmus/files');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var reads = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      reads++;
+      return {'bytes': 55091};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     _link(tester).stage([...batch, ...batch]);
     await settle(tester);
     expect(_link(tester).staged, batch);
     expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
     expect(send.hitTestable(), findsOneWidget);
+    // A tall screen can show more than 32 tiles at once. A peer status
+    // change should neither evict visible metadata nor regenerate previews.
+    tester.view.physicalSize = const Size(2100, 1820);
+    await settle(tester);
+    final visible = find.textContaining('相片').evaluate().length;
+    expect(visible, greaterThan(32));
+    expect(find.textContaining('55.1 KB'), findsNWidgets(visible));
+    final before = reads;
+    expect(before, lessThan(batch.length));
+    api.link = linkJson(peers: [peerJson(_pc, 'Desk PC', online: false)]);
+    await _hint(tester);
+    expect(reads, before);
     await tester.tap(find.byKey(const Key('devices-staged-clear')));
     await settle(tester);
     expect(_link(tester).staged, isEmpty);
     expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
     await finish(tester);
   });
+
+  testWidgets(
+    'a draft survives pairing, duplicate drops and changing layouts',
+    (tester) async {
+      const channel = MethodChannel('isthmus/files');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const folder = '/Users/me/Trip.2026';
+      const file = '/Users/me/photo.jpg';
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'pick') {
+          return call.arguments == true ? [folder] : [file];
+        }
+        expect(call.method, 'preview');
+        return call.arguments == folder ? {'folder': true} : {'bytes': 2345678};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final api = FakeIsthmusApi();
+      await pumpApp(
+        tester,
+        api,
+        page: AppPage.devices,
+        size: const Size(760, 560),
+      );
+      Future<void> tap(String key) async {
+        await tester.tap(find.byKey(Key(key)));
+        await settle(tester);
+      }
+
+      await tap('files-add');
+      await tap('pick-files');
+      expect(find.textContaining('2.3 MB'), findsOneWidget);
+      await tap('inspect-$file');
+      expect(find.text(file), findsOneWidget);
+      expect(
+        tester.getSemantics(find.text(file)).flagsCollection.isTextField,
+        isFalse,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byKey(const Key('file-details')), findsNothing);
+      await tap('files-add');
+      await tap('pick-folders');
+      expect(find.text('Folder'), findsOneWidget);
+      await tap('files-list');
+      expect(find.textContaining(folder), findsOneWidget);
+      await tap('remove-$folder');
+      await tap('files-pair');
+      final link = _link(tester);
+      expect(link.reviewing, isFalse);
+      expect(link.staged, [file]);
+      api.link = linkJson(peers: [peerJson(_pc, 'Desk PC')]);
+      await _hint(tester);
+      await tap('files-review');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(link.reviewing, isFalse);
+      link.stage([file]);
+      await settle(tester);
+      expect(link.staged, [file]);
+      expect(link.reviewing, isTrue);
+      await tap('remove-$file');
+      expect(link.staged, isEmpty);
+      expect(find.byKey(const Key('devices-list')), findsOneWidget);
+      expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
+      await finish(tester);
+    },
+  );
+
+  testWidgets(
+    'an explicit recipient never switches when devices change',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final api = FakeIsthmusApi(
+        link: linkJson(
+          peers: [peerJson(_pc, 'Desk PC'), peerJson(_laptop, 'Laptop')],
+        ),
+      );
+      await pumpApp(
+        tester,
+        api,
+        page: AppPage.devices,
+        size: const Size(760, 560),
+      );
+      final link = _link(tester);
+      link.stage([
+        '/tmp/a.txt',
+        '/tmp/a-very-long-name-that-cannot-fit-in-a-column.mov',
+      ]);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('files-list')));
+      await settle(tester);
+      await tester.tap(
+        find.byKey(
+          const Key(
+            'remove-/tmp/a-very-long-name-that-cannot-fit-in-a-column.mov',
+          ),
+        ),
+      );
+      await settle(tester);
+      Future<void> choose(String id) async {
+        await tester.tap(find.byKey(const Key('files-recipient')));
+        await settle(tester);
+        await tester.tap(find.byKey(Key('recipient-$id')));
+        await settle(tester);
+      }
+
+      expect(link.recipient, isNull);
+      await choose(_laptop);
+      expect(link.recipient, _laptop);
+      api.link = linkJson(
+        peers: [
+          peerJson(_laptop, 'Laptop', online: false),
+          peerJson(_pc, 'Desk PC'),
+        ],
+      );
+      await _hint(tester);
+      expect(find.text('Offline'), findsOneWidget);
+      expect(await link.sendStaged(_laptop), isFalse);
+      expect(await link.sendStaged(_pc), isFalse);
+      api.link = linkJson(peers: [peerJson(_pc, 'Desk PC')]);
+      await _hint(tester);
+      expect(await link.sendStaged(_pc), isFalse);
+      await choose(_pc);
+      expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
+      await tester.tap(find.byKey(const Key('peer-send-$_pc')));
+      await settle(tester);
+      expect(api.calls, contains('link_send $_pc /tmp/a.txt'));
+      await finish(tester);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets('an offline device cannot be sent to', (tester) async {
     final api = FakeIsthmusApi(
@@ -177,6 +344,10 @@ void main() {
     expect(find.text('Desk PC wants to pair'), findsOneWidget);
     expect(find.text('482 913'), findsOneWidget, reason: 'shown to compare');
     expect(find.byKey(const Key('pairing-code-field')), findsNothing);
+    // macOS must never try to start editing a displayed code when it changes.
+    final code = tester.getSemantics(find.byKey(const Key('pairing-code')));
+    expect(code.flagsCollection.isTextField, isFalse);
+    expect(code.label, contains('482 913'));
     await tester.tap(find.byKey(const Key('pairing-accept')));
     await settle(tester);
     expect(api.calls, contains('link_pair_accept'));
@@ -209,24 +380,23 @@ void main() {
   testWidgets('a retrying transfer says why, where, and in the system words', (
     tester,
   ) async {
-    final api = FakeIsthmusApi(
-      link: linkJson(
-        peers: [peerJson(_pc, 'Desk PC')],
-        transfers: [
-          transferJson(
-            't1',
-            state: 'retrying',
-            retry: {
-              'attempt': 2,
-              'reason': 'stalled',
-              'path': 'lan',
-              'interface': 'en1',
-              'detail': 'nothing moved for 10 s',
-            },
-          ),
-        ],
-      ),
+    Map<String, Object?> retry(int attempt, String detail) => linkJson(
+      peers: [peerJson(_pc, 'Desk PC')],
+      transfers: [
+        transferJson(
+          't1',
+          state: 'retrying',
+          retry: {
+            'attempt': attempt,
+            'reason': 'stalled',
+            'path': 'lan',
+            'interface': 'en1',
+            'detail': detail,
+          },
+        ),
+      ],
     );
+    final api = FakeIsthmusApi(link: retry(2, 'nothing moved for 10 s'));
     await pumpApp(tester, api, page: AppPage.devices);
     await tester.scrollUntilVisible(
       find.byKey(const Key('transfer-detail-t1')),
@@ -243,6 +413,19 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('nothing moved for 10 s'), findsOneWidget);
+    // Trigger a value change on the same visible transfer. The Mac bridge
+    // must still receive a static label after each retry.
+    for (final attempt in [3, 4]) {
+      final message = 'connection reset on attempt $attempt';
+      api.link = retry(attempt, message);
+      await _link(tester).refresh();
+      await tester.pump();
+      final detail = tester.getSemantics(
+        find.byKey(const Key('transfer-detail-t1')),
+      );
+      expect(detail.flagsCollection.isTextField, isFalse);
+      expect(detail.label, contains(message));
+    }
     await finish(tester);
   });
 
@@ -453,13 +636,15 @@ void main() {
 
     /// A send that fails keeps the files waiting, so nothing is lost.
     test('a failed send keeps the files waiting', () async {
-      final api = FakeIsthmusApi()
-        ..failing['link_send'] = ErrorCode.unavailable;
+      final api = FakeIsthmusApi(
+        link: linkJson(peers: [peerJson(_pc, 'Desk PC')]),
+      )..failing['link_send'] = ErrorCode.unavailable;
       final failures = <String>[];
       final store = LinkStore(
         api: api,
         onFailure: (_, error) => failures.add(error.code),
       );
+      await store.refresh();
       store.stage(['/a']);
       expect(await store.sendStaged(_pc), isFalse);
       expect(store.staged, ['/a']);

@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "local_files.h"
 #include "utils.h"
 
 namespace {
@@ -26,6 +27,15 @@ std::wstring StringArgument(const flutter::EncodableMap& args,
   if (found == args.end()) return {};
   const auto* value = std::get_if<std::string>(&found->second);
   return value ? Utf16(*value) : std::wstring();
+}
+
+flutter::EncodableList EncodePaths(const std::vector<std::wstring>& paths) {
+  flutter::EncodableList files;
+  for (const auto& path : paths) {
+    auto utf8 = Utf8FromUtf16(path.c_str());
+    if (!utf8.empty()) files.emplace_back(std::move(utf8));
+  }
+  return files;
 }
 
 // A window can outlive the display that used to contain it. Preserve every
@@ -114,14 +124,21 @@ bool FlutterWindow::OnCreate() {
       result->Success();
       return;
     }
+    auto image = [args](const char* name) {
+      auto entry = args->find(flutter::EncodableValue(name));
+      return entry == args->end()
+                 ? nullptr
+                 : std::get_if<std::vector<uint8_t>>(&entry->second);
+    };
+    const auto* hint = image("hint");
+    const auto* panel = image("panel");
+    if (!hint || !panel) {
+      result->Error("bad-arguments", "Missing corner images");
+      return;
+    }
     const auto* target = drop_corner_.Enable(
-        StringArgument(*args, "title"), StringArgument(*args, "caption"),
-        [this](const std::vector<std::wstring>& paths) {
-          flutter::EncodableList files;
-          for (const auto& path : paths) {
-            auto utf8 = Utf8FromUtf16(path.c_str());
-            if (!utf8.empty()) files.emplace_back(std::move(utf8));
-          }
+        *hint, *panel, [this](const std::vector<std::wstring>& paths) {
+          auto files = EncodePaths(paths);
           if (files.empty()) return;
           drop_channel_->InvokeMethod(
               "drop",
@@ -132,6 +149,37 @@ bool FlutterWindow::OnCreate() {
       return;
     }
     result->Success();
+  });
+
+  files_channel_ = std::make_unique<Channel>(messenger, "isthmus/files", codec);
+  files_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    using Value = flutter::EncodableValue;
+    if (call.method_name() == "pick") {
+      const auto* folders = std::get_if<bool>(call.arguments());
+      if (!folders)
+        return result->Error("bad-arguments", "Expected a picker mode");
+      auto paths = PickPaths(GetHandle(), *folders);
+      if (!paths) return result->Error("picker", "Could not open file picker");
+      result->Success(Value(EncodePaths(*paths)));
+    } else if (call.method_name() == "preview") {
+      const auto* path = std::get_if<std::string>(call.arguments());
+      if (!path) return result->Success();
+      // A BinaryReply can run on a worker and guards engine shutdown.
+      // Never capture the window or invoke a channel from that thread.
+      std::shared_ptr<flutter::MethodResult<Value>> reply(std::move(result));
+      PreviewFile(Utf16(*path), [reply](std::optional<FilePreview> info) {
+        if (!info) return reply->Success();
+        flutter::EncodableMap data;
+        data.emplace(Value("folder"), Value(info->folder));
+        if (!info->folder) data.emplace(Value("bytes"), Value(info->bytes));
+        if (!info->thumbnail.empty()) {
+          data.emplace(Value("thumbnail"), Value(std::move(info->thumbnail)));
+        }
+        reply->Success(Value(std::move(data)));
+      });
+    } else {
+      result->NotImplemented();
+    }
   });
 
   // Keep notifications on the platform thread. Calling Flutter from a
@@ -205,6 +253,7 @@ void FlutterWindow::HandleTrayEvent(WPARAM wparam, LPARAM lparam) {
 void FlutterWindow::OnDestroy() {
   drop_corner_.Disable();
   drop_channel_ = nullptr;
+  files_channel_ = nullptr;
   window_channel_ = nullptr;
   notifier_channel_ = nullptr;
   flutter_controller_ = nullptr;

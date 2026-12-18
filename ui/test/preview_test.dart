@@ -14,9 +14,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
-import 'package:flutter/widgets.dart' show Scrollable;
+import 'package:flutter/services.dart'
+    show FontLoader, MethodChannel, rootBundle;
+import 'package:flutter/widgets.dart' show Image, Scrollable, precacheImage;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:isthmus_ui/l10n/app_localizations.dart';
+import 'package:isthmus_ui/src/common/drop_artwork.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 
 import 'fake_isthmus_api.dart';
@@ -40,6 +43,103 @@ void main() {
   if (_dir == null) {
     test('previews are opt-in', () {}, skip: 'set ISTHMUS_UI_PREVIEW_DIR');
     return;
+  }
+  for (final lang in ['zh', 'en']) {
+    testWidgets('preview pending files $lang', (tester) async {
+      debugDisableShadows = false;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const channel = MethodChannel('isthmus/files');
+      tester.platformDispatcher.platformBrightnessTestValue = lang == 'zh'
+          ? ui.Brightness.dark
+          : ui.Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      try {
+        final png = await tester.runAsync(() async {
+          await loadRealFonts(cjk: _cjk);
+          final art = await dropArtwork(lookupAppLocalizations(Locale(lang)));
+          for (final entry in art.entries) {
+            await File('$_dir/${entry.key}-$lang.png')
+                .writeAsBytes(entry.value);
+          }
+          return File(
+            '../docs/assets/poster${lang == 'zh' ? '.zh-CN' : ''}.png',
+          ).readAsBytes();
+        });
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          final path = call.arguments as String;
+          if (path.endsWith('.mp4')) {
+            return {'bytes': 86400123, 'thumbnail': png};
+          }
+          if (path.endsWith('/Photos')) return {'folder': true};
+          return {'bytes': path.length * 17309};
+        });
+        const pc = '0123456789abcdef';
+        final peers = [peerJson(pc, 'Desk PC', connection: 'lan')];
+        final api = FakeIsthmusApi(link: linkJson(peers: peers));
+        await pumpApp(tester, api, page: AppPage.devices, locale: Locale(lang));
+        final link = AppScope.of(
+          tester.element(find.byKey(const Key('devices-list'))),
+        ).store.link;
+        const folder = '/Demo';
+        final movie = 'Isthmus${lang == 'zh' ? ' 功能演示' : ' demo'}.mp4';
+        link.stage(['$folder/$movie']);
+        await settle(tester);
+        // The method codec decodes a fresh byte buffer. Wait for the exact
+        // provider on the tile before capturing the frame.
+        final thumbnail = find.descendant(
+          of: find.byKey(const Key('files-scroll')),
+          matching: find.byType(Image),
+        );
+        final image = tester.widget<Image>(thumbnail);
+        await tester.runAsync(
+          () => precacheImage(image.image, tester.element(thumbnail)),
+        );
+        await settle(tester);
+        await _capture(tester, 'single-$lang');
+        link.stage([
+          '$folder/Photos',
+          '$folder/Project brief.pdf',
+          '$folder/Launch.zip',
+          '$folder/Budget.xlsx',
+          '$folder/intro.mp3',
+          '$folder/main.dart',
+        ]);
+        await settle(tester);
+        await _capture(tester, 'grid-$lang');
+        await tester.tap(find.byKey(const Key('files-list')));
+        await settle(tester);
+        await _capture(tester, 'list-$lang');
+        await tester.tap(find.byKey(Key('inspect-$folder/$movie')));
+        await settle(tester);
+        await _capture(tester, 'detail-$lang');
+        await tester.tap(
+          find.byTooltip(lookupAppLocalizations(Locale(lang)).close),
+        );
+        await settle(tester);
+        api.link = linkJson(
+          peers: peers,
+          transfers: [
+            {
+              ...transferJson(
+                'sent-1',
+                name: movie,
+                total: 94212000,
+                done: 31448000,
+              ),
+              'files': 8,
+              'path': 'lan',
+            },
+          ],
+        );
+        await tester.tap(find.byKey(const Key('peer-send-$pc')));
+        await settle(tester);
+        await _capture(tester, 'sending-$lang');
+        await finish(tester);
+      } finally {
+        messenger.setMockMethodCallHandler(channel, null);
+        debugDisableShadows = true;
+      }
+    });
   }
   // The Windows app in Chinese: its own caption buttons (drawn in Segoe
   // glyphs a Mac does not have, so they show as boxes here) and the

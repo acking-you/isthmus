@@ -4,19 +4,23 @@
 #include <ole2.h>
 #include <shellapi.h>
 #include <shellscalingapi.h>
+#include <shlwapi.h>
+#include <wincodec.h>
+#include <wrl/client.h>
 
 #include <cstdlib>
 #include <optional>
 #include <utility>
 
-#include "resource.h"
+using Microsoft::WRL::ComPtr;
 
 namespace {
 constexpr wchar_t kClassName[] = L"IsthmusDropCorner";
 constexpr UINT_PTR kTimer = 1;
 
 bool PrimaryButtonDown() {
-  const int button = ::GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+  const int button =
+      ::GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
   return (::GetAsyncKeyState(button) & 0x8000) != 0;
 }
 
@@ -47,16 +51,120 @@ std::vector<std::wstring> FilePaths(IDataObject* data) {
   ::ReleaseStgMedium(&medium);
   return paths;
 }
+
+// The Dart painter sends two 2x PNGs per locale. Keep premultiplied pixels
+// for UpdateLayeredWindow, resampling only when the display's DPI changes.
+class CornerBitmap {
+ public:
+  CornerBitmap() = default;
+  CornerBitmap(const CornerBitmap&) = delete;
+  CornerBitmap& operator=(const CornerBitmap&) = delete;
+  ~CornerBitmap() {
+    if (bitmap_) ::DeleteObject(bitmap_);
+  }
+
+  bool Load(IWICImagingFactory* factory, const std::vector<uint8_t>& png) {
+    if (png.empty() || png.size() > 2 * 1024 * 1024) return false;
+    ComPtr<IStream> stream;
+    stream.Attach(
+        ::SHCreateMemStream(png.data(), static_cast<UINT>(png.size())));
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICBitmapSource> pixels;
+    if (!stream ||
+        FAILED(factory->CreateDecoderFromStream(
+            stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder)) ||
+        FAILED(decoder->GetFrame(0, &frame)) ||
+        FAILED(frame->GetSize(&width_, &height_)) || !width_ || !height_ ||
+        width_ > 1024 || height_ > 1024 ||
+        FAILED(::WICConvertBitmapSource(GUID_WICPixelFormat32bppPBGRA,
+                                        frame.Get(), &pixels)) ||
+        FAILED(factory->CreateBitmapFromSource(
+            pixels.Get(), WICBitmapCacheOnLoad, &source_))) {
+      return false;
+    }
+    return true;
+  }
+
+  bool Fit(IWICImagingFactory* factory, int dpi) {
+    if (bitmap_ && dpi_ == dpi) return true;
+    const int width = ::MulDiv(static_cast<int>(width_), dpi, 192);
+    const int height = ::MulDiv(static_cast<int>(height_), dpi, 192);
+    if (width <= 0 || height <= 0 || width > 4096 || height > 4096)
+      return false;
+    ComPtr<IWICBitmapScaler> scaler;
+    if (FAILED(factory->CreateBitmapScaler(&scaler)) ||
+        FAILED(scaler->Initialize(source_.Get(), width, height,
+                                  WICBitmapInterpolationModeFant))) {
+      return false;
+    }
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HBITMAP bitmap =
+        ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bitmap) return false;
+    auto* bytes = static_cast<BYTE*>(bits);
+    const UINT size = width * height * 4;
+    if (FAILED(scaler->CopyPixels(nullptr, width * 4, size, bytes))) {
+      ::DeleteObject(bitmap);
+      return false;
+    }
+    // Alpha zero passes OLE hit testing through, including at the screen
+    // edge. The 1/255 margin keeps the extreme top-right pixel droppable.
+    for (UINT i = 3; i < size; i += 4) {
+      if (!bytes[i]) bytes[i] = 1;
+    }
+    if (bitmap_) ::DeleteObject(bitmap_);
+    bitmap_ = bitmap;
+    size_ = {width, height};
+    dpi_ = dpi;
+    return true;
+  }
+
+  bool Show(HWND window, const RECT& screen) const {
+    HDC dc = ::CreateCompatibleDC(nullptr);
+    if (!dc) return false;
+    const auto old = ::SelectObject(dc, bitmap_);
+    POINT dest{screen.right - size_.cx, screen.top};
+    SIZE size = size_;
+    POINT source{};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    const BOOL ok = ::UpdateLayeredWindow(window, nullptr, &dest, &size, dc,
+                                          &source, 0, &blend, ULW_ALPHA);
+    ::SelectObject(dc, old);
+    ::DeleteDC(dc);
+    return ok != FALSE;
+  }
+
+ private:
+  ComPtr<IWICBitmap> source_;
+  HBITMAP bitmap_ = nullptr;
+  SIZE size_{};
+  UINT width_ = 0;
+  UINT height_ = 0;
+  int dpi_ = 0;
+};
 }  // namespace
 
 class DropCorner::Target final : public IDropTarget {
  public:
-  Target(std::wstring title, std::wstring caption, OnDrop on_drop)
-      : title_(std::move(title)),
-        caption_(std::move(caption)),
-        on_drop_(std::move(on_drop)) {}
+  explicit Target(OnDrop on_drop) : on_drop_(std::move(on_drop)) {}
 
-  bool Start() {
+  bool Start(const std::vector<uint8_t>& hint,
+             const std::vector<uint8_t>& panel) {
+    if (FAILED(::CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+                                  CLSCTX_INPROC_SERVER,
+                                  IID_PPV_ARGS(&factory_))) ||
+        !hint_.Load(factory_.Get(), hint) ||
+        !panel_.Load(factory_.Get(), panel) || !hint_.Fit(factory_.Get(), 96) ||
+        !panel_.Fit(factory_.Get(), 96)) {
+      return false;
+    }
     WNDCLASSW wc{};
     wc.hInstance = ::GetModuleHandleW(nullptr);
     wc.lpfnWndProc = WindowProc;
@@ -65,15 +173,14 @@ class DropCorner::Target final : public IDropTarget {
         ::GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
       return false;
     }
-    const DWORD style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
-                        WS_EX_TOPMOST;
+    const DWORD style =
+        WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     window_ = ::CreateWindowExW(style, kClassName, L"", WS_POPUP, 0, 0, 0, 0,
                                 nullptr, nullptr, wc.hInstance, nullptr);
     if (!window_) return false;
-    ::SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-    // Alpha zero would make the window invisible to OLE hit testing too.
-    if (!::SetLayeredWindowAttributes(window_, 0, 1, LWA_ALPHA) ||
-        FAILED(::RegisterDragDrop(window_, this))) {
+    ::SetWindowLongPtrW(window_, GWLP_USERDATA,
+                        reinterpret_cast<LONG_PTR>(this));
+    if (FAILED(::RegisterDragDrop(window_, this))) {
       return false;
     }
     registered_ = true;
@@ -120,7 +227,8 @@ class DropCorner::Target final : public IDropTarget {
 
   HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL, DWORD* effect) override {
     if (!effect) return E_POINTER;
-    *effect = files_ && on_drop_ ? (*effect & DROPEFFECT_COPY) : DROPEFFECT_NONE;
+    *effect =
+        files_ && on_drop_ ? (*effect & DROPEFFECT_COPY) : DROPEFFECT_NONE;
     Highlight(*effect == DROPEFFECT_COPY);
     return S_OK;
   }
@@ -173,86 +281,56 @@ class DropCorner::Target final : public IDropTarget {
       }
       moving_ = true;
     }
+    GUITHREADINFO gui{};
+    gui.cbSize = sizeof(gui);
+    if (::GetGUIThreadInfo(0, &gui) &&
+        (gui.flags & (GUI_INMOVESIZE | GUI_INMENUMODE))) {
+      return Hide();
+    }
     const auto monitor = ::MonitorFromPoint(point, MONITOR_DEFAULTTONULL);
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     if (!monitor || !::GetMonitorInfoW(monitor, &info)) return Hide();
     UINT x = 96, y = 96;
     if (FAILED(::GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y))) x = 96;
-    dpi_ = static_cast<int>(x);
-    const auto& screen = info.rcMonitor;
-    // Arm just before entry. Only OLE can make the card visible.
-    if (point.x < screen.right - Scale(420) ||
-        point.y > screen.top + Scale(190)) {
+    const int dpi = static_cast<int>(x);
+    const bool moved = dpi != dpi_ || !::EqualRect(&screen_, &info.rcMonitor);
+    dpi_ = dpi;
+    screen_ = info.rcMonitor;
+    // OLE advertises the data type only on entry. Offer the small target
+    // on approach, then expand in place only for a real file copy.
+    if (point.x < screen_.right - Scale(540) ||
+        point.y > screen_.top + Scale(highlighted_ ? 360 : 230)) {
       return Hide();
     }
-    const int width = Scale(280), height = Scale(84);
-    const int left = screen.right - width;
-    RECT bounds{};
-    if (::IsWindowVisible(window_) && ::GetWindowRect(window_, &bounds) &&
-        bounds.left == left && bounds.top == screen.top &&
-        bounds.right == screen.right && bounds.bottom == screen.top + height) {
-      return;
+    if (moved || !::IsWindowVisible(window_)) Present();
+  }
+
+  void Present() {
+    CornerBitmap& image = highlighted_ ? panel_ : hint_;
+    if (!image.Fit(factory_.Get(), dpi_) || !image.Show(window_, screen_)) {
+      return Hide();
     }
-    ::SetWindowPos(window_, HWND_TOPMOST, left, screen.top, width, height,
-                   SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    ::SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
+                   SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
   }
 
   void Hide() {
-    DragLeave();
+    files_ = false;
+    highlighted_ = false;
     if (window_ && ::IsWindowVisible(window_)) ::ShowWindow(window_, SW_HIDE);
   }
 
   void Highlight(bool show) {
     if (!window_ || highlighted_ == show) return;
     highlighted_ = show;
-    if (show) {
-      ::RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
-    }
-    ::SetLayeredWindowAttributes(window_, 0, show ? 250 : 1, LWA_ALPHA);
-  }
-
-  void Paint() const {
-    PAINTSTRUCT paint{};
-    HDC dc = ::BeginPaint(window_, &paint);
-    RECT area{};
-    ::GetClientRect(window_, &area);
-    ::SetDCBrushColor(dc, RGB(20, 33, 54));
-    const auto brush = static_cast<HBRUSH>(::GetStockObject(DC_BRUSH));
-    ::FillRect(dc, &area, brush);
-    ::SetDCBrushColor(dc, RGB(66, 154, 255));
-    area.top = area.bottom - Scale(3);
-    ::FillRect(dc, &area, brush);
-    const int icon_size = Scale(40);
-    auto icon = static_cast<HICON>(::LoadImageW(
-        ::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
-        icon_size, icon_size, LR_SHARED));
-    ::DrawIconEx(dc, Scale(18), Scale(22), icon, icon_size, icon_size, 0,
-                 nullptr, DI_NORMAL);
-    ::SetBkMode(dc, TRANSPARENT);
-    auto line = [&](const std::wstring& text, int top, int size, int weight,
-                    COLORREF color) {
-      RECT rect{Scale(72), Scale(top), area.right - Scale(10), Scale(top + 24)};
-      HFONT font = ::CreateFontW(-Scale(size), 0, 0, 0, weight, FALSE, FALSE,
-                                 FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                 CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 DEFAULT_PITCH, L"Segoe UI");
-      auto previous = ::SelectObject(dc, font);
-      ::SetTextColor(dc, color);
-      ::DrawTextW(dc, text.c_str(), -1, &rect,
-                  DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-      ::SelectObject(dc, previous);
-      ::DeleteObject(font);
-    };
-    line(caption_, 17, 13, FW_MEDIUM, RGB(166, 209, 255));
-    line(title_, 40, 15, FW_SEMIBOLD, RGB(255, 255, 255));
-    ::EndPaint(window_, &paint);
+    if (::IsWindowVisible(window_)) Present();
   }
 
   static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
                                      LPARAM lparam) {
-    auto* self = reinterpret_cast<Target*>(
-        ::GetWindowLongPtrW(window, GWLP_USERDATA));
+    auto* self =
+        reinterpret_cast<Target*>(::GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self) {
       switch (message) {
         case WM_TIMER:
@@ -266,9 +344,6 @@ class DropCorner::Target final : public IDropTarget {
         case WM_DISPLAYCHANGE:
         case WM_CLOSE:
           self->Hide();
-          return 0;
-        case WM_PAINT:
-          self->Paint();
           return 0;
       }
     }
@@ -285,18 +360,21 @@ class DropCorner::Target final : public IDropTarget {
   bool highlighted_ = false;
   int release_ticks_ = 0;
   int dpi_ = 96;
-  const std::wstring title_;
-  const std::wstring caption_;
+  RECT screen_{};
+  ComPtr<IWICImagingFactory> factory_;
+  CornerBitmap hint_;
+  CornerBitmap panel_;
   OnDrop on_drop_;
 };
 
 DropCorner::~DropCorner() { Disable(); }
 
-IDropTarget* DropCorner::Enable(std::wstring title, std::wstring caption,
-                               OnDrop on_drop) {
+IDropTarget* DropCorner::Enable(const std::vector<uint8_t>& hint,
+                                const std::vector<uint8_t>& panel,
+                                OnDrop on_drop) {
   Disable();
-  target_ = new Target(std::move(title), std::move(caption), std::move(on_drop));
-  if (target_->Start()) return target_;
+  target_ = new Target(std::move(on_drop));
+  if (target_->Start(hint, panel)) return target_;
   Disable();
   return nullptr;
 }

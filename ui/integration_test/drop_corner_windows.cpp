@@ -1,11 +1,12 @@
 // Exercise the registered OLE destination with a private, in-memory selection.
-// No Explorer instance, pointer input, clipboard or files are needed.
+// No Explorer instance, pointer input or clipboard are needed.
 #include <windows.h>
 #include <shlobj.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 
 #include "../windows/runner/drop_corner.h"
 
@@ -19,7 +20,7 @@ void Check(bool ok, const char* message) {
 IDataObject* Selection(const std::vector<std::wstring>& paths) {
   IDataObject* data = nullptr;
   Check(SUCCEEDED(::SHCreateDataObject(nullptr, 0, nullptr, nullptr,
-                                      IID_PPV_ARGS(&data))),
+                                       IID_PPV_ARGS(&data))),
         "create selection");
   std::wstring names;
   for (const auto& path : paths) {
@@ -51,9 +52,14 @@ int main() {
   auto* data = Selection(paths);
   std::vector<std::vector<std::wstring>> deliveries;
   DropCorner corner;
-  auto* target = corner.Enable(L"Drop", L"Isthmus", [&](const auto& items) {
-    deliveries.push_back(items);
-  });
+  std::ifstream file("assets/tray/tray_icon@2x.png", std::ios::binary);
+  std::vector<uint8_t> png;
+  char byte;
+  while (file.get(byte)) png.push_back(static_cast<uint8_t>(byte));
+  Check(!png.empty(), "load fixture PNG");
+  Check(!corner.Enable({}, png, [](const auto&) {}), "reject missing artwork");
+  auto* target = corner.Enable(
+      png, png, [&](const auto& items) { deliveries.push_back(items); });
   Check(target != nullptr, "register target");
   DWORD effect = DROPEFFECT_MOVE;
   target->DragEnter(data, 0, {}, &effect);
@@ -73,7 +79,8 @@ int main() {
   target->DragEnter(data, 0, {}, &effect);
   corner.Disable();
   target->Drop(data, 0, {}, &effect);
-  Check(effect == DROPEFFECT_NONE && deliveries.size() == 1, "ignore late drop");
+  Check(effect == DROPEFFECT_NONE && deliveries.size() == 1,
+        "ignore late drop");
   target->Release();
   data->Release();
   ::OleUninitialize();

@@ -39,6 +39,7 @@ class FlutterWindow : public Win32Window {
   using Channel = flutter::MethodChannel<flutter::EncodableValue>;
   std::unique_ptr<Channel> window_channel_;
   std::unique_ptr<Channel> drop_channel_;
+  std::unique_ptr<Channel> files_channel_;
   DropCorner drop_corner_;
   std::unique_ptr<Channel> notifier_channel_;
   TrayIcon tray_;

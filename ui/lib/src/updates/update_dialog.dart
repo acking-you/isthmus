@@ -9,6 +9,7 @@ import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/updates/release.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';
 import 'package:isthmus_ui/src/updates/update_installers.dart';
+import 'package:isthmus_ui/src/widgets/copyable_text.dart';
 
 /// Recheck after a connection failure, for example after editing the
 /// proxy. Leave downloads and verification failures for the user to retry.
@@ -167,7 +168,7 @@ class UpdateDialog extends StatelessWidget {
       if (updates.stage == UpdateStage.failed &&
           updates.failure?.detail != null) ...[
         const SizedBox(height: 12),
-        SelectableText(updates.failure!.detail!, style: muted),
+        CopyableText(updates.failure!.detail!, style: muted),
       ],
     ];
     return Column(
@@ -251,7 +252,7 @@ class _Status extends StatelessWidget {
     children: [
       Icon(icon, color: color, size: 20),
       const SizedBox(width: 12),
-      Expanded(child: SelectableText(text)),
+      Expanded(child: CopyableText(text)),
     ],
   );
 }

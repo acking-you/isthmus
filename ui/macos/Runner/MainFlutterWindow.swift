@@ -5,6 +5,7 @@ import window_manager
 class MainFlutterWindow: NSWindow {
   private var windowChannel: FlutterMethodChannel?
   private var dropChannel: FlutterMethodChannel?
+  private var filesChannel: FlutterMethodChannel?
   private var dropCorner: DropCorner?
 
   override func awakeFromNib() {
@@ -38,16 +39,46 @@ class MainFlutterWindow: NSWindow {
         result(FlutterMethodNotImplemented)
         return
       }
-      if let labels = call.arguments as? [String: String],
-        let title = labels["title"], let caption = labels["caption"]
+      if let images = call.arguments as? [String: FlutterStandardTypedData],
+        let small = images["hint"], let large = images["panel"],
+        let hint = NSImage(data: small.data), let expanded = NSImage(data: large.data)
       {
-        self?.dropCorner = DropCorner(title: title, caption: caption) { [weak self] paths in
+        self?.dropCorner = DropCorner(hint: hint, expanded: expanded) { [weak self] paths in
           self?.dropChannel?.invokeMethod("drop", arguments: paths)
         }
       } else {
         self?.dropCorner = nil
       }
       result(nil)
+    }
+    let files = FlutterMethodChannel(
+      name: "isthmus/files", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    filesChannel = files
+    files.setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "pick":
+        guard let self, let folders = call.arguments as? Bool else { return result(nil) }
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = folders
+        picker.canChooseFiles = !folders
+        picker.allowsMultipleSelection = true
+        picker.resolvesAliases = false
+        picker.beginSheetModal(for: self) { response in
+          result(response == .OK ? picker.urls.filter(\.isFileURL).map(\.path) : [])
+        }
+      case "preview":
+        guard let path = call.arguments as? String else { return result(nil) }
+        Task { @MainActor in
+          // FilePreview.read is nonisolated. Only the reply touches Flutter.
+          guard let info = await FilePreview.read(path) else { return result(nil) }
+          var data: [String: Any] = ["folder": info.folder]
+          if let bytes = info.bytes { data["bytes"] = bytes }
+          if let png = info.thumbnail { data["thumbnail"] = FlutterStandardTypedData(bytes: png) }
+          result(data)
+        }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
     }
     // The drag-to-authorize card shown with System Settings' Accessibility
     // pane (PermissionHelper.swift).

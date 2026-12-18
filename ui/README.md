@@ -46,13 +46,19 @@ Rules the code keeps:
   so polling resumes even if AppKit skips a focus or minimize event.
   On Windows, `setTrayMenu` supplies localized labels and state. The runner
   sends `toggleAwake` and `quit` back to Dart.
-- Window and screen-corner drops share `LinkStore.staged`. Only Send passes
-  paths to Rust. Both targets require `windowReady`. The screen corner also
+- Window drops and the screen corner require `windowReady`. The corner also
   needs a working file-sharing service and the `dropCorner` preference.
-  On `isthmus/drop_corner`, Dart sends `configure` with a localized title
-  and caption, or null to disable. AppKit and OLE accept file copies on a
-  nonactivating panel at the top right of the display under the pointer.
-  A completed `drop` returns paths to Dart and restores Devices.
+  On `isthmus/drop_corner`, Dart sends `configure` with localized 2× PNGs
+  (`hint` and `panel`), or null to disable. AppKit and OLE cache the artwork
+  so the corner can expand during a file copy while Flutter is hidden.
+  A completed `drop` returns paths to Dart and opens Files to send.
+- The `isthmus/files` channel supports `pick` (a boolean selects folders)
+  and `preview` (one path, returning folder status, optional file size and
+  optional thumbnail). Previews run off the UI thread and never enumerate
+  folders. All entry points share the in-memory `LinkStore.staged` draft.
+  Only Send passes the current snapshot and recipient ID to Rust.
+- Display changing, selectable text with `CopyableText`. A read-only text
+  field can trigger an invalid editor call in the macOS accessibility bridge.
 - Icons come from `AppIcons`, never Material `Icons.*`.
 - `tool/gen_tray_icon.dart` draws `assets/tray/tray_icon*.png` from the same
   geometry as the brand mark. `test/brand_render_test.dart` renders the rest
@@ -96,8 +102,10 @@ pwsh -NoProfile -File integration_test/windows_exit.ps1  # checks the process ex
 ```
 
 `ISTHMUS_UI_PREVIEW_DIR=/tmp/isthmus flutter test test/preview_test.dart`
-renders every page to PNG with the real faces; add
+renders every page to PNG with the real faces. Add
 `ISTHMUS_UI_PREVIEW_CJK=<a .ttf with Chinese>` for the Chinese ones.
+The two file-sharing guides use `grid-en.png` and `grid-zh.png` as
+`docs/assets/files-to-send.png` and `docs/assets/files-to-send.zh-CN.png`.
 
 ## Building
 

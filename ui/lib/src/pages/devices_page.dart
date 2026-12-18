@@ -1,10 +1,17 @@
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show FilteringTextInputFormatter;
+import 'package:flutter/services.dart'
+    show
+        FilteringTextInputFormatter,
+        LogicalKeyboardKey,
+        PlatformException,
+        MissingPluginException;
 import 'package:material_ui/material_ui.dart';
 import 'package:isthmus_ui/l10n/app_localizations.dart';
+import 'package:isthmus_ui/src/common/app_toast.dart';
 import 'package:isthmus_ui/src/common/l10n_extension.dart';
+import 'package:isthmus_ui/src/common/local_files.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/shell/page_frame.dart';
@@ -14,13 +21,14 @@ import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/theme/metrics.dart';
 import 'package:isthmus_ui/src/updates/update_installers.dart'
     show openInBrowser;
+import 'package:isthmus_ui/src/widgets/copyable_text.dart';
 import 'package:isthmus_ui/src/widgets/setting_rows.dart';
 import 'package:isthmus_ui/src/widgets/status.dart';
 import 'package:isthmus_ui/src/widgets/surfaces.dart';
 
-/// Other Isthmus computers and the files between them: this device, a
-/// pairing in progress, the files waiting to be sent, paired devices with a
-/// Send button each, devices nearby to pair, and the transfers.
+part 'send_files_view.dart';
+
+/// Devices and transfers share the page with a separate file review.
 ///
 /// Both the window and screen corner add files to [LinkStore.staged].
 /// Only the user can pick a recipient and start a send.
@@ -33,101 +41,112 @@ class DevicesPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final link = AppScope.of(context).store.link;
-    return PageFrame(
-      title: l10n.navDevices,
-      actions: [
-        TextButton.icon(
-          key: const Key('devices-open-received'),
-          onPressed: () => link.reveal(),
-          icon: const Icon(AppIcons.folderOpen, size: AppIconSize.button),
-          label: Text(l10n.devicesOpenReceived),
-        ),
+    return ListenableBuilder(
+      listenable: link,
+      builder: (context, _) {
+        final status = link.status;
+        if (link.reviewing && status != null) {
+          return _SendFilesView(link: link, controller: controller);
+        }
+        return PageFrame(
+          title: l10n.navDevices,
+          actions: [
+            TextButton.icon(
+              key: const Key('devices-open-received'),
+              onPressed: () => link.reveal(),
+              icon: const Icon(AppIcons.folderOpen, size: AppIconSize.button),
+              label: Text(l10n.devicesOpenReceived),
+            ),
+          ],
+          body: _devices(context, link, status),
+        );
+      },
+    );
+  }
+
+  Widget _devices(BuildContext context, LinkStore link, LinkStatus? status) {
+    final l10n = context.l10n;
+    final error = link.error;
+    if (status == null) {
+      return PageList(
+        listKey: const Key('devices-list'),
+        children: [
+          if (error != null)
+            NoticeCard(
+              key: const Key('devices-unavailable'),
+              color: cautionColor(Theme.of(context).colorScheme),
+              icon: AppIcons.warning,
+              title: l10n.linkUnavailableTitle,
+              body: error.code == ErrorCode.anotherInstance
+                  ? l10n.linkAnotherInstance
+                  : error.message,
+            )
+          else
+            const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+        ],
+      );
+    }
+    final paired = status.paired;
+    final nearby = status.nearby;
+    final finished = status.transfers.any((t) => t.state.finished);
+    final pairing = status.pairing;
+    final choosing = link.stagedCount > 0;
+    // Show progress in place of the draft. A floating confirmation can
+    // cover the Send button if another batch arrives immediately.
+    final latest = choosing ? null : link.lastSend;
+    final history = status.transfers.where((t) => t.id != latest?.id);
+    final clear = finished
+        ? TextButton(
+            key: const Key('transfers-clear'),
+            onPressed: link.clearTransfers,
+            child: Text(l10n.transfersClear),
+          )
+        : null;
+    final me = _MeCard(link: link, status: status);
+    return PageList(
+      listKey: const Key('devices-list'),
+      controller: controller,
+      children: [
+        if (!choosing && latest == null) ...[me, const SizedBox(height: 16)],
+        if (pairing != null) ...[
+          PairingCard(link: link, pairing: pairing),
+          const SizedBox(height: 16),
+        ],
+        if (latest != null) ...[
+          SectionHeader(
+            title: l10n.latestSend,
+            action: history.isEmpty ? clear : null,
+          ),
+          _TransferCard(link: link, transfer: latest),
+          const SizedBox(height: 12),
+        ],
+        _FilesEntry(link: link),
+        SectionHeader(title: l10n.devicesPairedSection, count: paired.length),
+        if (paired.isEmpty)
+          EmptyNote(icon: AppIcons.pair, text: l10n.devicesPairedNone)
+        else
+          for (final peer in paired) _PeerCard(link: link, peer: peer),
+        const SizedBox(height: 12),
+        if (choosing || latest != null) ...[me, const SizedBox(height: 16)],
+        _ClipboardCard(link: link, info: status.clipboard),
+        SectionHeader(title: l10n.devicesNearbySection, count: nearby.length),
+        if (nearby.isEmpty)
+          EmptyNote(icon: AppIcons.searching, text: l10n.devicesNearbyNone)
+        else
+          for (final peer in nearby) _PeerCard(link: link, peer: peer),
+        if (history.isNotEmpty) ...[
+          SectionHeader(
+            title: l10n.transfersSection,
+            count: history.length,
+            action: clear,
+          ),
+          for (final transfer in history)
+            _TransferCard(link: link, transfer: transfer),
+        ],
       ],
-      body: ListenableBuilder(
-        listenable: link,
-        builder: (context, _) {
-          final status = link.status;
-          final error = link.error;
-          if (status == null) {
-            return PageList(
-              listKey: const Key('devices-list'),
-              children: [
-                if (error != null)
-                  NoticeCard(
-                    key: const Key('devices-unavailable'),
-                    color: cautionColor(Theme.of(context).colorScheme),
-                    icon: AppIcons.warning,
-                    title: l10n.linkUnavailableTitle,
-                    body: error.code == ErrorCode.anotherInstance
-                        ? l10n.linkAnotherInstance
-                        : error.message,
-                  )
-                else
-                  const Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-              ],
-            );
-          }
-          final paired = status.paired;
-          final nearby = status.nearby;
-          final finished = status.transfers.any((t) => t.state.finished);
-          final pairing = status.pairing;
-          final choosing = link.stagedCount > 0;
-          final me = _MeCard(link: link, status: status);
-          return PageList(
-            listKey: const Key('devices-list'),
-            controller: controller,
-            children: [
-              if (!choosing) ...[me, const SizedBox(height: 16)],
-              if (pairing != null) ...[
-                PairingCard(link: link, pairing: pairing),
-                const SizedBox(height: 16),
-              ],
-              // Keep recipients in view after a drop, even on a small screen.
-              _StagedCard(link: link),
-              SectionHeader(
-                title: l10n.devicesPairedSection,
-                count: paired.length,
-              ),
-              if (paired.isEmpty)
-                EmptyNote(icon: AppIcons.pair, text: l10n.devicesPairedNone)
-              else
-                for (final peer in paired) _PeerCard(link: link, peer: peer),
-              const SizedBox(height: 12),
-              if (choosing) ...[me, const SizedBox(height: 16)],
-              _ClipboardCard(link: link, info: status.clipboard),
-              SectionHeader(
-                title: l10n.devicesNearbySection,
-                count: nearby.length,
-              ),
-              if (nearby.isEmpty)
-                EmptyNote(
-                  icon: AppIcons.searching,
-                  text: l10n.devicesNearbyNone,
-                )
-              else
-                for (final peer in nearby) _PeerCard(link: link, peer: peer),
-              if (status.transfers.isNotEmpty) ...[
-                SectionHeader(
-                  title: l10n.transfersSection,
-                  count: status.transfers.length,
-                  action: finished
-                      ? TextButton(
-                          key: const Key('transfers-clear'),
-                          onPressed: link.clearTransfers,
-                          child: Text(l10n.transfersClear),
-                        )
-                      : null,
-                ),
-                for (final transfer in status.transfers)
-                  _TransferCard(link: link, transfer: transfer),
-              ],
-            ],
-          );
-        },
-      ),
     );
   }
 }
@@ -385,10 +404,12 @@ class _PathChip extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: scheme.onSurfaceVariant),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
+          Flexible(
+            child: Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ),
         ],
@@ -522,7 +543,7 @@ class _PairingCardState extends State<PairingCard> {
                   (pairing.role == PairRole.incoming &&
                       pairing.stage == PairStage.code))) ...[
             Center(
-              child: SelectableText(
+              child: CopyableText(
                 '${code.substring(0, 3)} ${code.substring(3)}',
                 key: const Key('pairing-code'),
                 style: theme.textTheme.displaySmall?.copyWith(
@@ -588,100 +609,42 @@ class _PairingCardState extends State<PairingCard> {
       };
 }
 
-/// The dropped files waiting for a device.
-class _StagedCard extends StatelessWidget {
-  const _StagedCard({required this.link});
+/// The device overview keeps a way back to the draft while pairing.
+class _FilesEntry extends StatelessWidget {
+  const _FilesEntry({required this.link});
 
   final LinkStore link;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final staged = link.staged;
-    // Show complete two-line rows at the current text size while keeping
-    // room for a recipient below. A fixed extent also bounds list layout.
-    final rowHeight = math.max(
-      48.0,
-      MediaQuery.textScalerOf(context).scale(40) + 8,
-    );
-    final rows = math.min(staged.length, (180 / rowHeight).floor().clamp(1, 3));
+    final text = context.l10n;
+    final waiting = link.stagedCount > 0;
     return GroupCard(
       key: const Key('devices-staged'),
-      title: staged.isEmpty
-          ? l10n.devicesDropTitle
-          : '${l10n.devicesDropTitle} · ${staged.length}',
-      icon: AppIcons.drop,
-      trailing: staged.isEmpty
-          ? null
-          : TextButton(
-              key: const Key('devices-staged-clear'),
-              onPressed: link.preparingFor == null ? link.clearStaged : null,
-              child: Text(l10n.devicesClearStaged),
-            ),
-      child: staged.isEmpty
-          ? _Quiet(
-              AppScope.of(context).prefs.dropCorner
-                  ? l10n.devicesCornerDropHint
-                  : l10n.devicesDropHint,
+      title: text.devicesDropTitle,
+      icon: AppIcons.files,
+      trailing: waiting
+          ? TextButton.icon(
+              key: const Key('files-review'),
+              onPressed: link.reviewFiles,
+              icon: const Icon(AppIcons.chevronRight, size: AppIconSize.inline),
+              iconAlignment: IconAlignment.end,
+              label: Text(text.filesReview),
             )
-          : SizedBox(
-              height: rows * rowHeight,
-              child: ListView.builder(
-                primary: false,
-                itemExtent: rowHeight,
-                padding: EdgeInsets.zero,
-                itemCount: staged.length,
-                itemBuilder: (context, index) {
-                  final path = staged[index];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      children: [
-                        Icon(
-                          AppIcons.file,
-                          size: AppIconSize.inline,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                baseName(path),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium,
-                              ),
-                              _Quiet(path, maxLines: 1),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: l10n.devicesRemoveStaged,
-                          onPressed: link.preparingFor == null
-                              ? () => link.unstage(path)
-                              : null,
-                          icon: const Icon(
-                            AppIcons.close,
-                            size: AppIconSize.inline,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
+          : _AddFiles(link: link),
+      child: _Quiet(
+        waiting
+            ? '${text.filesCount(link.stagedCount)} · ${baseName(link.staged.first)}'
+            : AppScope.of(context).prefs.dropCorner
+            ? text.devicesCornerDropHint
+            : text.devicesDropHint,
+        maxLines: 2,
+      ),
     );
   }
 }
 
-/// One device: paired ones with their path and a Send button, nearby ones
-/// with Pair.
+/// Choosing a peer from here returns to the draft for confirmation.
 class _PeerCard extends StatelessWidget {
   const _PeerCard({required this.link, required this.peer});
 
@@ -727,13 +690,15 @@ class _PeerCard extends StatelessWidget {
       final button = FilledButton.icon(
         key: Key('peer-send-${peer.id}'),
         onPressed: peer.online && staged > 0 && link.preparingFor == null
-            ? () => link.sendStaged(peer.id)
+            ? () => link.reviewFiles(peerId: peer.id)
             : null,
         icon: const Icon(AppIcons.send, size: AppIconSize.inline),
         label: Text(
           link.preparingFor == peer.id
               ? l10n.peerPreparing
-              : l10n.peerSend(staged),
+              : staged > 0
+              ? l10n.filesChoosePeer
+              : l10n.peerSend(0),
         ),
       );
       action = Row(
@@ -959,7 +924,7 @@ class _TransferCard extends StatelessWidget {
           StatusChip(color: color, label: line, filled: false),
           if (detail != null) ...[
             const SizedBox(height: 4),
-            SelectableText(
+            CopyableText(
               detail,
               key: Key('transfer-detail-${transfer.id}'),
               maxLines: 2,

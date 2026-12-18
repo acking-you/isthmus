@@ -11,11 +11,13 @@ class PageFrame extends StatelessWidget {
     super.key,
     required this.title,
     required this.body,
+    this.leading,
     this.actions = const [],
   });
 
   final String title;
   final Widget body;
+  final Widget? leading;
 
   /// Quiet actions at the bar's end.
   final List<Widget> actions;
@@ -33,9 +35,16 @@ class PageFrame extends StatelessWidget {
             children: [
               const Positioned.fill(child: WindowDragArea()),
               Padding(
-                padding: const EdgeInsetsDirectional.only(start: 22, end: 12),
+                padding: EdgeInsetsDirectional.only(
+                  start: leading == null ? 22 : 12,
+                  end: 12,
+                ),
                 child: Row(
                   children: [
+                    if (leading != null) ...[
+                      leading!,
+                      const SizedBox(width: 6),
+                    ],
                     Expanded(
                       child: IgnorePointer(
                         child: Text(

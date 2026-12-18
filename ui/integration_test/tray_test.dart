@@ -5,10 +5,11 @@ library;
 
 import 'dart:async';
 import 'dart:ffi';
-import 'dart:io' show Directory, Platform, Process;
+import 'dart:io' show Directory, File, Platform, Process;
 
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart' show MethodCall, MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodCall, MethodChannel, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:isthmus_ui/src/app.dart';
@@ -195,10 +196,34 @@ void main() {
     );
     api.calls.clear();
     const corner = MethodChannel('isthmus/drop_corner');
-    final dir = Directory.systemTemp.uri;
+    final scratch = await Directory.systemTemp.createTemp('isthmus-draft-');
+    addTearDown(() => scratch.delete(recursive: true));
+    final dir = scratch.uri;
+    // Exercise the real channel on both hosts, independently of the corner.
+    const files = MethodChannel('isthmus/files');
+    Future<Map<String, Object?>?> preview(String path) => files
+        .invokeMapMethod<String, Object?>('preview', path)
+        .timeout(const Duration(seconds: 15));
+    final folder = await Directory.fromUri(dir.resolve('照片')).create();
+    final photo = File.fromUri(folder.uri.resolve('example.png'));
+    final image = await rootBundle.load('assets/tray/tray_icon@2x.png');
+    await photo.writeAsBytes(
+      image.buffer.asUint8List(image.offsetInBytes, image.lengthInBytes),
+    );
+    expect(await preview(folder.path), {'folder': true});
+    final metadata = await preview(photo.path);
+    expect(metadata?['folder'], isFalse);
+    expect(metadata?['bytes'], image.lengthInBytes);
+    // A Windows installation may not have a shell thumbnail provider.
+    final thumbnail = metadata?['thumbnail'] as List<int>?;
+    if (Platform.isMacOS || thumbnail != null) {
+      expect(thumbnail!.take(4), [137, 80, 78, 71]);
+    }
+    expect(await preview(dir.resolve('missing.png').toFilePath()), isNull);
     final paths = [
-      dir.resolve('照片').toFilePath(),
+      folder.path,
       dir.resolve('hello%20world.txt').toFilePath(),
+      for (var i = 0; i < 36; i++) dir.resolve('demo-$i.pdf').toFilePath(),
     ];
     Future<void> drop(List<Object?> items) async {
       final message = corner.codec.encodeMethodCall(MethodCall('drop', items));
@@ -226,12 +251,13 @@ void main() {
     expect(await _shown(), isFalse);
     await drop([...paths, paths.first]);
     await _restored(tester, api);
-    final devices = find.byKey(const Key('devices-list'));
-    expect(devices, findsOneWidget);
-    final link = AppScope.of(tester.element(devices)).store.link;
+    final review = find.byKey(const Key('files-scroll'));
+    expect(review, findsOneWidget);
+    final link = AppScope.of(tester.element(review)).store.link;
     expect(link.staged, paths);
 
-    final scroll = tester.widget<ListView>(devices).controller!;
+    final scroll = tester.widget<CustomScrollView>(review).controller!;
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
     scroll.jumpTo(scroll.position.maxScrollExtent);
     final extra = dir.resolve('more.pdf').toFilePath();
     await drop([paths.first, extra]);
