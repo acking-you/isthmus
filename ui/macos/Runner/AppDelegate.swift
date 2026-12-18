@@ -3,10 +3,30 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
-  /// Asks an already running Isthmus to show its window.
-  static let showWindowNotification = Notification.Name("dev.acking.isthmus.show-window")
-
+  private static let showWindowNotification = Notification.Name("dev.acking.isthmus.show-window")
+  private var reopenPort: CFMessagePort?
   private var sigterm: DispatchSourceSignal?
+
+  /// Target this copy in this login session. Keep the local and installed
+  /// builds separate even while one of them is starting or quitting.
+  private static func portName(_ bundleID: String, _ pid: pid_t) -> CFString {
+    "\(bundleID).show-window.\(pid)" as CFString
+  }
+
+  private static func requestReopen(_ other: NSRunningApplication, bundleID: String) {
+    // Distributed notifications can stay queued until a hidden window
+    // returns. Send a single wakeup directly to the owner's main queue.
+    // Bound the send and request no reply so this copy can exit at once.
+    let name = portName(bundleID, other.processIdentifier)
+    if let port = CFMessagePortCreateRemote(nil, name),
+      CFMessagePortSendRequest(port, 1, nil, 0.25, 0, nil, nil) == kCFMessagePortSuccess
+    {
+      return
+    }
+    // An older copy, or one that couldn't register a port.
+    DistributedNotificationCenter.default().postNotificationName(
+      showWindowNotification, object: bundleID, userInfo: nil, deliverImmediately: true)
+  }
 
   override func applicationWillFinishLaunching(_ notification: Notification) {
     // Isthmus changes machine-wide HID state, so only one copy may run. A
@@ -16,18 +36,26 @@ class AppDelegate: FlutterAppDelegate {
     let mine = ProcessInfo.processInfo.processIdentifier
     if let bundleID = Bundle.main.bundleIdentifier {
       let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-        .filter { $0.processIdentifier != mine }
-      if let other = others.first {
-        DistributedNotificationCenter.default().postNotificationName(
-          Self.showWindowNotification, object: bundleID, userInfo: nil,
-          deliverImmediately: true)
+      if let other = others.first(where: { $0.processIdentifier != mine && !$0.isTerminated }) {
+        Self.requestReopen(other, bundleID: bundleID)
         other.activate()
         exit(0)
       }
+      DistributedNotificationCenter.default().addObserver(
+        self, selector: #selector(showWindowRequested(_:)),
+        name: Self.showWindowNotification, object: bundleID)
+      reopenPort = CFMessagePortCreateLocal(
+        nil, Self.portName(bundleID, mine),
+        { _, message, _, _ in
+          if message == 1 {
+            MainActor.assumeIsolated {
+              (NSApp.delegate as? AppDelegate)?.showMainWindow()
+            }
+          }
+          return nil
+        }, nil, nil)
+      if let reopenPort { CFMessagePortSetDispatchQueue(reopenPort, .main) }
     }
-    DistributedNotificationCenter.default().addObserver(
-      self, selector: #selector(showWindowRequested(_:)),
-      name: Self.showWindowNotification, object: Bundle.main.bundleIdentifier)
 
     // The default SIGTERM ends the process without applicationWillTerminate,
     // which would leave the keyboard remapped. Route it through AppKit.
@@ -51,7 +79,8 @@ class AppDelegate: FlutterAppDelegate {
   /// agrees, and Rust's restore runs in `applicationWillTerminate` either
   /// way. Every other quit (Cmd-Q, the menu bar's Quit, a routed SIGTERM)
   /// still asks Dart first.
-  override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+  override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply
+  {
     if Self.systemIsEndingSession() {
       return .terminateNow
     }
@@ -68,6 +97,7 @@ class AppDelegate: FlutterAppDelegate {
   /// registered after this delegate, the Flutter engine's own shutdown among
   /// them, would never run.
   override func applicationWillTerminate(_ notification: Notification) {
+    if let reopenPort { CFMessagePortInvalidate(reopenPort) }
     Self.shutdownRust()
   }
 

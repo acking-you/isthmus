@@ -236,7 +236,9 @@ to be sent. The Runner (`ui/macos/Runner`)
 makes the app a menu-bar agent (`LSUIElement`), keeps a single instance,
 routes SIGTERM to AppKit, and calls `isthmus_shutdown` from
 `applicationWillTerminate`; its Info.plist declares the Local Network use
-and the `_isthmus._tcp` service. Only the main window returns on reopen.
+and the `_isthmus._tcp` service. A second launch sends a wakeup to the
+running process over a local `CFMessagePort`. Distributed notifications
+remain available for older copies. Only the main window returns on reopen.
 The Windows app shows Devices and Settings and draws its own caption
 buttons. Its runner owns the notification-area icon, consumes `WM_CLOSE`
 before Flutter's exit path and restores the existing window on a second

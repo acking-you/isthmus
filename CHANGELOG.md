@@ -3,13 +3,15 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
-
-## [0.1.6] - 2026-12-19
 - On macOS and Windows, drag files or folders to the top-right corner of any display. When the Isthmus prompt appears, drop to open Devices, even with the window hidden. Review the selection and click Send beside a paired device. Turn this off in Settings › General.
 - While Isthmus prepares a transfer, repeated clicks cannot send the same files twice. New drops wait for the next send.
 - On macOS and Windows, Settings › About › Update proxy lets you use the environment, connect directly or set an HTTP proxy for update checks and downloads. File and clipboard sharing are unaffected.
 - On macOS, reopening a hidden or minimized window refreshes its status even when AppKit skips a focus or minimize event.
+- Opening Isthmus again on macOS brings back the existing window even when macOS delays notifications to the hidden app.
 - The sidebar and settings controls fit the smallest desktop window at 200% text size.
+
+## [0.1.6] - Unpublished
+The release was stopped before publication to investigate a macOS window restoration failure. Its changes are included in 0.1.7.
 
 ## [0.1.5] - 2026-12-17
 - On Windows, clicking the tray icon or a notification, choosing Open, or launching the same copy again brings back the existing window and page. A window left on a disconnected display returns to an available screen. Closing keeps the app running. If the notification area is unavailable, the window minimizes to the taskbar.

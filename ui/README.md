@@ -29,7 +29,10 @@ Rules the code keeps:
   newer library writes survive this app.
 - macOS starts hidden and opens on first run, missing Accessibility or a
   service error. The menu, a second launch, the Dock and notification clicks
-  present only `MainFlutterWindow`. Quit goes through AppKit so
+  present only `MainFlutterWindow`. A second launch sends a wakeup directly
+  to the running process's main queue over a `CFMessagePort`. The port name
+  includes the bundle ID and process ID. Older copies can still request a
+  reopen through the distributed notification. Quit goes through AppKit so
   `applicationWillTerminate` restores the keyboard.
 - Windows shows the first frame. Its runner owns the tray icon and handles
   close before Flutter asks to exit. If Explorer cannot display the icon,
@@ -77,6 +80,9 @@ macOS stage the library for Xcode and use a separate local bundle.
 # macOS
 make -C .. build-isthmus-ffi-macos-debug
 FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX=-local flutter test integration_test/tray_test.dart -d macos
+# Repeat both minimized and hidden-window relaunches in one process.
+FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX=-local flutter test integration_test/tray_test.dart -d macos \
+  --dart-define=ISTHMUS_MAC_REOPEN_ROUNDS=150
 swiftc macos/Runner/DropCorner.swift integration_test/drop_corner_macos.swift -o build/drop-test
 ./build/drop-test
 
