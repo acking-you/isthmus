@@ -82,6 +82,7 @@ class AppPrefs extends ChangeNotifier {
     if (!persist) return;
     try {
       final prefs = await SharedPreferences.getInstance();
+      dropCorner = prefs.get(_dropCornerKey) != false;
       _updateProxy = switch (prefs.get(_updateProxyKey)) {
         null => const UpdateProxy.environment(),
         'direct' => const UpdateProxy.direct(),
@@ -99,7 +100,6 @@ class AppPrefs extends ChangeNotifier {
           ? null
           : DateTime.fromMillisecondsSinceEpoch(lastCheck);
       announcedUpdate = prefs.getString(_announcedUpdateKey);
-      dropCorner = prefs.getBool(_dropCornerKey) ?? true;
     } catch (_) {}
     locale = await LocaleController.load();
     notifyListeners();

@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
@@ -599,6 +600,13 @@ class _StagedCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final staged = link.staged;
+    // Show complete two-line rows at the current text size while keeping
+    // room for a recipient below. A fixed extent also bounds list layout.
+    final rowHeight = math.max(
+      48.0,
+      MediaQuery.textScalerOf(context).scale(40) + 8,
+    );
+    final rows = math.min(staged.length, (180 / rowHeight).floor().clamp(1, 3));
     return GroupCard(
       key: const Key('devices-staged'),
       title: staged.isEmpty
@@ -618,11 +626,11 @@ class _StagedCard extends StatelessWidget {
                   ? l10n.devicesCornerDropHint
                   : l10n.devicesDropHint,
             )
-          : ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 144),
+          : SizedBox(
+              height: rows * rowHeight,
               child: ListView.builder(
                 primary: false,
-                shrinkWrap: true,
+                itemExtent: rowHeight,
                 padding: EdgeInsets.zero,
                 itemCount: staged.length,
                 itemBuilder: (context, index) {
@@ -640,6 +648,7 @@ class _StagedCard extends StatelessWidget {
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text(
                                 baseName(path),

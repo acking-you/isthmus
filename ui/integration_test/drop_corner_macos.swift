@@ -31,8 +31,12 @@ struct DropCornerTest {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.prohibited)
     let screen = NSRect(x: -1920, y: 1080, width: 1920, height: 1080)
-    let frame = DropCorner.frame(on: screen, menuHeight: 24)
-    precondition(NSMouseInRect(NSPoint(x: -1, y: 2160), frame, false))
+    let edge = NSPoint(x: -1, y: 2160)
+    let frame = DropCorner.frame(near: edge, on: screen, topInset: 32)
+    precondition(frame == NSRect(x: -280, y: 2032, width: 280, height: 128))
+    for outside in [NSPoint(x: 0, y: 2160), NSPoint(x: -1, y: 2161), NSPoint(x: -960, y: 1800)] {
+      precondition(DropCorner.frame(near: outside, on: screen, topInset: 32) == nil)
+    }
     let drag = Drag()
     let paste = drag.draggingPasteboard
     defer { paste.releaseGlobally() }

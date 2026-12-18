@@ -66,26 +66,25 @@ final class DropCorner {
       guard abs(press.x - point.x) >= 3 || abs(press.y - point.y) >= 3 else { return }
       self.press = nil
     }
-    // In AppKit's unflipped coordinates the top row is exactly maxY.
-    guard let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) else {
-      hide()
+    for screen in NSScreen.screens {
+      let topInset = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
+      guard let frame = Self.frame(near: point, on: screen.frame, topInset: topInset) else {
+        continue
+      }
+      if panel.frame != frame { panel.setFrame(frame, display: true) }
+      if !panel.isVisible { panel.orderFrontRegardless() }
       return
     }
-    let frame = Self.frame(on: screen.frame, menuHeight: NSStatusBar.system.thickness)
-    // Arm slightly before the pointer reaches the corner. The card stays
-    // invisible until AppKit confirms a compatible file drag.
-    guard frame.insetBy(dx: -140, dy: -100).contains(point) else {
-      hide()
-      return
-    }
-    if panel.frame != frame { panel.setFrame(frame, display: true) }
-    if !panel.isVisible { panel.orderFrontRegardless() }
+    hide()
   }
 
-  static func frame(on screen: NSRect, menuHeight: CGFloat) -> NSRect {
-    let size = NSSize(width: 280, height: 96 + menuHeight)
-    return NSRect(x: screen.maxX - size.width, y: screen.maxY - size.height,
-                  width: size.width, height: size.height)
+  // Arm before the pointer reaches the corner. AppKit's unflipped mouse
+  // coordinates include maxY, which is the topmost row of this display.
+  static func frame(near point: NSPoint, on screen: NSRect, topInset: CGFloat) -> NSRect? {
+    guard NSMouseInRect(point, screen, false) else { return nil }
+    let height = 96 + topInset
+    let frame = NSRect(x: screen.maxX - 280, y: screen.maxY - height, width: 280, height: height)
+    return NSMouseInRect(point, frame.insetBy(dx: -140, dy: -100), false) ? frame : nil
   }
 
   private func hide() {
