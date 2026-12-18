@@ -14,18 +14,45 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   private static func requestReopen(_ other: NSRunningApplication, bundleID: String) {
-    // Distributed notifications can stay queued until a hidden window
-    // returns. Send a single wakeup directly to the owner's main queue.
-    // Bound the send and request no reply so this copy can exit at once.
     let name = portName(bundleID, other.processIdentifier)
-    if let port = CFMessagePortCreateRemote(nil, name),
-      CFMessagePortSendRequest(port, 1, nil, 0.25, 0, nil, nil) == kCFMessagePortSuccess
-    {
-      return
+    if let port = CFMessagePortCreateRemote(nil, name) {
+      // Wait only for the owner's reply. A private mode keeps this copy
+      // from running Flutter or starting the input service while it waits.
+      var reply: Unmanaged<CFData>?
+      let status = CFMessagePortSendRequest(
+        port, 1, nil, 0.25, 1.5, "dev.acking.isthmus.reopen-reply" as CFString, &reply)
+      let result = reply?.takeRetainedValue() as Data?
+      if status == kCFMessagePortSuccess && result == Data([1]) { return }
+      // A busy owner already has the request. A duplicate could reopen
+      // the window after the user has closed it again.
+      if status == kCFMessagePortReceiveTimeout { return }
     }
-    // An older copy, or one that couldn't register a port.
     DistributedNotificationCenter.default().postNotificationName(
       showWindowNotification, object: bundleID, userInfo: nil, deliverImmediately: true)
+  }
+
+  private func listenForReopens(bundleID: String, pid: pid_t) {
+    // Keep the notification path in both directions for older copies.
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(showWindowRequested(_:)),
+      name: Self.showWindowNotification, object: bundleID)
+
+    // While hidden, AppKit can defer the main dispatch queue and distributed
+    // notifications even as the main run loop keeps handling events. Let the
+    // run loop deliver this request directly, without waiting for a frame.
+    let port = CFMessagePortCreateLocal(
+      nil, Self.portName(bundleID, pid),
+      { _, message, _, _ in
+        guard message == 1 else { return nil }
+        let shown = MainActor.assumeIsolated {
+          (NSApp.delegate as? AppDelegate)?.showMainWindow() == true
+        }
+        // Core Foundation releases the callback's reply after sending it.
+        return Unmanaged.passRetained(Data([shown ? 1 : 0]) as CFData)
+      }, nil, nil)
+    guard let port, let source = CFMessagePortCreateRunLoopSource(nil, port, 0) else { return }
+    reopenPort = port
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
   }
 
   override func applicationWillFinishLaunching(_ notification: Notification) {
@@ -41,20 +68,7 @@ class AppDelegate: FlutterAppDelegate {
         other.activate()
         exit(0)
       }
-      DistributedNotificationCenter.default().addObserver(
-        self, selector: #selector(showWindowRequested(_:)),
-        name: Self.showWindowNotification, object: bundleID)
-      reopenPort = CFMessagePortCreateLocal(
-        nil, Self.portName(bundleID, mine),
-        { _, message, _, _ in
-          if message == 1 {
-            MainActor.assumeIsolated {
-              (NSApp.delegate as? AppDelegate)?.showMainWindow()
-            }
-          }
-          return nil
-        }, nil, nil)
-      if let reopenPort { CFMessagePortSetDispatchQueue(reopenPort, .main) }
+      listenForReopens(bundleID: bundleID, pid: mine)
     }
 
     // The default SIGTERM ends the process without applicationWillTerminate,
@@ -126,8 +140,11 @@ class AppDelegate: FlutterAppDelegate {
 
   /// Only the outlet in MainMenu.xib is an app window. Permission panels
   /// and menus retained by AppKit must stay in their current state.
-  func showMainWindow() {
-    (mainFlutterWindow as? MainFlutterWindow)?.present()
+  @discardableResult
+  func showMainWindow() -> Bool {
+    guard let window = mainFlutterWindow as? MainFlutterWindow else { return false }
+    window.present()
+    return window.isVisible && !window.isMiniaturized
   }
 
   /// Whether the quit being handled is loginwindow's for a logout, restart

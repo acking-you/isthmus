@@ -56,9 +56,10 @@ final class DropCorner {
       tracking = nil
       guard target.hovering else { return hide() }
       // Let AppKit deliver performDragOperation for this mouse-up first.
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+      let cleanup = Timer(timeInterval: 0.2, repeats: false) { [weak self] _ in
         if let self, self.tracking == nil { self.hide() }
       }
+      RunLoop.main.add(cleanup, forMode: .common)
       return
     }
     let point = NSEvent.mouseLocation
@@ -119,7 +120,8 @@ final class CornerTarget: NSView {
   }
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    let allowed = sender.draggingSourceOperationMask.contains(.copy)
+    let allowed =
+      sender.draggingSourceOperationMask.contains(.copy)
       && sender.draggingPasteboard.availableType(from: [.fileURL]) != nil
     highlight(allowed)
     return allowed ? .copy : []
@@ -134,8 +136,9 @@ final class CornerTarget: NSView {
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     defer { highlight(false) }
     guard draggingEntered(sender) == .copy else { return false }
-    let urls = sender.draggingPasteboard.readObjects(
-      forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    let urls =
+      sender.draggingPasteboard.readObjects(
+        forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     // URL.path drops the authority. A remote file URL must never select
     // an unrelated file with the same path on this Mac. Mounted shares
     // arrive as ordinary local URLs under /Volumes.
@@ -169,13 +172,17 @@ final class CornerTarget: NSView {
     NSColor.systemBlue.withAlphaComponent(0.8).setStroke()
     shape.stroke()
     NSApp.applicationIconImage.draw(in: NSRect(x: 24, y: 24, width: 48, height: 48))
-    (caption as NSString).draw(at: NSPoint(x: 80, y: 51), withAttributes: [
-      .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-      .foregroundColor: NSColor(calibratedRed: 0.65, green: 0.82, blue: 1, alpha: 1),
-    ])
-    (title as NSString).draw(at: NSPoint(x: 80, y: 30), withAttributes: [
-      .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
-      .foregroundColor: NSColor.white,
-    ])
+    (caption as NSString).draw(
+      at: NSPoint(x: 80, y: 51),
+      withAttributes: [
+        .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+        .foregroundColor: NSColor(calibratedRed: 0.65, green: 0.82, blue: 1, alpha: 1),
+      ])
+    (title as NSString).draw(
+      at: NSPoint(x: 80, y: 30),
+      withAttributes: [
+        .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
+        .foregroundColor: NSColor.white,
+      ])
   }
 }

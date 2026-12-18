@@ -9,7 +9,7 @@ All notable changes to this project will be documented in this file.
 - While Isthmus prepares a transfer, repeated clicks cannot send the same files twice. New drops wait for the next send.
 - On macOS and Windows, Settings › About › Update proxy lets you use the environment, connect directly or set an HTTP proxy for update checks and downloads. File and clipboard sharing are unaffected.
 - On macOS, reopening a hidden or minimized window refreshes its status even when AppKit skips a focus or minimize event.
-- Opening Isthmus again on macOS brings back the existing window even when macOS delays notifications to the hidden app.
+- Launching Isthmus again or clicking a notification on macOS brings back the existing window even when the app is hidden on a disconnected display.
 - The sidebar and settings controls fit the smallest desktop window at 200% text size.
 
 ## [0.1.6] - Unpublished

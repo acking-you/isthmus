@@ -67,9 +67,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
       completionHandler()
       return
     }
-    DispatchQueue.main.async {
-      (NSApp.delegate as? AppDelegate)?.showMainWindow()
-      completionHandler()
+    // The main dispatch queue can stall while the window is hidden. Use
+    // the same run loop modes as the second-launch handler.
+    RunLoop.main.perform(inModes: [.common]) {
+      MainActor.assumeIsolated {
+        (NSApp.delegate as? AppDelegate)?.showMainWindow()
+        completionHandler()
+      }
     }
+    CFRunLoopWakeUp(CFRunLoopGetMain())
   }
 }
