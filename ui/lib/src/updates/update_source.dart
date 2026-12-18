@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/updates/release.dart';
+import 'package:isthmus_ui/src/updates/update_proxy.dart';
 
 /// The user cancelled a download.
 class UpdateCancelled implements Exception {
@@ -38,25 +39,56 @@ abstract interface class UpdateHttp {
 /// [UpdateHttp] over `dart:io`, which follows GitHub's redirects to its
 /// download host on its own.
 class IoUpdateHttp implements UpdateHttp {
+  IoUpdateHttp({this.proxy});
+
+  static const _connectTimeout = Duration(seconds: 15);
+
+  /// Snapshot the proxy at the start of a request so edits take effect
+  /// without restarting the app or interrupting a download.
+  final UpdateProxy Function()? proxy;
+
   HttpClient? _active;
   bool _cancelled = false;
 
-  HttpClient _client() => HttpClient()
-    ..connectionTimeout = const Duration(seconds: 15)
-    ..userAgent = 'isthmus-updater';
+  HttpClient _client() {
+    final route = proxy?.call() ?? const UpdateProxy.environment();
+    final client = HttpClient()
+      ..connectionTimeout = _connectTimeout
+      ..userAgent = 'isthmus-updater';
+    try {
+      route.applyTo(client);
+      return client;
+    } on FormatException {
+      client.close(force: true);
+      throw const UpdateException(
+        UpdateFailure.network,
+        'Invalid HTTP update proxy',
+      );
+    }
+  }
+
+  /// HttpException may quote a proxy configuration or a proxy-supplied
+  /// reason phrase, both of which can contain credentials.
+  static UpdateException _networkFailure(Object error) => UpdateException(
+    UpdateFailure.network,
+    error is HttpException ? null : '$error',
+  );
 
   Future<HttpClientResponse> _open(HttpClient client, Uri url) async {
-    final request = await client.getUrl(url);
+    // connectionTimeout covers the socket. A proxy can accept that socket
+    // and then never answer CONNECT, which would leave the dialog busy.
+    final request = await client.getUrl(url).timeout(_connectTimeout);
     request.headers.set(
       HttpHeaders.acceptHeader,
       url.host == 'api.github.com' ? 'application/vnd.github+json' : '*/*',
     );
     final response = await request.close().timeout(const Duration(seconds: 30));
     if (response.statusCode != HttpStatus.ok) {
-      await response.drain<void>().catchError((_) {});
+      // The caller closes this single-use client even if the proxy stalls
+      // partway through an error response.
       throw UpdateException(
         UpdateFailure.network,
-        'HTTP ${response.statusCode} from $url',
+        'HTTP ${response.statusCode} from ${url.host}',
       );
     }
     return response;
@@ -73,7 +105,7 @@ class IoUpdateHttp implements UpdateHttp {
         if (body.length > limit) {
           throw UpdateException(
             UpdateFailure.network,
-            '$url is larger than $limit bytes',
+            'Response from ${url.host} is larger than $limit bytes',
           );
         }
       }
@@ -81,7 +113,7 @@ class IoUpdateHttp implements UpdateHttp {
     } on UpdateException {
       rethrow;
     } catch (error) {
-      throw UpdateException(UpdateFailure.network, '$error');
+      throw _networkFailure(error);
     } finally {
       client.close(force: true);
     }
@@ -140,7 +172,7 @@ class IoUpdateHttp implements UpdateHttp {
       throw UpdateException(UpdateFailure.install, '$error');
     } catch (error) {
       if (_cancelled) throw const UpdateCancelled();
-      throw UpdateException(UpdateFailure.network, '$error');
+      throw _networkFailure(error);
     } finally {
       _active = null;
       // Only on the way out of a failure, which is the one reported.

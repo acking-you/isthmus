@@ -5,15 +5,17 @@ library;
 
 import 'dart:async';
 import 'dart:ffi';
-import 'dart:io' show Platform, Process;
+import 'dart:io' show Directory, Platform, Process;
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:isthmus_ui/src/app.dart';
 import 'package:isthmus_ui/src/common/system_notice.dart';
 import 'package:isthmus_ui/src/common/tray/tray_service.dart';
 import 'package:isthmus_ui/src/shell/app_prefs.dart';
+import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/shell/window_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:screen_retriever/screen_retriever.dart';
@@ -95,7 +97,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await windowManager.ensureInitialized();
     final ready = windowManager.waitUntilReadyToShow(isthmusWindowOptions);
-    final prefs = AppPrefs(persist: false)..autoCheckUpdates = false;
+    final prefs = AppPrefs();
+    await prefs.setAutoCheckUpdates(false);
     final api = FakeIsthmusApi();
     await tester.pumpWidget(
       IsthmusApp(
@@ -168,5 +171,60 @@ void main() {
     final bounds = await windowManager.getBounds();
     expect(screens.any(bounds.overlaps), isTrue, reason: 'offscreen $bounds');
     expect(find.byKey(const Key('settings-list')), findsOneWidget);
+
+    // Deliver a native drop while hidden, without posting mouse input or
+    // touching the system clipboard. A late event after disabling the
+    // corner must be ignored. A real selection still needs a recipient.
+    await windowManager.close();
+    await _until(
+      'the window to hide before a drop',
+      () async => !await _shown(),
+    );
+    api.calls.clear();
+    const corner = MethodChannel('isthmus/drop_corner');
+    final dir = Directory.systemTemp.uri;
+    final paths = [
+      dir.resolve('照片').toFilePath(),
+      dir.resolve('hello%20world.txt').toFilePath(),
+    ];
+    Future<void> drop(List<Object?> items) async {
+      final message = corner.codec.encodeMethodCall(MethodCall('drop', items));
+      await binding.defaultBinaryMessenger.handlePlatformMessage(
+        corner.name,
+        message,
+        null,
+      );
+    }
+
+    await prefs.setDropCorner(false);
+    final restarted = AppPrefs();
+    await restarted.load();
+    expect(restarted.dropCorner, isFalse);
+    await drop(paths);
+    expect(await _shown(), isFalse);
+    await prefs.setDropCorner(true);
+    await drop([
+      '',
+      null,
+      'https://example.org',
+      'relative.txt',
+      '${paths.first}\x00',
+    ]);
+    expect(await _shown(), isFalse);
+    await drop([...paths, paths.first]);
+    await _restored(tester, api);
+    final devices = find.byKey(const Key('devices-list'));
+    expect(devices, findsOneWidget);
+    final link = AppScope.of(tester.element(devices)).store.link;
+    expect(link.staged, paths);
+
+    final scroll = tester.widget<ListView>(devices).controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    final extra = dir.resolve('more.pdf').toFilePath();
+    await drop([paths.first, extra]);
+    await tester.pump();
+    expect(link.staged, [...paths, extra]);
+    expect(scroll.offset, 0);
+    expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
   }, skip: !Platform.isWindows && !Platform.isMacOS);
 }

@@ -14,7 +14,8 @@ import 'package:isthmus_ui/src/widgets/status.dart';
 /// The rail's width. The window's minimum (760) leaves the page 564 beside it.
 const double kRailWidth = 196;
 
-const double _rowHeight = 38;
+const double _labelHeight = 20;
+const double _rowPadding = 9;
 const double _rowGap = 2;
 
 /// The pages as a rail on the backdrop: the selection is a pane of glass
@@ -29,7 +30,10 @@ class NavRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final step = MediaQuery.textScalerOf(context).scale(_rowHeight);
+    // Scale the label, keeping the padding fixed so the status stays
+    // reachable in the smallest window with large system text.
+    final step =
+        MediaQuery.textScalerOf(context).scale(_labelHeight) + 2 * _rowPadding;
     final pages = AppPage.available;
     final index = pages.indexOf(page).clamp(0, pages.length - 1);
     return Material(

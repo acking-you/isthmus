@@ -65,8 +65,9 @@ class ChoiceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Text(label, style: Theme.of(context).textTheme.bodyMedium);
+    final minWidth = MediaQuery.textScalerOf(context).scale(440);
     return LayoutBuilder(
-      builder: (context, box) => box.maxWidth >= 440
+      builder: (context, box) => box.maxWidth >= minWidth
           ? Row(
               children: [
                 Expanded(child: text),

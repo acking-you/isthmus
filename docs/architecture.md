@@ -228,8 +228,8 @@ reached), `INTERNAL`. Dart treats an unknown code as `INTERNAL`.
 API and its models), `state/` (`AppStore`, one `ChangeNotifier` every page
 reads), `shell/` (navigation rail, page frame, window chrome), `pages/`
 (overview, keyboard, mouse, devices, settings), `theme/` (colours, type,
-metrics, motion, `AppIcons`), `widgets/`, `common/` (l10n, tray, the
-window-wide file drop target), `updates/` (the update check, its dialog
+metrics, motion, `AppIcons`), `widgets/`, `common/` (l10n, tray, window
+and screen-corner drops), `updates/` (the update check, its dialog
 and each platform's installer: [updates.md](updates.md)).
 `state/link_store.dart` holds file sharing's snapshot and the files waiting
 to be sent. The Runner (`ui/macos/Runner`)
@@ -240,8 +240,9 @@ and the `_isthmus._tcp` service. Only the main window returns on reopen.
 The Windows app shows Devices and Settings and draws its own caption
 buttons. Its runner owns the notification-area icon, consumes `WM_CLOSE`
 before Flutter's exit path and restores the existing window on a second
-launch. Both runners handle `isthmus/window` and `isthmus/notifier`
-on the platform thread. See the [app contracts](../ui/README.md).
+launch. Both runners handle `isthmus/window`, `isthmus/notifier` and
+`isthmus/drop_corner` on the platform thread. Dropping files stages paths
+in Dart. Only Send invokes `link_send`. See the [app contracts](../ui/README.md).
 `ui/windows/packaging` and `ui/distribute_options.yaml` make the installer
 with fastforge and Inno Setup.
 

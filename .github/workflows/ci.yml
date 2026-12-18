@@ -107,6 +107,17 @@ jobs:
         env:
           FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX: -local
         run: flutter test integration_test/tray_test.dart -d ${{ matrix.platform }}
+      - name: The screen corner accepts only completed file copies
+        if: matrix.platform == 'macos'
+        run: |
+          swiftc macos/Runner/DropCorner.swift integration_test/drop_corner_macos.swift -o "$RUNNER_TEMP/drop-test"
+          "$RUNNER_TEMP/drop-test"
+      - name: The screen corner accepts only completed file copies
+        if: matrix.platform == 'windows'
+        run: |
+          cmake --build build/windows/x64 --config Debug --target drop_corner_test
+          if ($LASTEXITCODE -ne 0) { throw "The drop test did not build" }
+          .\build\windows\x64\runner\Debug\drop_corner_test.exe
       - name: Quit exits cleanly after the Windows host hides
         if: matrix.platform == 'windows'
         run: pwsh -NoProfile -File integration_test/windows_exit.ps1

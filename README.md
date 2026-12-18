@@ -80,8 +80,10 @@ and every change it makes to macOS is put back when it stops.
   ([putting it back](docs/keyboard-and-mouse.md#system-changes-and-putting-them-back)).
 - **Files between your computers** — Isthmus on another Mac or PC shows up
   by itself; pair once with a click on the other computer and the two
-  reconnect on their own from then on. Drop files on the window and click Send beside a
-  device. A cable straight between the two (a USB Ethernet adapter on your
+  reconnect on their own from then on. Drop files or folders on the window
+  or drag them to the top-right corner of any display. When the Isthmus
+  prompt appears, release to open Devices, then click Send beside the
+  recipient. A cable straight between the two (a USB Ethernet adapter on your
   KVM, say) is used first and the shared network second, and a transfer
   that loses one carries on over the other within seconds
   ([file sharing](docs/file-sharing.md)).
@@ -96,7 +98,9 @@ and every change it makes to macOS is put back when it stops.
   and on its own about twice a day unless you turn that off. Update
   downloads it, checks it against the release's signed manifest, and puts
   it in place: Isthmus closes and opens again on the new version, keeping
-  its Accessibility permission ([updates](docs/updates.md)).
+  its Accessibility permission ([updates](docs/updates.md)). In the same
+  card, [Update proxy](docs/updates.md#update-proxy) lets you follow the
+  environment, connect directly or use a separate HTTP proxy for updates.
 
 ## How it works
 

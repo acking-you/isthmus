@@ -12,8 +12,8 @@ import 'package:isthmus_ui/src/state/app_store.dart' show StoreAction;
 /// overlap: a hint that arrives during a read asks for one more after it,
 /// so a burst of progress costs at most two reads.
 ///
-/// Files dropped on the window wait here, in the app, until a device is
-/// chosen: Rust is told about them only when they are sent.
+/// Files dropped on the window or screen corner wait in the app. Rust
+/// receives the paths only when the user chooses Send.
 class LinkStore extends ChangeNotifier {
   LinkStore({required this.api, this.onFailure});
 
@@ -41,13 +41,19 @@ class LinkStore extends ChangeNotifier {
   /// Why the snapshot cannot be read (file sharing did not start), or null.
   IsthmusCallException? error;
 
-  final List<String> _staged = [];
+  final Set<String> _staged = {};
   bool _disposed = false;
   Future<void>? _reading;
   bool _readAgain = false;
 
   /// The files and folders waiting for a device, in the order dropped.
   List<String> get staged => List.unmodifiable(_staged);
+  int get stagedCount => _staged.length;
+
+  /// The recipient while Rust collects the selection. Other drops can
+  /// still join the queue, but a second click must not send it twice.
+  String? get preparingFor => _preparingFor;
+  String? _preparingFor;
 
   /// Read the snapshot now, or once more after the read in flight.
   Future<void> refresh() {
@@ -122,22 +128,17 @@ class LinkStore extends ChangeNotifier {
 
   /// Adds dropped paths to the files waiting, each once.
   void stage(Iterable<String> paths) {
-    var added = false;
-    for (final path in paths) {
-      if (path.isNotEmpty && !_staged.contains(path)) {
-        _staged.add(path);
-        added = true;
-      }
-    }
-    if (added) _notify();
+    final before = _staged.length;
+    _staged.addAll(paths.where((path) => path.isNotEmpty));
+    if (_staged.length != before) _notify();
   }
 
   void unstage(String path) {
-    if (_staged.remove(path)) _notify();
+    if (_preparingFor == null && _staged.remove(path)) _notify();
   }
 
   void clearStaged() {
-    if (_staged.isEmpty) return;
+    if (_preparingFor != null || _staged.isEmpty) return;
     _staged.clear();
     _notify();
   }
@@ -145,17 +146,21 @@ class LinkStore extends ChangeNotifier {
   /// Sends the waiting files to [peerId]; they stop waiting once Rust took
   /// them. True when it did.
   Future<bool> sendStaged(String peerId) async {
-    if (_staged.isEmpty) return false;
+    if (_preparingFor != null || _staged.isEmpty) return false;
     final paths = List.of(_staged);
-    final sent = await _run(
-      StoreAction.linkSend,
-      () => api.linkSend(peerId, paths),
-    );
-    if (sent) {
-      _staged.removeWhere(paths.contains);
+    _preparingFor = peerId;
+    _notify();
+    try {
+      final sent = await _run(
+        StoreAction.linkSend,
+        () => api.linkSend(peerId, paths),
+      );
+      if (sent) _staged.removeAll(paths);
+      return sent;
+    } finally {
+      _preparingFor = null;
       _notify();
     }
-    return sent;
   }
 
   /// Asks [peerId] to pair; both show a code, and it accepts.

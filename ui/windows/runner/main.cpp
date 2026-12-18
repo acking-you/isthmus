@@ -1,6 +1,7 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <ole2.h>
 
 #include <functional>
 #include <string>
@@ -107,10 +108,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  if (FAILED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+  // The corner and window are OLE drag destinations on this STA.
+  if (FAILED(::OleInitialize(nullptr))) {
     return EXIT_FAILURE;
   }
   const int result = Run();
-  ::CoUninitialize();
+  ::OleUninitialize();
   return result;
 }

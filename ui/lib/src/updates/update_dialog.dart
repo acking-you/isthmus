@@ -10,13 +10,15 @@ import 'package:isthmus_ui/src/updates/release.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';
 import 'package:isthmus_ui/src/updates/update_installers.dart';
 
-/// Open the dialog. It checks again unless a check already found something
-/// to offer, so a background find opens straight onto it.
+/// Recheck after a connection failure, for example after editing the
+/// proxy. Leave downloads and verification failures for the user to retry.
 Future<void> showUpdateDialog(BuildContext context, UpdateController updates) {
-  final settled =
-      updates.stage == UpdateStage.available ||
-      updates.stage == UpdateStage.noPackage ||
-      updates.stage == UpdateStage.failed;
+  final settled = switch (updates.stage) {
+    UpdateStage.available || UpdateStage.noPackage => true,
+    UpdateStage.failed =>
+      updates.plan != null || updates.failure?.kind != UpdateFailure.network,
+    _ => false,
+  };
   if (!updates.busy && !settled) updates.check();
   return showDialog<void>(
     context: context,

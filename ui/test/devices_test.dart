@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/pages/devices_page.dart';
@@ -21,13 +23,19 @@ Future<void> _hint(WidgetTester tester) async {
 }
 
 void main() {
+  /// A drop stages ordered, unique paths and never chooses a recipient.
   testWidgets('dropped files wait, and Send hands them to that device', (
     tester,
   ) async {
     final api = FakeIsthmusApi(
       link: linkJson(peers: [peerJson(_pc, 'Desk PC')]),
     );
-    await pumpApp(tester, api, page: AppPage.devices);
+    await pumpApp(
+      tester,
+      api,
+      page: AppPage.devices,
+      size: const Size(760, 560),
+    );
     final send = find.byKey(const Key('peer-send-$_pc'));
     expect(tester.widget<ButtonStyleButton>(send).onPressed, isNull);
 
@@ -37,13 +45,37 @@ void main() {
     expect(find.text('Trip'), findsOneWidget);
     expect(find.text('Send 2 items'), findsOneWidget);
 
+    // Collecting a large folder can outlast a second click or drop.
+    final gate = api.writeGate = Completer<void>();
+    await tester.tap(send);
+    final duplicate = _link(tester).sendStaged(_laptop);
+    _link(tester).stage(['/Users/me/later.txt']);
+    await tester.pump();
+    final blocked = tester.widget<ButtonStyleButton>(send).onPressed == null;
+    gate.complete();
+    await settle(tester);
+    expect(api.calls.where((op) => op.startsWith('link_send')), [
+      'link_send $_pc /Users/me/Trip|/Users/me/notes.txt',
+    ]);
+    expect(await duplicate, isFalse);
+    expect(blocked, isTrue);
+    expect(_link(tester).staged, ['/Users/me/later.txt']);
+    expect(tester.widget<ButtonStyleButton>(send).onPressed, isNotNull);
     await tester.tap(send);
     await settle(tester);
-    expect(
-      api.calls,
-      contains('link_send $_pc /Users/me/Trip|/Users/me/notes.txt'),
-    );
+    expect(api.calls, contains('link_send $_pc /Users/me/later.txt'));
     expect(_link(tester).staged, isEmpty);
+    final batch = [for (var i = 0; i < 1000; i++) '/photos/相片 $i.jpg'];
+    api.calls.clear();
+    _link(tester).stage([...batch, ...batch]);
+    await settle(tester);
+    expect(_link(tester).staged, batch);
+    expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
+    expect(send.hitTestable(), findsOneWidget);
+    await tester.tap(find.byKey(const Key('devices-staged-clear')));
+    await settle(tester);
+    expect(_link(tester).staged, isEmpty);
+    expect(api.calls.where((op) => op.startsWith('link_send')), isEmpty);
     await finish(tester);
   });
 
@@ -432,6 +464,9 @@ void main() {
       expect(await store.sendStaged(_pc), isFalse);
       expect(store.staged, ['/a']);
       expect(failures, [ErrorCode.unavailable]);
+      api.failing.remove('link_send');
+      expect(await store.sendStaged(_pc), isTrue);
+      expect(store.staged, isEmpty);
       store.dispose();
     });
   });
