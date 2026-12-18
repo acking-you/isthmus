@@ -3,10 +3,57 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
-  /// Asks an already running Isthmus to show its window.
-  static let showWindowNotification = Notification.Name("dev.acking.isthmus.show-window")
-
+  private static let showWindowNotification = Notification.Name("dev.acking.isthmus.show-window")
+  private var reopenPort: CFMessagePort?
   private var sigterm: DispatchSourceSignal?
+
+  /// Target this copy in this login session. Keep the local and installed
+  /// builds separate even while one of them is starting or quitting.
+  private static func portName(_ bundleID: String, _ pid: pid_t) -> CFString {
+    "\(bundleID).show-window.\(pid)" as CFString
+  }
+
+  private static func requestReopen(_ other: NSRunningApplication, bundleID: String) {
+    let name = portName(bundleID, other.processIdentifier)
+    if let port = CFMessagePortCreateRemote(nil, name) {
+      // Wait only for the owner's reply. A private mode keeps this copy
+      // from running Flutter or starting the input service while it waits.
+      var reply: Unmanaged<CFData>?
+      let status = CFMessagePortSendRequest(
+        port, 1, nil, 0.25, 1.5, "dev.acking.isthmus.reopen-reply" as CFString, &reply)
+      let result = reply?.takeRetainedValue() as Data?
+      if status == kCFMessagePortSuccess && result == Data([1]) { return }
+      // A busy owner already has the request. A duplicate could reopen
+      // the window after the user has closed it again.
+      if status == kCFMessagePortReceiveTimeout { return }
+    }
+    DistributedNotificationCenter.default().postNotificationName(
+      showWindowNotification, object: bundleID, userInfo: nil, deliverImmediately: true)
+  }
+
+  private func listenForReopens(bundleID: String, pid: pid_t) {
+    // Keep the notification path in both directions for older copies.
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(showWindowRequested(_:)),
+      name: Self.showWindowNotification, object: bundleID)
+
+    // While hidden, AppKit can defer the main dispatch queue and distributed
+    // notifications even as the main run loop keeps handling events. Let the
+    // run loop deliver this request directly, without waiting for a frame.
+    let port = CFMessagePortCreateLocal(
+      nil, Self.portName(bundleID, pid),
+      { _, message, _, _ in
+        guard message == 1 else { return nil }
+        let shown = MainActor.assumeIsolated {
+          (NSApp.delegate as? AppDelegate)?.showMainWindow() == true
+        }
+        // Core Foundation releases the callback's reply after sending it.
+        return Unmanaged.passRetained(Data([shown ? 1 : 0]) as CFData)
+      }, nil, nil)
+    guard let port, let source = CFMessagePortCreateRunLoopSource(nil, port, 0) else { return }
+    reopenPort = port
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+  }
 
   override func applicationWillFinishLaunching(_ notification: Notification) {
     // Isthmus changes machine-wide HID state, so only one copy may run. A
@@ -16,18 +63,13 @@ class AppDelegate: FlutterAppDelegate {
     let mine = ProcessInfo.processInfo.processIdentifier
     if let bundleID = Bundle.main.bundleIdentifier {
       let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-        .filter { $0.processIdentifier != mine }
-      if let other = others.first {
-        DistributedNotificationCenter.default().postNotificationName(
-          Self.showWindowNotification, object: bundleID, userInfo: nil,
-          deliverImmediately: true)
+      if let other = others.first(where: { $0.processIdentifier != mine && !$0.isTerminated }) {
+        Self.requestReopen(other, bundleID: bundleID)
         other.activate()
         exit(0)
       }
+      listenForReopens(bundleID: bundleID, pid: mine)
     }
-    DistributedNotificationCenter.default().addObserver(
-      self, selector: #selector(showWindowRequested(_:)),
-      name: Self.showWindowNotification, object: Bundle.main.bundleIdentifier)
 
     // The default SIGTERM ends the process without applicationWillTerminate,
     // which would leave the keyboard remapped. Route it through AppKit.
@@ -51,7 +93,8 @@ class AppDelegate: FlutterAppDelegate {
   /// agrees, and Rust's restore runs in `applicationWillTerminate` either
   /// way. Every other quit (Cmd-Q, the menu bar's Quit, a routed SIGTERM)
   /// still asks Dart first.
-  override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+  override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply
+  {
     if Self.systemIsEndingSession() {
       return .terminateNow
     }
@@ -68,6 +111,7 @@ class AppDelegate: FlutterAppDelegate {
   /// registered after this delegate, the Flutter engine's own shutdown among
   /// them, would never run.
   override func applicationWillTerminate(_ notification: Notification) {
+    if let reopenPort { CFMessagePortInvalidate(reopenPort) }
     Self.shutdownRust()
   }
 
@@ -96,8 +140,11 @@ class AppDelegate: FlutterAppDelegate {
 
   /// Only the outlet in MainMenu.xib is an app window. Permission panels
   /// and menus retained by AppKit must stay in their current state.
-  func showMainWindow() {
-    (mainFlutterWindow as? MainFlutterWindow)?.present()
+  @discardableResult
+  func showMainWindow() -> Bool {
+    guard let window = mainFlutterWindow as? MainFlutterWindow else { return false }
+    window.present()
+    return window.isVisible && !window.isMiniaturized
   }
 
   /// Whether the quit being handled is loginwindow's for a logout, restart

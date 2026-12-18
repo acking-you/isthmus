@@ -142,35 +142,48 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byKey(const Key('settings-list')), findsOneWidget);
 
-    // A second launch restores the same page, even after minimizing.
-    await windowManager.minimize();
-    await _until('minimization', windowManager.isMinimized);
-    api.calls.removeWhere((op) => op == 'status');
-    await _launchAgain();
-    await _restored(tester, api);
-    expect(find.byKey(const Key('settings-list')), findsOneWidget);
-
-    // A display can disappear while the window is hidden. Give the window
-    // a position beyond every current screen, as on a disconnected monitor.
-    await windowManager.close();
-    await _until('the second close', () async => !await _shown());
-    final screens = [
-      for (final display in await screenRetriever.getAllDisplays())
-        (display.visiblePosition ?? Offset.zero) &
-            (display.visibleSize ?? display.size),
-    ];
-    final desktop = screens.reduce((a, b) => a.expandToInclude(b));
-    await windowManager.setPosition(desktop.centerRight + const Offset(200, 0));
-    api.calls.removeWhere((op) => op == 'status');
-    if (Platform.isWindows) {
-      await _trayEvent(0x405); // NIN_BALLOONUSERCLICK
-    } else {
+    // On macOS a hidden window could miss a reopen request after a quick
+    // minimize, restore and close. Keep the original process throughout.
+    const macRounds = int.fromEnvironment(
+      'ISTHMUS_MAC_REOPEN_ROUNDS',
+      defaultValue: 3,
+    );
+    final rounds = Platform.isMacOS ? macRounds : 1;
+    expect(rounds, greaterThan(0));
+    for (var round = 1; round <= rounds; round++) {
+      if (rounds > 1) debugPrint('Reopening the window ($round/$rounds)');
+      // A second launch restores the same page, even after minimizing.
+      await windowManager.minimize();
+      await _until('minimization', windowManager.isMinimized);
+      api.calls.removeWhere((op) => op == 'status');
       await _launchAgain();
+      await _restored(tester, api);
+      expect(find.byKey(const Key('settings-list')), findsOneWidget);
+
+      // A display can disappear while the window is hidden. Give the window
+      // a position beyond every current screen, as on a disconnected monitor.
+      await windowManager.close();
+      await _until('the second close', () async => !await _shown());
+      final screens = [
+        for (final display in await screenRetriever.getAllDisplays())
+          (display.visiblePosition ?? Offset.zero) &
+              (display.visibleSize ?? display.size),
+      ];
+      final desktop = screens.reduce((a, b) => a.expandToInclude(b));
+      await windowManager.setPosition(
+        desktop.centerRight + const Offset(200, 0),
+      );
+      api.calls.removeWhere((op) => op == 'status');
+      if (Platform.isWindows) {
+        await _trayEvent(0x405); // NIN_BALLOONUSERCLICK
+      } else {
+        await _launchAgain();
+      }
+      await _restored(tester, api);
+      final bounds = await windowManager.getBounds();
+      expect(screens.any(bounds.overlaps), isTrue, reason: 'offscreen $bounds');
+      expect(find.byKey(const Key('settings-list')), findsOneWidget);
     }
-    await _restored(tester, api);
-    final bounds = await windowManager.getBounds();
-    expect(screens.any(bounds.overlaps), isTrue, reason: 'offscreen $bounds');
-    expect(find.byKey(const Key('settings-list')), findsOneWidget);
 
     // Deliver a native drop while hidden, without posting mouse input or
     // touching the system clipboard. A late event after disabling the
