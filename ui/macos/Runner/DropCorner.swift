@@ -9,9 +9,12 @@ final class DropCorner {
   private var monitor: Any?
   private var tracking: Timer?
   private var press: NSPoint?
+  private let drag = NSPasteboard(name: .drag)
+  private var pressGeneration = 0
+  private var hasFiles = false
 
-  init(title: String, caption: String, onDrop: @escaping ([String]) -> Void) {
-    target = CornerTarget(title: title, caption: caption, onDrop: onDrop)
+  init(hint: NSImage, expanded: NSImage, onDrop: @escaping ([String]) -> Void) {
+    target = CornerTarget(hint: hint, expanded: expanded, onDrop: onDrop)
     panel = NSPanel(
       contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
       backing: .buffered, defer: true)
@@ -40,9 +43,15 @@ final class DropCorner {
   private func beginTracking(_ event: NSEvent) {
     if event.type == .leftMouseDown {
       press = NSEvent.mouseLocation
+      // Read only the generation here. Stale types from a previous Finder
+      // drag must not show the hint while moving a window or selecting text.
+      pressGeneration = drag.changeCount
+      hasFiles = false
       hide()
     } else if tracking == nil {
       press = nil
+      pressGeneration = drag.changeCount
+      hasFiles = false
     }
     guard tracking == nil else { return }
     let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.follow() }
@@ -67,11 +76,20 @@ final class DropCorner {
       guard abs(press.x - point.x) >= 3 || abs(press.y - point.y) >= 3 else { return }
       self.press = nil
     }
+    // Finder advertises types before the pointer reaches a destination.
+    // Some sources wait until entry. Keep a small invisible target near
+    // the corner for those sources, just as when the window is hidden.
+    if !hasFiles && drag.changeCount != pressGeneration {
+      hasFiles = drag.availableType(from: [.fileURL]) != nil
+    }
     for screen in NSScreen.screens {
       let topInset = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
-      guard let frame = Self.frame(near: point, on: screen.frame, topInset: topInset) else {
-        continue
-      }
+      guard
+        let frame = Self.frame(
+          near: point, on: screen.frame, topInset: topInset,
+          hasFiles: hasFiles, expanded: target.hovering)
+      else { continue }
+      target.showHint = hasFiles
       if panel.frame != frame { panel.setFrame(frame, display: true) }
       if !panel.isVisible { panel.orderFrontRegardless() }
       return
@@ -81,11 +99,17 @@ final class DropCorner {
 
   // Arm before the pointer reaches the corner. AppKit's unflipped mouse
   // coordinates include maxY, which is the topmost row of this display.
-  static func frame(near point: NSPoint, on screen: NSRect, topInset: CGFloat) -> NSRect? {
+  static func frame(
+    near point: NSPoint, on screen: NSRect, topInset: CGFloat, hasFiles: Bool, expanded: Bool
+  ) -> NSRect? {
     guard NSMouseInRect(point, screen, false) else { return nil }
-    let height = 96 + topInset
-    let frame = NSRect(x: screen.maxX - 280, y: screen.maxY - height, width: 280, height: height)
-    return NSMouseInRect(point, frame.insetBy(dx: -140, dy: -100), false) ? frame : nil
+    let size = expanded ? CornerTarget.panelSize : CornerTarget.hintSize
+    let height = size.height + topInset
+    let frame = NSRect(
+      x: screen.maxX - size.width, y: screen.maxY - height,
+      width: size.width, height: height)
+    return hasFiles || NSMouseInRect(point, frame.insetBy(dx: -140, dy: -100), false)
+      ? frame : nil
   }
 
   private func hide() {
@@ -98,14 +122,19 @@ final class DropCorner {
 /// Accept only file URLs and only as a copy. No move, promised files, text
 /// or web links. Paths are handed to the same staging flow as window drops.
 final class CornerTarget: NSView {
-  private let title: String
-  private let caption: String
+  static let hintSize = NSSize(width: 320, height: 80)
+  static let panelSize = NSSize(width: 352, height: 336)
+  private let hint: NSImage
+  private let expanded: NSImage
+  var showHint = false {
+    didSet { if oldValue != showHint { needsDisplay = true } }
+  }
   private let onDrop: ([String]) -> Void
   private(set) var hovering = false
 
-  init(title: String, caption: String, onDrop: @escaping ([String]) -> Void) {
-    self.title = title
-    self.caption = caption
+  init(hint: NSImage, expanded: NSImage, onDrop: @escaping ([String]) -> Void) {
+    self.hint = hint
+    self.expanded = expanded
     self.onDrop = onDrop
     super.init(frame: .zero)
     registerForDraggedTypes([.fileURL])
@@ -116,6 +145,18 @@ final class CornerTarget: NSView {
   func highlight(_ on: Bool) {
     if hovering == on { return }
     hovering = on
+    // Keep the top-right corner anchored while giving the entire expanded
+    // card to the same drag session. Shrink again on exit.
+    if let window, window.isVisible {
+      let old = on ? Self.hintSize : Self.panelSize
+      let new = on ? Self.panelSize : Self.hintSize
+      var frame = window.frame
+      frame.origin.x = frame.maxX - new.width
+      frame.size.width = new.width
+      frame.origin.y += old.height - new.height
+      frame.size.height += new.height - old.height
+      window.setFrame(frame, display: false)
+    }
     needsDisplay = true
   }
 
@@ -157,32 +198,8 @@ final class CornerTarget: NSView {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    guard hovering else { return }
-    let card = NSRect(x: 12, y: 12, width: bounds.width - 24, height: 72)
-    let shape = NSBezierPath(roundedRect: card, xRadius: 18, yRadius: 18)
-    NSGraphicsContext.saveGraphicsState()
-    let shadow = NSShadow()
-    shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
-    shadow.shadowBlurRadius = 8
-    shadow.shadowOffset = NSSize(width: 0, height: -2)
-    shadow.set()
-    NSColor(calibratedRed: 0.08, green: 0.13, blue: 0.21, alpha: 0.98).setFill()
-    shape.fill()
-    NSGraphicsContext.restoreGraphicsState()
-    NSColor.systemBlue.withAlphaComponent(0.8).setStroke()
-    shape.stroke()
-    NSApp.applicationIconImage.draw(in: NSRect(x: 24, y: 24, width: 48, height: 48))
-    (caption as NSString).draw(
-      at: NSPoint(x: 80, y: 51),
-      withAttributes: [
-        .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-        .foregroundColor: NSColor(calibratedRed: 0.65, green: 0.82, blue: 1, alpha: 1),
-      ])
-    (title as NSString).draw(
-      at: NSPoint(x: 80, y: 30),
-      withAttributes: [
-        .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
-        .foregroundColor: NSColor.white,
-      ])
+    guard hovering || showHint else { return }
+    let size = hovering ? Self.panelSize : Self.hintSize
+    (hovering ? expanded : hint).draw(in: NSRect(origin: .zero, size: size))
   }
 }

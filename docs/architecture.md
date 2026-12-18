@@ -244,8 +244,10 @@ The Windows app shows Devices and Settings and draws its own caption
 buttons. Its runner owns the notification-area icon, consumes `WM_CLOSE`
 before Flutter's exit path and restores the existing window on a second
 launch. Both runners handle `isthmus/window`, `isthmus/notifier` and
-`isthmus/drop_corner` on the platform thread. Dropping files stages paths
-in Dart. Only Send invokes `link_send`. See the [app contracts](../ui/README.md).
+`isthmus/drop_corner` on the platform thread. The `isthmus/files` channel
+opens native pickers and reads local previews on workers. Drops and picker
+results share an in-memory Dart draft. Only Send invokes `link_send`.
+See the [app contracts](../ui/README.md).
 `ui/windows/packaging` and `ui/distribute_options.yaml` make the installer
 with fastforge and Inno Setup.
 

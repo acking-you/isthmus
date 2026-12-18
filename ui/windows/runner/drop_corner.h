@@ -1,6 +1,7 @@
 #ifndef RUNNER_DROP_CORNER_H_
 #define RUNNER_DROP_CORNER_H_
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -19,7 +20,8 @@ class DropCorner {
   DropCorner& operator=(const DropCorner&) = delete;
 
   // Borrowed until Disable or the next Enable. Null on registration failure.
-  IDropTarget* Enable(std::wstring title, std::wstring caption, OnDrop on_drop);
+  IDropTarget* Enable(const std::vector<uint8_t>& hint,
+                      const std::vector<uint8_t>& panel, OnDrop on_drop);
   void Disable();
 
  private:

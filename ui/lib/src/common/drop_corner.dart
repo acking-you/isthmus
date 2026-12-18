@@ -4,6 +4,7 @@ import 'dart:io' show File;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:isthmus_ui/l10n/app_localizations.dart';
+import 'package:isthmus_ui/src/common/drop_artwork.dart';
 import 'package:isthmus_ui/src/shell/app_prefs.dart';
 import 'package:isthmus_ui/src/state/link_store.dart';
 
@@ -39,19 +40,17 @@ class DropCorner with WidgetsBindingObserver {
   Future<void> _configure(Locale? locale) async {
     final text = locale == null ? null : lookupAppLocalizations(locale);
     try {
-      await _channel.invokeMethod<void>(
-        'configure',
-        text == null
-            ? null
-            : {
-                'title': text.dropCornerTitle,
-                'caption': text.dropCornerCaption,
-              },
-      );
+      final images = text == null ? null : await dropArtwork(text);
+      // Rendering can finish after a language change or after disabling.
+      if (_locale != locale) return;
+      await _channel.invokeMethod<void>('configure', images);
     } on MissingPluginException {
       // Window drops still work on a runner without a screen corner.
     } on PlatformException catch (error) {
       debugPrint('Could not configure the drop corner: ${error.code}');
+    } on Exception {
+      // A renderer without a drawable surface should not break sharing.
+      debugPrint('Could not draw the drop corner');
     }
   }
 

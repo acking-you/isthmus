@@ -32,16 +32,33 @@ struct DropCornerTest {
     NSApp.setActivationPolicy(.prohibited)
     let screen = NSRect(x: -1920, y: 1080, width: 1920, height: 1080)
     let edge = NSPoint(x: -1, y: 2160)
-    let frame = DropCorner.frame(near: edge, on: screen, topInset: 32)
-    precondition(frame == NSRect(x: -280, y: 2032, width: 280, height: 128))
+    let frame = DropCorner.frame(
+      near: edge, on: screen, topInset: 32, hasFiles: false, expanded: false)
+    precondition(frame == NSRect(x: -320, y: 2048, width: 320, height: 112))
     for outside in [NSPoint(x: 0, y: 2160), NSPoint(x: -1, y: 2161), NSPoint(x: -960, y: 1800)] {
-      precondition(DropCorner.frame(near: outside, on: screen, topInset: 32) == nil)
+      precondition(
+        DropCorner.frame(near: outside, on: screen, topInset: 32, hasFiles: false, expanded: false)
+          == nil)
     }
+    // Files can advertise the compact hint across the display. The whole
+    // expanded panel, including the actual topmost row, accepts the drop.
+    let center = NSPoint(x: -960, y: 1800)
+    precondition(
+      DropCorner.frame(
+        near: center, on: screen, topInset: 32,
+        hasFiles: true, expanded: false) == frame)
+    let expanded = DropCorner.frame(
+      near: edge, on: screen, topInset: 32,
+      hasFiles: true, expanded: true)
+    precondition(expanded == NSRect(x: -352, y: 1792, width: 352, height: 368))
     let drag = Drag()
     let paste = drag.draggingPasteboard
     defer { paste.releaseGlobally() }
     var deliveries = [[String]]()
-    let target = CornerTarget(title: "Drop", caption: "Isthmus") { deliveries.append($0) }
+    let target = CornerTarget(
+      hint: NSImage(size: CornerTarget.hintSize),
+      expanded: NSImage(size: CornerTarget.panelSize)
+    ) { deliveries.append($0) }
     paste.clearContents()
     paste.setString("https://example.org", forType: .URL)
     precondition(target.draggingEntered(drag).isEmpty)
@@ -51,11 +68,13 @@ struct DropCornerTest {
     precondition(!target.performDragOperation(drag) && deliveries.isEmpty)
     let paths = ["/tmp/照片", "/tmp/two words.txt", "/Volumes/Team/Notes #1?.txt"]
     paste.clearContents()
-    precondition(paste.writeObjects(paths.map { path in
-      let item = NSPasteboardItem()
-      item.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
-      return item
-    }))
+    precondition(
+      paste.writeObjects(
+        paths.map { path in
+          let item = NSPasteboardItem()
+          item.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
+          return item
+        }))
     drag.draggingSourceOperationMask = .move
     precondition(target.draggingEntered(drag).isEmpty)
     precondition(!target.performDragOperation(drag))

@@ -3,7 +3,10 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Drag files to the top-right Isthmus hint on macOS or Windows. It expands into a drop target. Release to open Files to send, even when the app is hidden.
+- Preview photos and videos, compare paths in a list, and add or remove files and folders before sending. The receiving computer and Send button stay visible. Back keeps the draft for later.
 - Fixed a macOS crash when accessibility clients followed changes to a pairing code, transfer detail or update message. The text can still be selected and copied.
+- Long network addresses now fit the Devices page with large text.
 
 ## [0.1.7] - 2026-12-19
 - On macOS and Windows, drag files or folders to the top-right corner of any display. When the Isthmus prompt appears, drop to open Devices, even with the window hidden. Review the selection and click Send beside a paired device. Turn this off in Settings › General.

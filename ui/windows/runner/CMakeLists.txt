@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "drop_corner.cpp"
   "flutter_window.cpp"
+  "local_files.cpp"
   "main.cpp"
   "tray_icon.cpp"
   "utils.cpp"
@@ -35,7 +36,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
-set(DROP_LIBRARIES ole32 shell32 shcore uuid)
+set(DROP_LIBRARIES ole32 shell32 shcore shlwapi windowscodecs uuid)
 target_link_libraries(${BINARY_NAME} PRIVATE dwmapi ${DROP_LIBRARIES})
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 

@@ -42,13 +42,18 @@ class LinkStore extends ChangeNotifier {
   IsthmusCallException? error;
 
   final Set<String> _staged = {};
+  List<String>? _snapshot;
+  bool _reviewing = false;
+  String? _recipient;
   bool _disposed = false;
   Future<void>? _reading;
   bool _readAgain = false;
 
   /// The files and folders waiting for a device, in the order dropped.
-  List<String> get staged => List.unmodifiable(_staged);
+  List<String> get staged => _snapshot ??= List.unmodifiable(_staged);
   int get stagedCount => _staged.length;
+  bool get reviewing => _reviewing && _staged.isNotEmpty;
+  String? get recipient => _recipient;
 
   /// The recipient while Rust collects the selection. Other drops can
   /// still join the queue, but a second click must not send it twice.
@@ -126,28 +131,72 @@ class LinkStore extends ChangeNotifier {
     }
   }
 
-  /// Adds dropped paths to the files waiting, each once.
+  /// Keep the draft while pairing or inspecting transfers. An explicit
+  /// recipient stays tied to its identity across status updates.
+  void showDevices() {
+    if (!reviewing) return;
+    _reviewing = false;
+    _notify();
+  }
+
+  void reviewFiles({String? peerId}) {
+    if (_staged.isEmpty) return;
+    if (peerId != null && _preparingFor == null) _recipient = peerId;
+    _reviewing = true;
+    _notify();
+  }
+
+  /// A second drop always brings back the review, even for the same files.
   void stage(Iterable<String> paths) {
     final before = _staged.length;
     _staged.addAll(paths.where((path) => path.isNotEmpty));
-    if (_staged.length != before) _notify();
+    if (_staged.isEmpty) return;
+    if (before == 0) {
+      // Show a sole paired computer by name. Never silently switch devices
+      // when one goes offline or a second computer connects.
+      _recipient = _soleRecipient;
+    }
+    if (_staged.length != before) _snapshot = null;
+    reviewFiles();
+  }
+
+  String? get _soleRecipient {
+    final paired = status?.paired;
+    return paired != null && paired.length == 1 ? paired.single.id : null;
   }
 
   void unstage(String path) {
-    if (_preparingFor == null && _staged.remove(path)) _notify();
+    if (_preparingFor == null && _staged.remove(path)) _selectionChanged();
   }
 
   void clearStaged() {
     if (_preparingFor != null || _staged.isEmpty) return;
     _staged.clear();
+    _selectionChanged();
+  }
+
+  void _selectionChanged() {
+    _snapshot = null;
+    if (_staged.isEmpty) {
+      _reviewing = false;
+      _recipient = null;
+    }
     _notify();
   }
 
   /// Sends the waiting files to [peerId]; they stop waiting once Rust took
   /// them. True when it did.
   Future<bool> sendStaged(String peerId) async {
-    if (_preparingFor != null || _staged.isEmpty) return false;
-    final paths = List.of(_staged);
+    // The status can change after the last rendered frame. A click must
+    // still target the selected, online peer in the current draft.
+    if (_preparingFor != null ||
+        _staged.isEmpty ||
+        error != null ||
+        _recipient != peerId ||
+        status?.paired.any((p) => p.id == peerId && p.online) != true) {
+      return false;
+    }
+    final paths = staged;
     _preparingFor = peerId;
     _notify();
     try {
@@ -155,11 +204,17 @@ class LinkStore extends ChangeNotifier {
         StoreAction.linkSend,
         () => api.linkSend(peerId, paths),
       );
-      if (sent) _staged.removeAll(paths);
+      if (sent) {
+        _staged.removeAll(paths);
+        // Another drop during preparation starts a separate draft.
+        if (_staged.isNotEmpty && _recipient != _soleRecipient) {
+          _recipient = null;
+        }
+      }
       return sent;
     } finally {
       _preparingFor = null;
-      _notify();
+      _selectionChanged();
     }
   }
 

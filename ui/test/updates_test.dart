@@ -23,9 +23,11 @@ class FakeHttp implements UpdateHttp {
   final Map<Uri, List<int>> bodies;
   final Map<Uri, List<int>> files;
   final List<Uri> downloads = [];
+  int listings = 0;
 
   @override
   Future<List<int>> get(Uri url, {int limit = 1 << 20}) async {
+    if (url == UpdateSource.releasesUrl) listings++;
     final body = bodies[url];
     if (body == null) {
       throw UpdateException(UpdateFailure.network, 'HTTP 404 from $url');
@@ -484,6 +486,7 @@ void main() {
     // An error and its details can both change while this dialog is open.
     // Neither should be exposed as a read-only editor to the Mac bridge.
     expect(updates.stage, UpdateStage.failed);
+    expect(w.http.listings, 2);
     final detail = find.text(updates.failure!.detail!);
     expect(tester.getSemantics(detail).flagsCollection.isTextField, isFalse);
     w.http.bodies[UpdateSource.releasesUrl] = listing;

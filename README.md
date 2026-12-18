@@ -81,9 +81,9 @@ and every change it makes to macOS is put back when it stops.
 - **Files between your computers** — Isthmus on another Mac or PC shows up
   by itself; pair once with a click on the other computer and the two
   reconnect on their own from then on. Drop files or folders on the window
-  or drag them to the top-right corner of any display. When the Isthmus
-  prompt appears, release to open Devices, then click Send beside the
-  recipient. A cable straight between the two (a USB Ethernet adapter on your
+  or drag them onto the prompt at the top right of any display. Release
+  over the expanded target to preview **Files to send**, check the receiving
+  computer and click **Send**. A cable straight between the two (a USB Ethernet adapter on your
   KVM, say) is used first and the shared network second, and a transfer
   that loses one carries on over the other within seconds
   ([file sharing](docs/file-sharing.md)).
