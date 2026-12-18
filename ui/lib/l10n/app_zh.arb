@@ -284,6 +284,7 @@
   "peerSeenVia": "通过{path}发现",
   "peerSend": "{count, plural, =0{发送} other{发送 {count} 项}}",
   "peerSendNeedsFiles": "先把文件拖到窗口里",
+  "peerPreparing": "正在准备…",
   "peerPair": "配对",
   "peerUnpair": "取消配对",
   "peerUnpairTitle": "取消与 {name} 的配对？",

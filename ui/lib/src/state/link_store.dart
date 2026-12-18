@@ -50,6 +50,11 @@ class LinkStore extends ChangeNotifier {
   List<String> get staged => List.unmodifiable(_staged);
   int get stagedCount => _staged.length;
 
+  /// The recipient while Rust collects the selection. Other drops can
+  /// still join the queue, but a second click must not send it twice.
+  String? get preparingFor => _preparingFor;
+  String? _preparingFor;
+
   /// Read the snapshot now, or once more after the read in flight.
   Future<void> refresh() {
     if (_reading != null) {
@@ -129,11 +134,11 @@ class LinkStore extends ChangeNotifier {
   }
 
   void unstage(String path) {
-    if (_staged.remove(path)) _notify();
+    if (_preparingFor == null && _staged.remove(path)) _notify();
   }
 
   void clearStaged() {
-    if (_staged.isEmpty) return;
+    if (_preparingFor != null || _staged.isEmpty) return;
     _staged.clear();
     _notify();
   }
@@ -141,17 +146,21 @@ class LinkStore extends ChangeNotifier {
   /// Sends the waiting files to [peerId]; they stop waiting once Rust took
   /// them. True when it did.
   Future<bool> sendStaged(String peerId) async {
-    if (_staged.isEmpty) return false;
+    if (_preparingFor != null || _staged.isEmpty) return false;
     final paths = List.of(_staged);
-    final sent = await _run(
-      StoreAction.linkSend,
-      () => api.linkSend(peerId, paths),
-    );
-    if (sent) {
-      _staged.removeAll(paths);
+    _preparingFor = peerId;
+    _notify();
+    try {
+      final sent = await _run(
+        StoreAction.linkSend,
+        () => api.linkSend(peerId, paths),
+      );
+      if (sent) _staged.removeAll(paths);
+      return sent;
+    } finally {
+      _preparingFor = null;
       _notify();
     }
-    return sent;
   }
 
   /// Asks [peerId] to pair; both show a code, and it accepts.

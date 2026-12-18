@@ -353,6 +353,7 @@ class FakeIsthmusApi implements IsthmusApiClient {
   @override
   Future<String> linkSend(String peerId, List<String> paths) async {
     _check('link_send $peerId ${paths.join('|')}');
+    await _gate();
     return 'sent-1';
   }
 

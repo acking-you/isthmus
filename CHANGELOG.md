@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- While Isthmus prepares a transfer, repeated clicks cannot send the same files twice. New drops wait for the next send.
 - On macOS and Windows, drag files or folders to the top-right corner of any display. When the Isthmus prompt appears, drop to open Devices, even with the window hidden. Review the selection and click Send beside a paired device. Turn this off in Settings › General.
 - On macOS, reopening a hidden or minimized window refreshes its status even when AppKit skips a focus or minimize event.
 - The sidebar and settings controls fit the smallest desktop window at 200% text size.

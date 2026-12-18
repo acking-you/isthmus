@@ -617,7 +617,7 @@ class _StagedCard extends StatelessWidget {
           ? null
           : TextButton(
               key: const Key('devices-staged-clear'),
-              onPressed: link.clearStaged,
+              onPressed: link.preparingFor == null ? link.clearStaged : null,
               child: Text(l10n.devicesClearStaged),
             ),
       child: staged.isEmpty
@@ -662,7 +662,9 @@ class _StagedCard extends StatelessWidget {
                         ),
                         IconButton(
                           tooltip: l10n.devicesRemoveStaged,
-                          onPressed: () => link.unstage(path),
+                          onPressed: link.preparingFor == null
+                              ? () => link.unstage(path)
+                              : null,
                           icon: const Icon(
                             AppIcons.close,
                             size: AppIconSize.inline,
@@ -724,11 +726,15 @@ class _PeerCard extends StatelessWidget {
     } else {
       final button = FilledButton.icon(
         key: Key('peer-send-${peer.id}'),
-        onPressed: peer.online && staged > 0
+        onPressed: peer.online && staged > 0 && link.preparingFor == null
             ? () => link.sendStaged(peer.id)
             : null,
         icon: const Icon(AppIcons.send, size: AppIconSize.inline),
-        label: Text(l10n.peerSend(staged)),
+        label: Text(
+          link.preparingFor == peer.id
+              ? l10n.peerPreparing
+              : l10n.peerSend(staged),
+        ),
       );
       action = Row(
         mainAxisSize: MainAxisSize.min,

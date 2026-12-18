@@ -28,6 +28,8 @@ in [AGENTS.md](../AGENTS.md).
 Move away before releasing to cancel the corner drop. Dropping only stages
 paths on this computer. Repeated drops add to the selection, and the same
 path appears once. Remove individual items or clear the list before sending.
+While Isthmus prepares a transfer, new drops wait for the next send. If
+preparation fails, the original selection stays available for a retry.
 The corner is on by default while Isthmus is running and file sharing is
 available. Turn it off under **Settings › General › Send files from the
 top-right corner** to keep using just the window.

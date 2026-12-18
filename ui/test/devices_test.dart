@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/pages/devices_page.dart';
@@ -43,12 +45,25 @@ void main() {
     expect(find.text('Trip'), findsOneWidget);
     expect(find.text('Send 2 items'), findsOneWidget);
 
+    // Collecting a large folder can outlast a second click or drop.
+    final gate = api.writeGate = Completer<void>();
+    await tester.tap(send);
+    final duplicate = _link(tester).sendStaged(_laptop);
+    _link(tester).stage(['/Users/me/later.txt']);
+    await tester.pump();
+    final blocked = tester.widget<ButtonStyleButton>(send).onPressed == null;
+    gate.complete();
+    await settle(tester);
+    expect(api.calls.where((op) => op.startsWith('link_send')), [
+      'link_send $_pc /Users/me/Trip|/Users/me/notes.txt',
+    ]);
+    expect(await duplicate, isFalse);
+    expect(blocked, isTrue);
+    expect(_link(tester).staged, ['/Users/me/later.txt']);
+    expect(tester.widget<ButtonStyleButton>(send).onPressed, isNotNull);
     await tester.tap(send);
     await settle(tester);
-    expect(
-      api.calls,
-      contains('link_send $_pc /Users/me/Trip|/Users/me/notes.txt'),
-    );
+    expect(api.calls, contains('link_send $_pc /Users/me/later.txt'));
     expect(_link(tester).staged, isEmpty);
     final batch = [for (var i = 0; i < 1000; i++) '/photos/相片 $i.jpg'];
     api.calls.clear();
@@ -449,6 +464,9 @@ void main() {
       expect(await store.sendStaged(_pc), isFalse);
       expect(store.staged, ['/a']);
       expect(failures, [ErrorCode.unavailable]);
+      api.failing.remove('link_send');
+      expect(await store.sendStaged(_pc), isTrue);
+      expect(store.staged, isEmpty);
       store.dispose();
     });
   });
