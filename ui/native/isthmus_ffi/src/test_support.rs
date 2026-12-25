@@ -225,6 +225,10 @@ impl Link for FakeLink {
         work(&Borrowed::new(&EmptyPasteboard));
     }
 
+    fn stop_awaiting_copy(&self) {
+        self.record("stop awaiting copy".into());
+    }
+
     fn pasteboard(&self) -> Arc<dyn Pasteboard> {
         self.record("read clipboard".into());
         Arc::new(EmptyPasteboard)

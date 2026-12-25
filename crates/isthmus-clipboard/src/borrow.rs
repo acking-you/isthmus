@@ -24,8 +24,9 @@ pub const PASTE_PATIENCE: Duration = Duration::from_secs(1);
 /// How long after [`COPY_PATIENCE`] a slow app's copy is still undone.
 pub const LATE_PATIENCE: Duration = Duration::from_millis(1500);
 
-/// The most kept of a clipboard while it is borrowed.
-pub const MAX_SAVED: usize = 64 * 1024 * 1024;
+/// The most kept of a clipboard while it is borrowed. A screenshot of a
+/// large screen comes in two or three formats of tens of megabytes each.
+pub const MAX_SAVED: usize = 256 * 1024 * 1024;
 
 const LOOK: Duration = Duration::from_millis(10);
 
@@ -171,18 +172,18 @@ impl Late {
         Instant::now() >= self.until
     }
 
-    /// Waits for the copy and undoes it, where no watcher does. Blocking.
-    pub fn wait(self, board: &dyn Pasteboard) {
-        while !self.over() {
-            match self.settle(board) {
-                Ok(false) => std::thread::sleep(LOOK),
-                Ok(true) => return,
-                Err(error) => {
-                    tracing::info!(%error, "the clipboard was not put back");
-                    return;
-                }
-            }
+    /// The same copy still awaited after the clipboard was changed on
+    /// purpose, to what it holds now, or `None` once it is over.
+    pub(crate) fn after_change(self, board: &dyn Pasteboard) -> Option<Self> {
+        if self.over() || board.change_count() == self.before {
+            return Some(self);
         }
+        let saved = board.save().ok()?;
+        Some(Self {
+            saved,
+            before: board.change_count(),
+            ..self
+        })
     }
 }
 

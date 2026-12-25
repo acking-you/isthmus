@@ -201,7 +201,7 @@ class PopupController extends ChangeNotifier {
     var anchor = PopupAnchor.selection;
     if (_blank(text)) {
       anchor = PopupAnchor.screen;
-      if (_settings?.useClipboard ?? false) {
+      if (!request.secure && (_settings?.useClipboard ?? false)) {
         // The user chose this, so macOS may ask about it.
         text = (await _take(() => api.translateClipboard(ask: true)))?.text;
         if (run != _run) return;
@@ -210,8 +210,11 @@ class PopupController extends ChangeNotifier {
     translation = null;
     if (_blank(text)) {
       source = '';
+      // Beside a password the clipboard may hold one: it is read only when
+      // the user takes it.
+      clipboardAsks = request.secure;
       _enter(PopupPhase.input);
-      unawaited(_offerClipboard(run));
+      if (!request.secure) unawaited(_offerClipboard(run));
     } else {
       source = text!;
       unawaited(_translate(run));
@@ -499,7 +502,16 @@ class PopupController extends ChangeNotifier {
 
   // --- What to do with it.
 
-  Future<void> copy() => Clipboard.setData(ClipboardData(text: output));
+  /// Copies the translation, or the part of it that is selected.
+  Future<void> copy([String? selected]) async {
+    final text = selected ?? output;
+    try {
+      await api.translateOwnCopy();
+    } catch (error) {
+      debugPrint('The copy may be taken for the app\'s: $error');
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+  }
 
   /// Pastes the translation over the selection. When it does not get there
   /// the popup comes back and says that it is on the clipboard instead.

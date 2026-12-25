@@ -255,9 +255,12 @@ impl TranslateService {
         if text.trim().is_empty() {
             return Err(Error::NoText);
         }
-        let settings = self.state.lock().settings.clone();
+        // Held while the key is read, so it is the one for this address.
+        let state = self.state.lock();
+        let settings = &state.settings;
         let direction = direction(text, once, settings.target, settings.other_target);
-        let (endpoint, service) = self.endpoint(&settings)?;
+        let (endpoint, service) = self.endpoint(settings)?;
+        drop(state);
         if service.model.is_empty() {
             return Err(Error::NoService);
         }
@@ -271,8 +274,9 @@ impl TranslateService {
     /// The smallest request that shows whether the chosen service works. A
     /// service without a model yet can still be asked for its list.
     pub fn probe(&self) -> Result<Translation, Error> {
-        let settings = self.state.lock().settings.clone();
-        let (endpoint, service) = self.endpoint(&settings)?;
+        let state = self.state.lock();
+        let (endpoint, service) = self.endpoint(&state.settings)?;
+        drop(state);
         Ok(Translation {
             request: endpoint.probe(),
             direction: None,

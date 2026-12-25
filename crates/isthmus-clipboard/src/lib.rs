@@ -229,12 +229,14 @@ struct State {
 }
 
 impl State {
-    /// Undoes the late copy if it arrived.
+    /// Undoes the late copy if it arrived. A copy of the user's that the
+    /// watcher has not seen yet stays to be shared.
     fn settle(&mut self, board: &dyn Pasteboard) {
         let Some(late) = self.late.take() else {
             return;
         };
         match late.settle(board) {
+            Ok(true) if self.decider.seen.is_none() => {}
             Ok(true) => self.decider.seen = board.change_count(),
             Ok(false) if late.over() => {}
             Ok(false) => self.late = Some(late),
@@ -249,9 +251,10 @@ impl State {
     /// Puts another computer's text on the clipboard as already shared.
     fn put(&mut self, board: &dyn Pasteboard, text: &str) -> Result<(), Error> {
         self.settle(board);
-        self.late = None;
         board.write(text)?;
         self.decider.received(text, board.change_count());
+        // A copy still to come is undone to this text.
+        self.late = self.late.take().and_then(|late| late.after_change(board));
         Ok(())
     }
 }
@@ -301,7 +304,7 @@ impl Watcher {
                 .spawn(move || {
                     while !stop.load(Ordering::Relaxed) {
                         std::thread::sleep(POLL);
-                        {
+                        let seen = {
                             // Read under the lock: a counter read before a
                             // `put` or `quietly` would look like news after.
                             let mut state = state.lock();
@@ -314,7 +317,8 @@ impl Watcher {
                             if !state.decider.moved(pasteboard.change_count()) {
                                 continue;
                             }
-                        }
+                            state.decider.seen
+                        };
                         if pasteboard.access() != Access::Allowed {
                             // Reading now would put a prompt in front of
                             // every copy.
@@ -328,7 +332,17 @@ impl Watcher {
                                 continue;
                             }
                         };
-                        let shared = state.lock().decider.share(contents);
+                        let shared = {
+                            let mut state = state.lock();
+                            if state.decider.seen != seen {
+                                // Lent or written to while it was read, so
+                                // this may not be what the user copied.
+                                // Their copy is there again at the next look.
+                                state.decider.seen = None;
+                                continue;
+                            }
+                            state.decider.share(contents)
+                        };
                         if let Some(text) = shared {
                             on_copy(text);
                         }
@@ -373,10 +387,20 @@ impl Watcher {
         let lent = Borrowed::new(&*self.pasteboard);
         let result = work(&lent);
         let count = self.pasteboard.change_count();
-        let awaited = state.late.take().filter(|_| count == before);
-        state.late = lent.late().or(awaited);
+        let awaited = state.late.take();
+        state.late = lent
+            .late()
+            .or_else(|| awaited?.after_change(&*self.pasteboard));
         state.decider.seen = if unseen { None } else { count };
         result
+    }
+
+    /// What arrives on the clipboard from now on is the user's, even while a
+    /// late copy is awaited: they are about to copy from Isthmus itself.
+    pub fn stop_awaiting(&self) {
+        let mut state = self.state.lock();
+        state.settle(&*self.pasteboard);
+        state.late = None;
     }
 
     /// The clipboard itself, to be read.
@@ -641,11 +665,34 @@ mod tests {
         board.copy(text("selected"));
         settles_on(text("mine"));
 
-        watcher.quietly(|_| {
+        // Another borrow or a paired computer's text does not end the wait.
+        let give_up = |lent: &Borrowed<'_>| {
+            let nothing = lent.copy_selection(|| true, Duration::from_millis(20));
+            assert_eq!(nothing.unwrap(), None);
+        };
+        watcher.quietly(|lent| {
+            give_up(lent);
             watcher.put("from afar").unwrap();
             assert_eq!(board.read().unwrap(), text("mine"));
         });
         settles_on(text("from afar"));
+        board.copy(text("selected"));
+        settles_on(text("from afar"));
+        watcher.quietly(give_up);
+        watcher.quietly(|lent| {
+            let press = || {
+                board.copy(text("second"));
+                true
+            };
+            let copied = lent.copy_selection(press, Duration::from_millis(20));
+            assert_eq!(copied.unwrap(), Some(text("second")));
+        });
+        board.copy(text("selected"));
+        settles_on(text("from afar"));
+
+        // What the user copies from Isthmus itself is theirs.
+        watcher.quietly(give_up);
+        watcher.stop_awaiting();
         board.copy(text("after"));
         assert_eq!(
             copied.recv_timeout(Duration::from_secs(5)).unwrap(),

@@ -82,8 +82,11 @@ goes through the [proxy](updates.md#update-proxy) set in Settings › About.
 
 On a Mac, reading a selection and replacing it need Accessibility, which
 Isthmus has already when it handles your keyboard. Without it the popup
-opens with the input box. Windows needs nothing, but a program running as
-administrator does not let Isthmus read or paste.
+opens with the input box. An app that does not describe its selection also
+needs **Paste from Other Apps** set to Always Allow for Isthmus (macOS 15.4
+and later), since its text comes through the clipboard. Windows needs
+nothing, but a program running as administrator does not let Isthmus read or
+paste.
 
 ## Privacy
 

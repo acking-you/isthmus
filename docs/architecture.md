@@ -230,6 +230,7 @@ client interface, its implementation and the test fake.
 | `translate_apps` | – | `[{"id", "name"}]` (running apps that could keep the shortcut) |
 | `translate_copy` | – | `{"text", "concealed", "access"}` (the selection of the app in front, copied; the clipboard is put back) |
 | `translate_clipboard` | `ask`? | the same for the clipboard; macOS may ask the user only with `ask` |
+| `translate_own_copy` | – | message (the next copy is the user's, not a late answer to `translate_copy`) |
 | `translate_paste` | `text` | `{"pasted": bool}` (over the selection of the app in front; the clipboard is put back) |
 | `update_verify` | `message`, `signature`, `publicKey` (base64) | `{"valid": bool}` (Ed25519, strict; needs no running service) |
 

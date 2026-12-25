@@ -184,6 +184,10 @@ abstract interface class IsthmusApiClient {
   /// the user first.
   Future<TakenText> translateClipboard({bool ask = false});
 
+  /// `translate_own_copy`: the user is about to copy from Isthmus, so the
+  /// next copy is not a late answer to [translateCopy].
+  Future<void> translateOwnCopy();
+
   /// `translate_paste`: pastes [text] over the selection of the app in
   /// front and puts the clipboard back. False when it could not.
   Future<bool> translatePaste(String text);
@@ -418,6 +422,9 @@ class IsthmusApi implements IsthmusApiClient {
       TakenText.fromJson(
         _object(await _call('translate_clipboard', {'ask': ask})),
       );
+
+  @override
+  Future<void> translateOwnCopy() => _call('translate_own_copy');
 
   @override
   Future<bool> translatePaste(String text) async =>

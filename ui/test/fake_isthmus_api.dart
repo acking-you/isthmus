@@ -529,6 +529,9 @@ class FakeIsthmusApi implements IsthmusApiClient {
   }
 
   @override
+  Future<void> translateOwnCopy() async => _check('translate_own_copy');
+
+  @override
   Future<bool> translatePaste(String text) async {
     _check('translate_paste $text');
     return pastes;

@@ -102,6 +102,7 @@ enum Op {
         ask: bool,
     },
     /// Paste over the selection of the app in front.
+    TranslateOwnCopy,
     TranslatePaste(Private),
     /// Whether a release manifest carries the release key's signature.
     UpdateVerify {
@@ -175,6 +176,7 @@ impl Op {
             "translate_clipboard" => Op::TranslateClipboard {
                 ask: optional_arg(&request, "ask")?.unwrap_or(false),
             },
+            "translate_own_copy" => Op::TranslateOwnCopy,
             "translate_paste" => Op::TranslatePaste(arg(&request, name, "text")?),
             "update_verify" => {
                 let bytes = |field: &str| -> Result<Vec<u8>, CtlError> {
@@ -364,6 +366,10 @@ fn run(host: &Host, op: Op) -> Result<Reply, CtlError> {
         Op::TranslateCopy => Reply::data(host.with_clipboard(translate::copy)?),
         Op::TranslateClipboard { ask } => {
             Reply::data(translate::clipboard(&*host.pasteboard()?, ask)?)
+        }
+        Op::TranslateOwnCopy => {
+            host.stop_awaiting_copy()?;
+            Ok(Reply::Message("what is copied now is the user's".into()))
         }
         Op::TranslatePaste(text) => {
             let pasted = host.with_clipboard(|lent| translate::replace(lent, &text.0))??;
@@ -810,9 +816,16 @@ mod tests {
         assert_eq!(asked["data"]["text"], Value::Null);
         let copied = call(handle, r#"{"op": "translate_copy"}"#);
         assert_eq!(copied["data"]["text"], Value::Null, "{copied}");
+        let own = call(handle, r#"{"op": "translate_own_copy"}"#);
+        assert_eq!(own["success"], true, "{own}");
         assert_eq!(
             *link.calls.lock(),
-            ["read clipboard", "read clipboard", "borrow clipboard"]
+            [
+                "read clipboard",
+                "read clipboard",
+                "borrow clipboard",
+                "stop awaiting copy"
+            ]
         );
 
         let forgotten = call(handle, r#"{"op": "translate_key_set", "key": null}"#);

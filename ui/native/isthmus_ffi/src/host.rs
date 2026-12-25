@@ -145,6 +145,9 @@ pub(crate) trait Link: Send + Sync {
     /// Runs `work` on this computer's clipboard without sharing anything it
     /// does to it.
     fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>));
+    /// What is copied from now on is the user's, not a late answer to the
+    /// translator.
+    fn stop_awaiting_copy(&self);
     /// This computer's clipboard, to be read.
     fn pasteboard(&self) -> Arc<dyn Pasteboard>;
     fn shutdown(&self);
@@ -179,18 +182,6 @@ impl From<Access> for ClipboardAccess {
             Access::Ask => ClipboardAccess::Ask,
             Access::Denied => ClipboardAccess::Denied,
         }
-    }
-}
-
-/// Lends the system clipboard to `work` where no watcher runs, and undoes
-/// a copy that arrives late on a thread of its own.
-fn borrow_unwatched(work: impl FnOnce(&Borrowed<'_>)) {
-    let lent = Borrowed::new(&SystemPasteboard);
-    work(&lent);
-    if let Some(late) = lent.late() {
-        let _ = std::thread::Builder::new()
-            .name("isthmus-clipboard-late".into())
-            .spawn(move || late.wait(&SystemPasteboard));
     }
 }
 
@@ -276,7 +267,13 @@ impl Link for SharedLink {
     fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>)) {
         match &self.watcher {
             Some(watcher) => watcher.quietly(work),
-            None => borrow_unwatched(work),
+            None => work(&Borrowed::new(&SystemPasteboard)),
+        }
+    }
+
+    fn stop_awaiting_copy(&self) {
+        if let Some(watcher) = &self.watcher {
+            watcher.stop_awaiting();
         }
     }
 
@@ -468,7 +465,8 @@ impl Host {
 
     /// Runs `work` on the clipboard, through file sharing's watcher when it
     /// runs, so nothing `work` does to it is shared. A copy of Isthmus
-    /// without file sharing has no watcher to hide it from.
+    /// without file sharing has no watcher to hide it from, and none to undo
+    /// a copy that arrives late.
     pub(crate) fn with_clipboard<R>(
         &self,
         work: impl FnOnce(&Borrowed<'_>) -> R,
@@ -478,9 +476,17 @@ impl Host {
         let mut once = |lent: &Borrowed<'_>| result = work.take().map(|work| work(lent));
         match self.link_if_any()? {
             Some(link) => link.borrow_clipboard(&mut once),
-            None => borrow_unwatched(once),
+            None => once(&Borrowed::new(&SystemPasteboard)),
         }
         result.ok_or_else(|| CtlError::internal("the clipboard was not lent"))
+    }
+
+    /// The user is about to copy from Isthmus itself.
+    pub(crate) fn stop_awaiting_copy(&self) -> Result<(), CtlError> {
+        if let Some(link) = self.link_if_any()? {
+            link.stop_awaiting_copy();
+        }
+        Ok(())
     }
 
     /// The clipboard, to be read. Not borrowed: macOS may hold the reader
