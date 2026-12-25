@@ -110,9 +110,6 @@ struct Signals {
     cancel: watch::Receiver<bool>,
     /// Whether the receiver may know of the transfer.
     offered: AtomicBool,
-    /// Whether the receiver was told that everything is sent, and may have
-    /// put it in place.
-    finishing: AtomicBool,
 }
 
 /// Runs transfer `id` to `peer` until it is done, canceled or out of hope.
@@ -131,7 +128,6 @@ pub(super) async fn run(
     let signals = Signals {
         cancel: cancel.clone(),
         offered: AtomicBool::new(false),
-        finishing: AtomicBool::new(false),
     };
     let outcome = loop {
         let attempt = attempt_once(&core, &id, &peer, &collected, &done, &signals, paths);
@@ -213,8 +209,9 @@ pub(super) async fn run(
             _ => Paths::Any,
         };
         tokio::select! {
-            () = tokio::time::sleep(retry_delay(retries)) => {}
+            biased;
             () = canceled(&mut cancel) => {}
+            () = tokio::time::sleep(retry_delay(retries)) => {}
         }
     };
     core.finish_transfer(&id, outcome, None);
@@ -348,67 +345,81 @@ async fn attempt_once(
         transfer.sample = (Instant::now(), already);
     });
 
-    // Before any source, which may be gone. A receiver that has it all is
-    // asked how it ended instead.
-    let ended = signals.finishing.load(Ordering::Relaxed) && already == collected.total();
-    let canceled = || *signals.cancel.borrow() && !ended;
-    if canceled() {
-        within_stall!(writer.send(&Message::Cancel));
-        return Err(Stop::Canceled);
-    }
-
-    let mut buffer = vec![0; READ_CHUNK];
-    for (index, (entry, source)) in collected.entries.iter().zip(&collected.sources).enumerate() {
-        let (Some(source), Some(&offset)) = (source, offsets.get(index)) else {
-            continue;
-        };
-        if offset >= entry.size {
-            continue;
+    let canceled = || *signals.cancel.borrow();
+    let sending = async {
+        // Before any source, which may be gone.
+        if canceled() {
+            return Err(Stop::Canceled);
         }
-        let source_failed = |_| Stop::Fail(TransferFailure::Source);
-        let mut file = tokio::fs::File::open(source).await.map_err(source_failed)?;
-        let length = file.metadata().await.map_err(source_failed)?.len();
-        if length != entry.size {
+        let mut buffer = vec![0; READ_CHUNK];
+        for (index, (entry, source)) in collected.entries.iter().zip(&collected.sources).enumerate()
+        {
+            let (Some(source), Some(&offset)) = (source, offsets.get(index)) else {
+                continue;
+            };
+            if offset >= entry.size {
+                continue;
+            }
+            let source_failed = |_| Stop::Fail(TransferFailure::Source);
+            let mut file = tokio::fs::File::open(source).await.map_err(source_failed)?;
+            let length = file.metadata().await.map_err(source_failed)?.len();
+            if length != entry.size {
+                return Err(Stop::Fail(TransferFailure::Source));
+            }
+            file.seek(SeekFrom::Start(offset))
+                .await
+                .map_err(source_failed)?;
+            let index = u32::try_from(index).map_err(|_| Stop::Fail(TransferFailure::Source))?;
+            within_stall!(writer.send(&Message::FileStart { index, offset }));
+            let mut remaining = entry.size - offset;
+            while remaining > 0 {
+                if canceled() {
+                    return Err(Stop::Canceled);
+                }
+                let want = usize::try_from(remaining)
+                    .unwrap_or(usize::MAX)
+                    .min(buffer.len());
+                let Some(chunk) = buffer.get_mut(..want) else {
+                    return Err(Stop::Fail(TransferFailure::Source));
+                };
+                let read = file.read(chunk).await.map_err(source_failed)?;
+                if read == 0 {
+                    // The file shrank after it was measured.
+                    return Err(Stop::Fail(TransferFailure::Source));
+                }
+                let Some(data) = chunk.get(..read) else {
+                    return Err(Stop::Fail(TransferFailure::Source));
+                };
+                within_stall!(writer.send_data(data));
+                let read = read as u64;
+                remaining -= read;
+                done.fetch_add(read, Ordering::Relaxed);
+                core.progressed();
+            }
+        }
+        if canceled() {
+            return Err(Stop::Canceled);
+        }
+        within_stall!(writer.send(&Message::Done));
+        Ok(())
+    };
+    match sending.await {
+        Ok(()) => {}
+        Err(Stop::Canceled) => {
+            within_stall!(writer.send(&Message::Cancel));
+            // Unless it had all arrived before, which it answers.
+            return match reader.message_within(STALL).await {
+                Ok(Message::Finished) => Ok(()),
+                _ => Err(Stop::Canceled),
+            };
+        }
+        Err(Stop::Fail(TransferFailure::Source)) => {
+            // Or it would wait for the rest.
+            within_stall!(writer.send(&Message::Cancel));
             return Err(Stop::Fail(TransferFailure::Source));
         }
-        file.seek(SeekFrom::Start(offset))
-            .await
-            .map_err(source_failed)?;
-        let index = u32::try_from(index).map_err(|_| Stop::Fail(TransferFailure::Source))?;
-        within_stall!(writer.send(&Message::FileStart { index, offset }));
-        let mut remaining = entry.size - offset;
-        while remaining > 0 {
-            if canceled() {
-                within_stall!(writer.send(&Message::Cancel));
-                return Err(Stop::Canceled);
-            }
-            let want = usize::try_from(remaining)
-                .unwrap_or(usize::MAX)
-                .min(buffer.len());
-            let Some(chunk) = buffer.get_mut(..want) else {
-                return Err(Stop::Fail(TransferFailure::Source));
-            };
-            let read = file.read(chunk).await.map_err(source_failed)?;
-            if read == 0 {
-                // The file shrank after it was measured.
-                return Err(Stop::Fail(TransferFailure::Source));
-            }
-            let Some(data) = chunk.get(..read) else {
-                return Err(Stop::Fail(TransferFailure::Source));
-            };
-            within_stall!(writer.send_data(data));
-            let read = read as u64;
-            remaining -= read;
-            done.fetch_add(read, Ordering::Relaxed);
-            core.progressed();
-        }
+        Err(stop) => return Err(stop),
     }
-    if canceled() {
-        within_stall!(writer.send(&Message::Cancel));
-        return Err(Stop::Canceled);
-    }
-    within_stall!(writer.send(&Message::Done));
-    signals.finishing.store(true, Ordering::Relaxed);
     match reader.message_within(FINISH_WAIT).await {
         Ok(Message::Finished) => {
             writer.close().await;

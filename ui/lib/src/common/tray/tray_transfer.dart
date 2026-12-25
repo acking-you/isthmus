@@ -1,5 +1,3 @@
-import 'dart:math' show min;
-
 import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:isthmus_ui/l10n/app_localizations.dart';
 import 'package:isthmus_ui/src/common/format_bytes.dart';
@@ -18,8 +16,9 @@ String trayTransferLine(AppLocalizations l10n, LinkStatus? status) {
   if (active.length > 1) {
     final left = active.fold(0, (sum, t) => sum + t.totalBytes - t.doneBytes);
     // In steps of a hundredth, so the menu is not rebuilt at every hint.
-    final step = active.fold(0, (sum, t) => sum + t.totalBytes) ~/ 100 + 1;
-    final rounded = min(left, (left / step).ceil() * step);
+    final total = active.fold(0, (sum, t) => sum + t.totalBytes);
+    final hundredths = total <= 0 ? 0 : (left * 100 / total).ceil();
+    final rounded = total * hundredths ~/ 100;
     return l10n.trayTransfers(formatBytes(rounded), active.length);
   }
   final transfer = active.single;

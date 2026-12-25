@@ -304,10 +304,10 @@ pub fn check_receive_dir(dir: &Path) -> std::io::Result<()> {
     let probe = staging_dir(dir, &id);
     std::fs::create_dir(&probe)?;
     let (staged, landed) = (probe.join("probe"), probe.with_extension("probe"));
-    let result = std::fs::write(&staged, b"")
-        .and_then(|()| std::fs::rename(&staged, &landed))
-        .and_then(|()| std::fs::remove_file(&landed));
-    std::fs::remove_dir_all(&probe).and(result)
+    let result = std::fs::write(&staged, b"").and_then(|()| std::fs::rename(&staged, &landed));
+    let _ = std::fs::remove_file(&landed);
+    let _ = std::fs::remove_dir_all(&probe);
+    result
 }
 
 /// A transfer id: 32 lowercase hex digits from the system's random source.

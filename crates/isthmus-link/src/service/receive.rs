@@ -12,7 +12,7 @@
 //! here", so a sender that missed the last reply does not make a second
 //! copy.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -139,7 +139,10 @@ pub(super) async fn run(
             let sizes: Vec<u64> = plan.entries.iter().map(|entry| entry.size).collect();
             if writer.send(&Message::Accept).await.is_ok()
                 && writer.send_blob(&sizes).await.is_ok()
-                && matches!(reader.message_within(IDLE).await, Ok(Message::Done))
+                && matches!(
+                    reader.message_within(IDLE).await,
+                    Ok(Message::Done | Message::Cancel)
+                )
             {
                 let _ = writer.send(&Message::Finished).await;
             }
@@ -537,6 +540,7 @@ impl Plan {
             }
         }
         let mut tops: Vec<(PathBuf, bool)> = Vec::new();
+        let mut positions = HashMap::new();
         for (entry, relative) in self.entries.iter().zip(&self.relative) {
             let mut components = relative.components();
             let Some(first) = components.next() else {
@@ -544,7 +548,8 @@ impl Plan {
             };
             let is_dir = entry.dir || components.next().is_some();
             let first = PathBuf::from(first.as_os_str());
-            match tops.iter_mut().find(|(top, _)| *top == first) {
+            let position = *positions.entry(first.clone()).or_insert(tops.len());
+            match tops.get_mut(position) {
                 Some((_, dir)) => *dir |= is_dir,
                 None => tops.push((first, is_dir)),
             }

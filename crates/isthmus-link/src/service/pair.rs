@@ -63,8 +63,9 @@ pub(super) async fn ask(
     mut cancel: watch::Receiver<bool>,
 ) {
     let outcome = tokio::select! {
-        outcome = ask_steps(&core, serial, target, code) => outcome,
+        biased;
         _ = cancel.changed() => Err(PairFailure::Canceled),
+        outcome = ask_steps(&core, serial, target, code) => outcome,
     };
     core.pairing_finished(serial, outcome);
 }
