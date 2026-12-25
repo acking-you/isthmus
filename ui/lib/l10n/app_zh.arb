@@ -502,7 +502,7 @@
   "translateOpenSettings": "打开翻译设置",
   "translateLookAgain": "重新查找",
   "translateNoServiceTitle": "先接入一个翻译服务",
-  "translateNoServiceBody": "这台电脑上没有找到 Liftgate，也还没有填好自定义服务。",
+  "translateNoServiceBody": "还没有可用的翻译服务。请在「翻译」页选择 Liftgate，或者填好自定义服务。",
   "translateBadKeyTitle": "API key 不对",
   "translateBadKeyBody": "{server} 拒绝了这个 key（401）。",
   "translateChangeKey": "去改 key",

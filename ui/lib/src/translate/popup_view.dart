@@ -168,6 +168,10 @@ class _PopupViewState extends State<PopupView> {
     final phase = popup.phase;
     final failure = popup.failure;
     final output = popup.output;
+    final app = popup.takenFrom;
+    final takeover = app == null
+        ? null
+        : _TakeoverStrip(popup: popup, app: app);
     final notice = switch (phase) {
       PopupPhase.confirm => _confirmNotice(context, popup),
       PopupPhase.failed when failure != null => _failureNotice(
@@ -188,8 +192,7 @@ class _PopupViewState extends State<PopupView> {
               menuOpen: _menu,
               onMenu: () => setState(() => _menu = !_menu),
             ),
-            if (popup.takenFrom case final app?)
-              _TakeoverStrip(popup: popup, app: app),
+            if (takeover != null && phase == PopupPhase.input) takeover,
             if (phase == PopupPhase.input) ...[
               if (popup.needsPermission) _PermissionStrip(popup: popup),
               _Input(key: ValueKey(popup.session), popup: popup),
@@ -202,6 +205,7 @@ class _PopupViewState extends State<PopupView> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      ?takeover,
                       _Source(popup.source),
                       if (output.isNotEmpty)
                         _Output(
@@ -216,7 +220,20 @@ class _PopupViewState extends State<PopupView> {
               ),
               _Actions(popup: popup),
             ] else ...[
-              _Source(popup.source),
+              if (takeover == null)
+                _Source(popup.source)
+              else
+                // The question gives way to the translation and the actions.
+                Flexible(
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [takeover, _Source(popup.source)],
+                    ),
+                  ),
+                ),
               if (phase == PopupPhase.starting || phase == PopupPhase.waiting)
                 _Waiting(popup: popup),
               if (output.isNotEmpty)
@@ -529,7 +546,9 @@ class _LanguageMenu extends StatelessWidget {
           borderRadius: BorderRadius.circular(kMenuRadius),
           side: BorderSide(color: scheme.outlineVariant),
         ),
-        child: Padding(
+        clipBehavior: Clip.antiAlias,
+        child: SingleChildScrollView(
+          primary: false,
           padding: const EdgeInsets.all(6),
           child: Column(
             mainAxisSize: MainAxisSize.min,

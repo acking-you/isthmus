@@ -565,7 +565,7 @@
   "translateOpenSettings": "Open settings",
   "translateLookAgain": "Look again",
   "translateNoServiceTitle": "Connect a translation service first",
-  "translateNoServiceBody": "Liftgate was not found on this computer, and no service of your own is set up.",
+  "translateNoServiceBody": "No service is ready to translate this. Choose Liftgate, or finish setting up your own, on the Translate page.",
   "translateBadKeyTitle": "The API key was refused",
   "translateBadKeyBody": "{server} refused the key (401).",
   "@translateBadKeyBody": {"placeholders": {"server": {"type": "String"}}},

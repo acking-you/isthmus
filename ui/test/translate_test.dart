@@ -317,6 +317,27 @@ void main() {
     await tester.tap(find.byKey(const Key('popup-notice-secondary')));
     await tester.pumpAndSettle();
     expect(client.sent.last, hasLength(PopupController.beginning));
+
+    // The question about VS Code takes no room from the buttons, nor does
+    // the window cut the languages off.
+    host.open(
+      const PopupRequest(
+        text: 'fine',
+        appId: 'com.microsoft.VSCode',
+        locale: Locale('en'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final copy = find.byKey(const Key('popup-copy'));
+    expect(tester.getRect(copy).bottom, lessThanOrEqualTo(260));
+    await tester.tap(find.byKey(const Key('popup-direction')));
+    await tester.pumpAndSettle();
+    final german = find.byKey(const Key('popup-into-de'));
+    await tester.ensureVisible(german);
+    await tester.pumpAndSettle();
+    await tester.tap(german);
+    await tester.pumpAndSettle();
+    expect(api.calls.last, 'translate_prepare fine de');
     host.room = 600;
 
     host.open(const PopupRequest(knownEmpty: true, locale: Locale('en')));
