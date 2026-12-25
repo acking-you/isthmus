@@ -2,7 +2,8 @@
 ///
 /// They mirror the serde forms of the Rust types in
 /// `crates/isthmus-input/src/{settings,status,context,device}.rs` and
-/// `crates/isthmus-link/src/status.rs` (camelCase).
+/// `crates/isthmus-link/src/status.rs`, and in `translate_models.dart` those
+/// of `crates/isthmus-translate` (camelCase).
 /// Every reader is tolerant: a missing field takes the Rust default, and an
 /// enum value this build does not know reads as the variant Rust's
 /// `#[serde(other)]` picks, so a newer library never crashes an older app.
@@ -11,6 +12,8 @@
 /// raw JSON map it was read from and every edit is made on a copy of that map.
 /// Keys a newer library added survive a round trip through this app.
 library;
+
+part 'translate_models.dart';
 
 /// A JSON object, or an empty one when [value] is anything else.
 Map<String, Object?> _map(Object? value) =>
@@ -1068,6 +1071,9 @@ enum ChangeKind {
 
   /// File sharing: re-read `link_status`.
   link,
+
+  /// The translator: re-read `translate_status`.
+  translate,
   unknown;
 
   static ChangeKind parse(Object? raw) => switch (raw) {
@@ -1076,6 +1082,7 @@ enum ChangeKind {
     'settings' => ChangeKind.settings,
     'frontApp' => ChangeKind.frontApp,
     'link' => ChangeKind.link,
+    'translate' => ChangeKind.translate,
     _ => ChangeKind.unknown,
   };
 }

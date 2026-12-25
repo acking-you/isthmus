@@ -250,6 +250,9 @@ impl TranslateService {
         let settings = self.state.lock().settings.clone();
         let direction = direction(text, once, settings.target, settings.other_target);
         let (endpoint, service) = self.endpoint(&settings)?;
+        if service.model.is_empty() {
+            return Err(Error::NoService);
+        }
         Ok(Translation {
             request: endpoint.translate(text, direction.source.language, direction.target),
             direction: Some(direction),
@@ -257,7 +260,8 @@ impl TranslateService {
         })
     }
 
-    /// The smallest request that shows whether the chosen service works.
+    /// The smallest request that shows whether the chosen service works. A
+    /// service without a model yet can still be asked for its list.
     pub fn probe(&self) -> Result<Translation, Error> {
         let settings = self.state.lock().settings.clone();
         let (endpoint, service) = self.endpoint(&settings)?;
@@ -310,7 +314,7 @@ impl TranslateService {
             }
             Provider::Custom => {
                 let custom = &settings.custom;
-                if custom.url.is_empty() || custom.model.is_empty() {
+                if custom.url.is_empty() {
                     return Err(Error::NoService);
                 }
                 let key = self

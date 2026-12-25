@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_service.dart';
 import 'package:isthmus_ui/src/state/link_store.dart';
+import 'package:isthmus_ui/src/state/translate_store.dart';
+import 'package:isthmus_ui/src/translate/translate_client.dart';
+import 'package:isthmus_ui/src/translate/translator_runner.dart';
 
 /// What the store was doing when a call failed, so the app can say so in the
 /// user's language without the store knowing any words.
@@ -23,6 +26,10 @@ enum StoreAction {
   linkRename,
   linkReveal,
   linkClipboard,
+  translateSave,
+  translateKey,
+  translateStart,
+  translateApps,
 }
 
 /// One settings change waiting its turn: how it looks right away, and how it
@@ -71,6 +78,8 @@ class AppStore extends ChangeNotifier {
     this.pollInterval = const Duration(seconds: 2),
     this.onFailure,
     this.onPermissionRequested,
+    this.translateClient = const IoTranslateClient(),
+    this.translatorRunner,
   }) : _changes = changes ?? IsthmusService.changeStream;
 
   final IsthmusApiClient api;
@@ -89,6 +98,20 @@ class AppStore extends ChangeNotifier {
   /// File sharing: its own snapshot and calls, fed by the same hints.
   late final LinkStore link = LinkStore(
     api: api,
+    onFailure: (action, error) => onFailure?.call(action, error),
+  );
+
+  /// What the translator asks of the network.
+  final TranslateClient translateClient;
+
+  /// The runner's side of the translator, where there is a runner.
+  final TranslatorRunner? translatorRunner;
+
+  /// The translator's choices, its service and its shortcut.
+  late final TranslateStore translate = TranslateStore(
+    api: api,
+    client: translateClient,
+    runner: translatorRunner,
     onFailure: (action, error) => onFailure?.call(action, error),
   );
 
@@ -185,9 +208,11 @@ class AppStore extends ChangeNotifier {
       ]);
       ok = ok && reads.every((read) => read);
       if (_disposed) return;
-      // Not part of `ok`: file sharing that did not start says so on its
-      // own page and never holds up the keyboard and mouse.
+      // Not part of `ok`: file sharing and the translator say on their own
+      // pages that they did not start, and never hold up the keyboard and
+      // mouse.
       unawaited(link.refresh());
+      unawaited(translate.refresh());
       loaded = true;
       _notify();
       if (!_firstRead.isCompleted) _firstRead.complete(ok);
@@ -243,6 +268,9 @@ class AppStore extends ChangeNotifier {
     }
     if (all || kinds.contains(ChangeKind.devices)) unawaited(_loadDevices());
     if (all || kinds.contains(ChangeKind.link)) unawaited(link.refresh());
+    if (all || kinds.contains(ChangeKind.translate)) {
+      unawaited(translate.refresh());
+    }
     // After the writes in flight, so a hint caused by one of them never
     // replaces the screen with an older copy.
     if (all || kinds.contains(ChangeKind.settings)) {
@@ -498,6 +526,7 @@ class AppStore extends ChangeNotifier {
     _debounce?.cancel();
     unawaited(_subscription?.cancel());
     link.dispose();
+    translate.dispose();
     super.dispose();
   }
 }

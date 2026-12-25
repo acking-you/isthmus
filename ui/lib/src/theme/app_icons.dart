@@ -21,6 +21,7 @@ abstract final class AppIcons {
   static const IconData keyboard = LucideIcons.keyboard400;
   static const IconData mouse = LucideIcons.mouse400;
   static const IconData devices = LucideIcons.monitorSmartphone400;
+  static const IconData translate = LucideIcons.languages400;
   static const IconData settings = LucideIcons.settings400;
 
   // Devices.
@@ -101,6 +102,12 @@ abstract final class AppIcons {
   static const IconData rename = LucideIcons.pencil400;
   static const IconData more = LucideIcons.ellipsis400;
   static const IconData searching = LucideIcons.radar400;
+
+  // The translator.
+  static const IconData pin = LucideIcons.pin400;
+
+  /// From one language into another.
+  static const IconData into = LucideIcons.arrowRight400Dir;
 
   // Settings.
   static const IconData language = LucideIcons.globe400;

@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart' show toastification;
 
 import 'fake_isthmus_api.dart';
+import 'fake_translator.dart';
 
 /// The root the app is pumped under, for previews.
 const Key appRootKey = Key('app-root');
@@ -30,6 +31,8 @@ Future<void> pumpApp(
   Size size = const Size(980, 680),
   Locale locale = const Locale('en'),
   UpdateController? updates,
+  FakeTranslateClient? translateClient,
+  FakeTranslatorRunner? translatorRunner,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -48,6 +51,8 @@ Future<void> pumpApp(
         initialPage: page,
         pollInterval: null,
         updates: updates,
+        translateClient: translateClient ?? FakeTranslateClient(),
+        translatorRunner: translatorRunner,
       ),
     ),
   );

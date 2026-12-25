@@ -20,6 +20,7 @@ import 'package:isthmus_ui/src/pages/keyboard_page.dart';
 import 'package:isthmus_ui/src/pages/mouse_page.dart';
 import 'package:isthmus_ui/src/pages/overview_page.dart';
 import 'package:isthmus_ui/src/pages/settings_page.dart';
+import 'package:isthmus_ui/src/pages/translate_page.dart';
 import 'package:isthmus_ui/src/shell/app_prefs.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/shell/app_shell.dart';
@@ -27,6 +28,9 @@ import 'package:isthmus_ui/src/shell/window_chrome.dart' show desktopWindow;
 import 'package:isthmus_ui/src/state/app_store.dart';
 import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/theme/motion.dart';
+import 'package:isthmus_ui/src/translate/popup_host.dart' show PopupRequest;
+import 'package:isthmus_ui/src/translate/translate_client.dart';
+import 'package:isthmus_ui/src/translate/translator_runner.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';
 import 'package:isthmus_ui/src/updates/update_schedule.dart';
 import 'package:isthmus_ui/src/updates/update_source.dart';
@@ -46,6 +50,8 @@ class IsthmusApp extends StatefulWidget {
     this.pollInterval = const Duration(seconds: 2),
     this.windowReady,
     this.updates,
+    this.translateClient = const IoTranslateClient(),
+    this.translatorRunner,
   });
 
   final IsthmusApiClient api;
@@ -70,6 +76,12 @@ class IsthmusApp extends StatefulWidget {
   /// Defaults to the update flow against GitHub; tests pass their own.
   final UpdateController? updates;
 
+  /// What the translator asks of the network; tests pass their own.
+  final TranslateClient translateClient;
+
+  /// Defaults to the native runner's, where there is one.
+  final TranslatorRunner? translatorRunner;
+
   @override
   State<IsthmusApp> createState() => _IsthmusAppState();
 }
@@ -82,6 +94,10 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     pollInterval: widget.pollInterval,
     onFailure: _onFailure,
     onPermissionRequested: _desktop ? _showPermissionCard : null,
+    translateClient: widget.translateClient,
+    translatorRunner:
+        widget.translatorRunner ??
+        (_desktop ? const ChannelTranslatorRunner() : null),
   );
   late final UpdateController _updates =
       widget.updates ??
@@ -111,6 +127,8 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     _store.link.onReceived = _onReceived;
     _store.link.onClipboard = _onClipboard;
     _store.link.onPairingRequest = (_) => _onPairingRequest();
+    _store.translate.onOpenSettings = _onTranslateSettings;
+    _sharePrefs();
     if (_desktop) {
       _store.addListener(_relaunchIfMacOSAsks);
       _store.addListener(_hidePermissionCardOnceGranted);
@@ -259,7 +277,21 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
   void _onPrefs() {
     if (!mounted) return;
     setState(() {});
+    _sharePrefs();
     _refreshTray();
+  }
+
+  /// The translator's popup is an engine of its own, without preferences:
+  /// the runner hands it the language and the proxy with every text.
+  void _sharePrefs() => _store.translate.setPrefs(
+    proxy: _prefs.updateProxy,
+    popupContext: PopupRequest.context(_prefs.activeLocale, _prefs.updateProxy),
+  );
+
+  /// The popup's way to the settings.
+  void _onTranslateSettings() {
+    _go(AppPage.translate);
+    if (_desktop) unawaited(_showWindow(userRequested: true));
   }
 
   void _go(AppPage page) {
@@ -286,6 +318,10 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
       StoreAction.linkRename => l10n.failLinkRename,
       StoreAction.linkReveal => l10n.failLinkReveal,
       StoreAction.linkClipboard => l10n.failLinkClipboard,
+      StoreAction.translateSave => l10n.failTranslateSave,
+      StoreAction.translateKey => l10n.failTranslateKey,
+      StoreAction.translateStart => l10n.failTranslateStart,
+      StoreAction.translateApps => l10n.failTranslateApps,
     };
     showToast(null, title, kind: ToastKind.error, description: error.message);
   }
@@ -579,6 +615,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
               AppPage.keyboard => const KeyboardPage(),
               AppPage.mouse => const MousePage(),
               AppPage.devices => DevicesPage(controller: _deviceScroll),
+              AppPage.translate => const TranslatePage(),
               AppPage.settings => const SettingsPage(),
             },
           ),

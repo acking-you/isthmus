@@ -157,6 +157,27 @@ Map<String, Object?> transferJson(
   'startedAt': 0,
 };
 
+/// The translator's snapshot as Rust would send it.
+Map<String, Object?> translateJson({
+  Map<String, Object?> settings = const {},
+  Map<String, Object?>? liftgate = const {
+    'url': 'http://127.0.0.1:8787',
+    'remote': false,
+    'model': 'quick-model',
+    'canStart': true,
+  },
+  bool keySaved = false,
+}) => {
+  'supported': true,
+  'settings': settings,
+  'shortcutCode': 41,
+  'keptBy': <String>['com.example.remote'],
+  'codeEditors': <String>['com.microsoft.VSCode', 'com.vscodium*'],
+  'liftgate': liftgate,
+  'keySaved': keySaved,
+  'keyError': null,
+};
+
 /// An [IsthmusApiClient] that answers from memory instead of over FFI.
 /// Every method is implemented: the interface makes a forgotten one a
 /// compile error rather than a call that escapes to the FFI.
@@ -168,7 +189,9 @@ class FakeIsthmusApi implements IsthmusApiClient {
     List<Map<String, Object?>> runningApps = const [],
     this.login = LoginItem.disabled,
     Map<String, Object?>? link,
+    Map<String, Object?>? translate,
   }) : link = link ?? linkJson(),
+       translate = translate ?? translateJson(),
        current = Status(status ?? statusJson()),
        stored = Settings(settings),
        devicesNow = [for (final d in devices) DeviceEntry.fromJson(d)],
@@ -189,6 +212,19 @@ class FakeIsthmusApi implements IsthmusApiClient {
 
   /// What `link_status` answers, as JSON a test may edit.
   Map<String, Object?> link;
+
+  /// What `translate_status` answers, as JSON a test may edit.
+  Map<String, Object?> translate;
+
+  /// What `translate_copy` and `translate_clipboard` take.
+  TakenText selection = const TakenText();
+  TakenText clipboard = const TakenText(access: ClipboardAccess.allowed);
+
+  /// Whether `translate_paste` reaches the app.
+  bool pastes = true;
+
+  /// What `translate_apps` answers.
+  List<TranslateApp> translatable = const [];
 
   /// Every call, in order, so a test asserts what the view asked for rather
   /// than only what it drew. Ops with arguments carry them: `preset_apply
@@ -413,6 +449,89 @@ class FakeIsthmusApi implements IsthmusApiClient {
       active: enabled,
       supported: true,
     );
+  }
+
+  @override
+  Future<TranslateStatus> translateStatus() async {
+    _check('translate_status');
+    return TranslateStatus.fromJson(translate);
+  }
+
+  @override
+  Future<TranslateStatus> translateSave(TranslateSettings settings) async {
+    await _gate();
+    _check('translate_settings_set');
+    translate = {...translate, 'settings': settings.json};
+    return TranslateStatus.fromJson(translate);
+  }
+
+  /// The key is not in [calls]: whether there is one is all a view knows.
+  @override
+  Future<TranslateStatus> translateSetKey(String? key) async {
+    _check('translate_key_set ${key == null ? '-' : 'saved'}');
+    translate = {...translate, 'keySaved': key != null};
+    return TranslateStatus.fromJson(translate);
+  }
+
+  /// The rule for a language, as short as a test needs it: Chinese when it
+  /// starts with a Chinese character.
+  @override
+  Future<Translation> translatePrepare({String? text, Language? target}) async {
+    _check('translate_prepare ${text ?? '-'} ${target?.name ?? '-'}');
+    final settings = TranslateStatus.fromJson(translate).settings;
+    final custom = settings.provider == TranslateProvider.custom;
+    final base = custom ? settings.customUrl : 'http://127.0.0.1:8787/v1';
+    final chinese = (text ?? '').startsWith(RegExp('[\u4e00-\u9fff]'));
+    final chosen = target ?? settings.target;
+    return Translation.fromJson({
+      'request': {
+        'url': '$base/responses',
+        'key': null,
+        'body': {'text': text},
+      },
+      'direction': text == null
+          ? null
+          : {
+              'source': {'language': chinese ? 'zh' : 'en', 'mixed': false},
+              'target': (chosen ?? (chinese ? Language.en : Language.zh)).name,
+              'automatic': chosen == null,
+            },
+      'service': {
+        'provider': settings.provider.name,
+        'base': base,
+        'model': custom ? settings.customModel : 'quick-model',
+        'health': custom ? null : 'http://127.0.0.1:8787/healthz',
+        'autoStart': !custom && settings.autoStart,
+      },
+    });
+  }
+
+  @override
+  Future<void> translateStartLiftgate() async =>
+      _check('translate_liftgate_start');
+
+  @override
+  Future<List<TranslateApp>> translateApps() async {
+    _check('translate_apps');
+    return translatable;
+  }
+
+  @override
+  Future<TakenText> translateCopy() async {
+    _check('translate_copy');
+    return selection;
+  }
+
+  @override
+  Future<TakenText> translateClipboard({bool ask = false}) async {
+    _check('translate_clipboard ${ask ? 'ask' : '-'}');
+    return clipboard;
+  }
+
+  @override
+  Future<bool> translatePaste(String text) async {
+    _check('translate_paste $text');
+    return pastes;
   }
 
   /// Signatures `update_verify` accepts: the message's text.

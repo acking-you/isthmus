@@ -122,7 +122,11 @@ final class Translator: NSObject {
       popup.close(notify: true)
       return
     }
-    open(Selection.read(), result: nil)
+    var selection = Selection.read()
+    // Pressed in the pinned popup itself: the copy keys would reach it
+    // rather than the app in front.
+    if popup?.hasKeyboard == true { selection.knownEmpty = true }
+    open(selection, result: nil)
   }
 
   /// Opens the popup on `selection`. `result` hears whether it came up.
@@ -240,6 +244,7 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
   var onSettings: (() -> Void)?
   private(set) var pinned = false
   var isOpen: Bool { panel.isVisible }
+  var hasKeyboard: Bool { panel.isKeyWindow }
 
   private let engine: FlutterEngine
   private let panel: TranslatorPanel
