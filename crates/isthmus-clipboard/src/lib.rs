@@ -33,7 +33,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use crate::borrow::Saved;
+use crate::borrow::{Borrowed, Late, Saved};
 
 /// The most text shared at once, in UTF-8 bytes: a long log, not a file.
 pub const MAX_TEXT: usize = 4 * 1024 * 1024;
@@ -220,11 +220,54 @@ impl Decider {
     }
 }
 
+/// What a [`Watcher`] keeps, locked while the clipboard is changed or read
+/// by it, so that nobody sees a counter from the middle of a change.
+struct State {
+    decider: Decider,
+    /// A copy asked for on the translator's behalf that has yet to come.
+    late: Option<Late>,
+}
+
+impl State {
+    /// Undoes the late copy if it arrived.
+    fn settle(&mut self, board: &dyn Pasteboard) {
+        let Some(late) = self.late.take() else {
+            return;
+        };
+        match late.settle(board) {
+            Ok(true) => self.decider.seen = board.change_count(),
+            Ok(false) if late.over() => {}
+            Ok(false) => self.late = Some(late),
+            Err(error) => {
+                tracing::info!(%error, "the clipboard was not put back");
+                // It stays there, but it is still not the user's to share.
+                self.decider.seen = board.change_count();
+            }
+        }
+    }
+
+    /// Puts another computer's text on the clipboard as already shared.
+    fn put(&mut self, board: &dyn Pasteboard, text: &str) -> Result<(), Error> {
+        self.settle(board);
+        self.late = None;
+        board.write(text)?;
+        self.decider.received(text, board.change_count());
+        Ok(())
+    }
+}
+
+/// How long a [`Watcher::put`] waits for the clipboard before leaving the
+/// text to the thread.
+const PUT_PATIENCE: Duration = Duration::from_millis(100);
+
 /// Watches the clipboard on a thread of its own, and puts text from other
 /// computers on it.
 pub struct Watcher {
     pasteboard: Arc<dyn Pasteboard>,
-    decider: Arc<Mutex<Decider>>,
+    state: Arc<Mutex<State>>,
+    /// Text from another computer that arrived while the clipboard was
+    /// lent, for the thread to put there.
+    waiting: Arc<Mutex<Option<String>>>,
     /// Copies made here that were not shared for want of permission.
     blocked: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
@@ -238,13 +281,18 @@ impl Watcher {
         pasteboard: Arc<dyn Pasteboard>,
         on_copy: impl Fn(String) + Send + 'static,
     ) -> std::io::Result<Self> {
-        let decider = Arc::new(Mutex::new(Decider::new(pasteboard.change_count())));
+        let state = Arc::new(Mutex::new(State {
+            decider: Decider::new(pasteboard.change_count()),
+            late: None,
+        }));
+        let waiting = Arc::new(Mutex::new(None::<String>));
         let blocked = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
-            let (pasteboard, decider, blocked, stop) = (
+            let (pasteboard, state, waiting, blocked, stop) = (
                 pasteboard.clone(),
-                decider.clone(),
+                state.clone(),
+                waiting.clone(),
                 blocked.clone(),
                 stop.clone(),
             );
@@ -256,8 +304,14 @@ impl Watcher {
                         {
                             // Read under the lock: a counter read before a
                             // `put` or `quietly` would look like news after.
-                            let mut decider = decider.lock();
-                            if !decider.moved(pasteboard.change_count()) {
+                            let mut state = state.lock();
+                            state.settle(&*pasteboard);
+                            let put = waiting.lock().take();
+                            if let Some(Err(error)) = put.map(|text| state.put(&*pasteboard, &text))
+                            {
+                                tracing::warn!(%error, "a paired device's text was not put on the clipboard");
+                            }
+                            if !state.decider.moved(pasteboard.change_count()) {
                                 continue;
                             }
                         }
@@ -274,7 +328,7 @@ impl Watcher {
                                 continue;
                             }
                         };
-                        let shared = decider.lock().share(contents);
+                        let shared = state.lock().decider.share(contents);
                         if let Some(text) = shared {
                             on_copy(text);
                         }
@@ -283,7 +337,8 @@ impl Watcher {
         };
         Ok(Self {
             pasteboard,
-            decider,
+            state,
+            waiting,
             blocked,
             stop,
             thread: Mutex::new(Some(thread)),
@@ -291,28 +346,42 @@ impl Watcher {
     }
 
     /// Puts `text`, from another computer, on this clipboard without
-    /// sharing it again.
+    /// sharing it again. While the clipboard is lent the text waits for it
+    /// to come back, and this returns at once.
     pub fn put(&self, text: &str) -> Result<(), Error> {
         // Held across the write, so the watcher cannot read the new counter
         // before it is marked as this write's.
-        let mut decider = self.decider.lock();
-        self.pasteboard.write(text)?;
-        decider.received(text, self.pasteboard.change_count());
-        Ok(())
+        let Some(mut state) = self.state.try_lock_for(PUT_PATIENCE) else {
+            *self.waiting.lock() = Some(text.to_owned());
+            return Ok(());
+        };
+        *self.waiting.lock() = None;
+        state.put(&*self.pasteboard, text)
     }
 
     /// Runs `work`, which borrows the clipboard and puts it back (see
-    /// [`borrow`]), without sharing anything it does to it.
-    pub fn quietly<R>(&self, work: impl FnOnce(&dyn Pasteboard) -> R) -> R {
+    /// [`borrow`]), without sharing anything it does to it. A copy that
+    /// arrives only after it is undone by the thread.
+    pub fn quietly<R>(&self, work: impl FnOnce(&Borrowed<'_>) -> R) -> R {
         // Held throughout, so the watcher sees neither the changes nor a
         // counter from the middle of them.
-        let mut decider = self.decider.lock();
+        let mut state = self.state.lock();
+        state.settle(&*self.pasteboard);
         // A copy the watcher has not seen yet is still the user's to share.
-        let unseen = decider.moved(self.pasteboard.change_count());
-        let result = work(&*self.pasteboard);
+        let before = self.pasteboard.change_count();
+        let unseen = state.decider.moved(before);
+        let lent = Borrowed::new(&*self.pasteboard);
+        let result = work(&lent);
         let count = self.pasteboard.change_count();
-        decider.seen = if unseen { None } else { count };
+        let awaited = state.late.take().filter(|_| count == before);
+        state.late = lent.late().or(awaited);
+        state.decider.seen = if unseen { None } else { count };
         result
+    }
+
+    /// The clipboard itself, to be read.
+    pub fn pasteboard(&self) -> &Arc<dyn Pasteboard> {
+        &self.pasteboard
     }
 
     /// Whether this app may read the clipboard without asking.
@@ -411,6 +480,7 @@ mod tests {
         state: Mutex<(u64, Contents)>,
         access: Mutex<Access>,
         unselected_line: AtomicBool,
+        unkept: AtomicBool,
     }
 
     impl FakePasteboard {
@@ -419,11 +489,17 @@ mod tests {
                 state: Mutex::new((0, contents)),
                 access: Mutex::new(Access::Allowed),
                 unselected_line: AtomicBool::new(false),
+                unkept: AtomicBool::new(false),
             }
         }
 
         pub(crate) fn allow(&self, access: Access) {
             *self.access.lock() = access;
+        }
+
+        /// Holds something that cannot be put aside from now on.
+        pub(crate) fn refuse_to_save(&self) {
+            self.unkept.store(true, Ordering::Relaxed);
         }
 
         pub(crate) fn unselected_line(&self, yes: bool) {
@@ -456,6 +532,9 @@ mod tests {
         }
 
         fn save(&self) -> Result<Saved, Error> {
+            if self.unkept.load(Ordering::Relaxed) {
+                return Err(Error("too much".into()));
+            }
             let item = match self.read()? {
                 Contents::Text(text) => ("text", text.into_bytes()),
                 Contents::Concealed => ("concealed", Vec::new()),
@@ -534,6 +613,44 @@ mod tests {
         std::thread::sleep(POLL * 2);
         board.copy(text("after"));
         assert_eq!(next(), "after");
+        watcher.stop();
+    }
+
+    /// A copy that arrives after the translator gave up on it is undone and
+    /// not shared, and a paired computer's text that came meanwhile waits
+    /// its turn.
+    #[test]
+    fn a_late_copy_is_undone_and_not_shared() {
+        let text = |text: &str| Contents::Text(text.into());
+        let board = Arc::new(FakePasteboard::holding(text("mine")));
+        let (tx, copied) = mpsc::channel();
+        let watcher = Watcher::start(board.clone(), move |text| {
+            let _ = tx.send(text);
+        })
+        .unwrap();
+        let settles_on = |wanted: Contents| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while board.read().unwrap() != wanted {
+                assert!(std::time::Instant::now() < deadline, "still {wanted:?}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let nothing =
+            watcher.quietly(|lent| lent.copy_selection(|| true, Duration::from_millis(20)));
+        assert_eq!(nothing.unwrap(), None);
+        board.copy(text("selected"));
+        settles_on(text("mine"));
+
+        watcher.quietly(|_| {
+            watcher.put("from afar").unwrap();
+            assert_eq!(board.read().unwrap(), text("mine"));
+        });
+        settles_on(text("from afar"));
+        board.copy(text("after"));
+        assert_eq!(
+            copied.recv_timeout(Duration::from_secs(5)).unwrap(),
+            "after"
+        );
         watcher.stop();
     }
 

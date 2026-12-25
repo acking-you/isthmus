@@ -8,6 +8,7 @@
 //! leave it alone. Callers go through [`crate::Watcher::quietly`] while one
 //! runs, so none of it reaches a paired computer.
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use crate::{Access, Contents, Error, Pasteboard};
@@ -19,6 +20,9 @@ pub const COPY_PATIENCE: Duration = Duration::from_millis(350);
 /// How long the text to paste stays. No system says when an app has read
 /// it, and one that reads late would paste the restored contents instead.
 pub const PASTE_PATIENCE: Duration = Duration::from_secs(1);
+
+/// How long after [`COPY_PATIENCE`] a slow app's copy is still undone.
+pub const LATE_PATIENCE: Duration = Duration::from_millis(1500);
 
 /// The most kept of a clipboard while it is borrowed.
 pub const MAX_SAVED: usize = 64 * 1024 * 1024;
@@ -44,66 +48,142 @@ impl std::fmt::Debug for Saved {
     }
 }
 
-/// Copies the selection of the app in front: `press` presses its copy
-/// keys. `None` when it copied nothing, or only the line the cursor is on,
-/// as code editors do without a selection. The clipboard is as before when
-/// this returns.
-///
-/// Does nothing without [`Access::Allowed`]: reading would put macOS's
-/// question in front of the user, and what is there could not be kept.
-pub fn copy_selection(
-    board: &dyn Pasteboard,
-    press: impl FnOnce() -> bool,
-    patience: Duration,
-) -> Result<Option<Contents>, Error> {
-    if board.access() != Access::Allowed {
-        return Ok(None);
+/// The clipboard while it is lent to the translator.
+pub struct Borrowed<'a> {
+    board: &'a dyn Pasteboard,
+    late: Cell<Option<Late>>,
+}
+
+/// What a clipboard held before a copy that has not arrived yet. An app may
+/// act on the keys long after [`COPY_PATIENCE`]; what it copies then is
+/// still not the user's copy, so it is undone rather than shared.
+pub struct Late {
+    saved: Saved,
+    /// The counter before the copy; another one means it arrived.
+    before: Option<u64>,
+    until: Instant,
+}
+
+impl<'a> Borrowed<'a> {
+    pub fn new(board: &'a dyn Pasteboard) -> Self {
+        Self {
+            board,
+            late: Cell::new(None),
+        }
     }
-    let saved = board.save()?;
-    let before = board.change_count();
-    if !press() || !wait(patience, || board.change_count() != before) {
-        return Ok(None);
+
+    /// Copies the selection of the app in front: `press` presses its copy
+    /// keys. `None` when it copied nothing, or only the line the cursor is
+    /// on, as code editors do without a selection. The clipboard is as
+    /// before when this returns; [`Borrowed::late`] undoes a copy that
+    /// comes after that.
+    ///
+    /// Does nothing without [`Access::Allowed`]: reading would put macOS's
+    /// question in front of the user, and what is there could not be kept.
+    pub fn copy_selection(
+        &self,
+        press: impl FnOnce() -> bool,
+        patience: Duration,
+    ) -> Result<Option<Contents>, Error> {
+        let board = self.board;
+        if board.access() != Access::Allowed {
+            return Ok(None);
+        }
+        let saved = board.save()?;
+        let before = board.change_count();
+        if !press() {
+            return Ok(None);
+        }
+        if !wait(patience, || board.change_count() != before) {
+            self.late.set(Some(Late {
+                saved,
+                before,
+                until: Instant::now() + LATE_PATIENCE,
+            }));
+            return Ok(None);
+        }
+        // An app that empties the clipboard first and then writes to it
+        // moves the counter twice.
+        let mut contents = Ok(Contents::Other);
+        wait(patience, || {
+            contents = board.read();
+            !matches!(contents, Ok(Contents::Other) | Err(_))
+        });
+        let whole_line = board.holds_an_unselected_line();
+        board.restore(&saved)?;
+        match contents? {
+            Contents::Other => Ok(None),
+            _ if whole_line => Ok(None),
+            contents => Ok(Some(contents)),
+        }
     }
-    // An app that empties the clipboard first and then writes to it moves
-    // the counter twice.
-    let mut contents = Ok(Contents::Other);
-    wait(patience, || {
-        contents = board.read();
-        !matches!(contents, Ok(Contents::Other) | Err(_))
-    });
-    let whole_line = board.holds_an_unselected_line();
-    board.restore(&saved)?;
-    match contents? {
-        Contents::Other => Ok(None),
-        _ if whole_line => Ok(None),
-        contents => Ok(Some(contents)),
+
+    /// Pastes `text` into the app in front: `press` presses its paste keys.
+    /// Whether it did. What the user copied meanwhile stays, and so does
+    /// `text` where what was there could not be kept, as on a Mac that asks
+    /// before each read: the user asked for this paste, and the other way
+    /// to give it to them is to copy it.
+    pub fn paste(
+        &self,
+        text: &str,
+        press: impl FnOnce() -> bool,
+        patience: Duration,
+    ) -> Result<bool, Error> {
+        let board = self.board;
+        let saved = (board.access() == Access::Allowed)
+            .then(|| board.save())
+            .and_then(Result::ok);
+        let written = board.write_passing(text);
+        let ours = board.change_count();
+        let pressed = written.is_ok() && press();
+        if pressed {
+            std::thread::sleep(patience);
+        }
+        if let Some(saved) = saved
+            && board.change_count() == ours
+        {
+            board.restore(&saved)?;
+        }
+        written.map(|()| pressed)
+    }
+
+    /// The copy still awaited, if there is one, to be handed to
+    /// [`Late::settle`] until it is over.
+    pub fn late(self) -> Option<Late> {
+        self.late.into_inner()
     }
 }
 
-/// Pastes `text` into the app in front: `press` presses its paste keys.
-/// Whether it did; the text stays on the clipboard when what was there
-/// could not be kept, and also when the user copied something meanwhile.
-pub fn paste(
-    board: &dyn Pasteboard,
-    text: &str,
-    press: impl FnOnce() -> bool,
-    patience: Duration,
-) -> Result<bool, Error> {
-    let saved = (board.access() == Access::Allowed)
-        .then(|| board.save())
-        .and_then(Result::ok);
-    board.write_passing(text)?;
-    let ours = board.change_count();
-    let pressed = press();
-    if pressed {
-        std::thread::sleep(patience);
+impl Late {
+    /// Undoes the awaited copy if it has arrived: whether it did. Call it
+    /// until then or until [`Late::over`].
+    pub fn settle(&self, board: &dyn Pasteboard) -> Result<bool, Error> {
+        if self.over() || board.change_count() == self.before {
+            return Ok(false);
+        }
+        // An app that empties the clipboard first is about to write to it.
+        std::thread::sleep(LOOK);
+        board.restore(&self.saved).map(|()| true)
     }
-    if let Some(saved) = saved
-        && board.change_count() == ours
-    {
-        board.restore(&saved)?;
+
+    /// Whether what is copied from now on is the user's own.
+    pub fn over(&self) -> bool {
+        Instant::now() >= self.until
     }
-    Ok(pressed)
+
+    /// Waits for the copy and undoes it, where no watcher does. Blocking.
+    pub fn wait(self, board: &dyn Pasteboard) {
+        while !self.over() {
+            match self.settle(board) {
+                Ok(false) => std::thread::sleep(LOOK),
+                Ok(true) => return,
+                Err(error) => {
+                    tracing::info!(%error, "the clipboard was not put back");
+                    return;
+                }
+            }
+        }
+    }
 }
 
 /// Looks until `done` or `patience` runs out.
@@ -136,8 +216,7 @@ mod tests {
     #[test]
     fn a_selection_is_copied_and_the_clipboard_put_back() {
         let board = FakePasteboard::holding(text("mine"));
-        let copied = copy_selection(
-            &board,
+        let copied = Borrowed::new(&board).copy_selection(
             || {
                 board.copy(Contents::Other);
                 board.copy(text("selected"));
@@ -154,9 +233,10 @@ mod tests {
     #[test]
     fn an_empty_selection_changes_nothing() {
         let board = FakePasteboard::holding(text("mine"));
+        let lent = Borrowed::new(&board);
         let before = board.change_count();
-        assert_eq!(copy_selection(&board, || true, BRIEF).unwrap(), None);
-        assert_eq!(copy_selection(&board, || false, BRIEF).unwrap(), None);
+        assert_eq!(lent.copy_selection(|| true, BRIEF).unwrap(), None);
+        assert_eq!(lent.copy_selection(|| false, BRIEF).unwrap(), None);
         assert_eq!(board.change_count(), before);
 
         let line = || {
@@ -164,7 +244,7 @@ mod tests {
             board.unselected_line(true);
             true
         };
-        assert_eq!(copy_selection(&board, line, BRIEF).unwrap(), None);
+        assert_eq!(lent.copy_selection(line, BRIEF).unwrap(), None);
         assert_eq!(board.read().unwrap(), text("mine"));
 
         board.unselected_line(false);
@@ -173,7 +253,7 @@ mod tests {
             true
         };
         assert_eq!(
-            copy_selection(&board, password, BRIEF).unwrap(),
+            lent.copy_selection(password, BRIEF).unwrap(),
             Some(Contents::Concealed)
         );
     }
@@ -184,27 +264,51 @@ mod tests {
     fn nothing_is_copied_without_permission_to_read() {
         let board = FakePasteboard::holding(text("mine"));
         board.allow(Access::Ask);
-        let copied = copy_selection(&board, || panic!("pressed"), BRIEF);
+        let copied = Borrowed::new(&board).copy_selection(|| panic!("pressed"), BRIEF);
         assert_eq!(copied.unwrap(), None);
     }
 
+    /// A copy the app makes after the wait is undone, and one the user
+    /// makes once the wait for it is over stays.
+    #[test]
+    fn a_late_copy_is_undone() {
+        let board = FakePasteboard::holding(text("mine"));
+        let lent = Borrowed::new(&board);
+        assert_eq!(lent.copy_selection(|| true, BRIEF).unwrap(), None);
+        let mut late = lent.late().unwrap();
+        assert!(!late.settle(&board).unwrap());
+        board.copy(text("selected"));
+        assert!(late.settle(&board).unwrap());
+        assert_eq!(board.read().unwrap(), text("mine"));
+
+        board.copy(text("my own"));
+        late.until = Instant::now();
+        assert!(!late.settle(&board).unwrap());
+        assert_eq!(board.read().unwrap(), text("my own"));
+    }
+
     /// A paste leaves the clipboard as it was, unless the user copied
-    /// something meanwhile, which stays.
+    /// something meanwhile, which stays, or what was there cannot be kept.
     #[test]
     fn a_paste_puts_the_clipboard_back() {
         let board = FakePasteboard::holding(text("mine"));
+        let lent = Borrowed::new(&board);
         let seen = || board.read().unwrap() == text("translated");
-        assert!(paste(&board, "translated", seen, BRIEF).unwrap());
+        assert!(lent.paste("translated", seen, BRIEF).unwrap());
         assert_eq!(board.read().unwrap(), text("mine"));
 
         let meanwhile = || {
             board.copy(text("newer"));
             true
         };
-        assert!(paste(&board, "translated", meanwhile, BRIEF).unwrap());
+        assert!(lent.paste("translated", meanwhile, BRIEF).unwrap());
         assert_eq!(board.read().unwrap(), text("newer"));
 
-        assert!(!paste(&board, "translated", || false, BRIEF).unwrap());
+        assert!(!lent.paste("translated", || false, BRIEF).unwrap());
         assert_eq!(board.read().unwrap(), text("newer"));
+
+        board.refuse_to_save();
+        assert!(lent.paste("translated", || true, BRIEF).unwrap());
+        assert_eq!(board.read().unwrap(), text("translated"));
     }
 }

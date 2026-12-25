@@ -194,10 +194,18 @@ impl TranslateService {
                 return Err(Error::ShutDown);
             }
             if state.settings != next {
+                let mut forgotten = None;
                 if origin(&state.settings.custom.url) != origin(&next.custom.url) {
+                    forgotten = self.vault.load().ok().flatten();
                     self.forget_key(&mut state)?;
                 }
-                settings::save(&self.file, &next)?;
+                if let Err(error) = settings::save(&self.file, &next) {
+                    // The old address stays, so its key does too.
+                    if forgotten.is_some_and(|key| self.vault.save(&key).is_ok()) {
+                        state.key_saved = Some(Ok(true));
+                    }
+                    return Err(error);
+                }
                 state.settings = next;
             }
         }
@@ -461,6 +469,15 @@ mod tests {
 
         let file = std::fs::read_to_string(scratch.path().join(SETTINGS_FILE)).unwrap();
         assert!(!file.contains("sk-one"));
+
+        // An address that could not be saved keeps the old one's key.
+        service.set_key(Some("sk-two")).unwrap();
+        let settings = scratch.path().join(SETTINGS_FILE);
+        std::fs::remove_file(&settings).unwrap();
+        std::fs::create_dir_all(settings.join("in the way")).unwrap();
+        assert!(service.update(custom("https://three.example/v1")).is_err());
+        assert!(service.status().key_saved);
+        assert_eq!(vault.held().as_deref(), Some("sk-two"));
     }
 
     /// Liftgate is used as soon as it is found, with its own fast model

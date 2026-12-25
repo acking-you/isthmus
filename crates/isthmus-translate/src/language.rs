@@ -234,6 +234,10 @@ impl Counts {
             if matches!(c, '\'' | '’' | '\u{0300}'..='\u{036F}') && previous != Script::None {
                 continue;
             }
+            // What joins an address or a program's name joins one word.
+            if previous == Script::Latin && (c.is_ascii_digit() || "_-./:@=&?%#".contains(c)) {
+                continue;
+            }
             let script = script(c);
             let starts_word = script != previous;
             match script {
@@ -439,6 +443,9 @@ mod tests {
         // Three characters and seven words are three tenths, exactly.
         assert_eq!(read("你好吗 a b c d e f g"), Language::Zh);
         assert_eq!(read("你好吗 a b c d e f g h"), Language::En);
+        // An address or a program's name is one word, however long.
+        let address = "看看 https://example.com/a/b/c/d-e-f/g_h_i.md 里的 set_up_all_things";
+        assert_eq!(read(address), Language::Zh);
         assert_eq!(read("鲜の每日坚果礼盒装大份家庭量贩"), Language::Zh);
     }
 

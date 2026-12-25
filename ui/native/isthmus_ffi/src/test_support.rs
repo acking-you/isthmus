@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use isthmus_awake::{AwakeStatus, Error as AwakeError};
-use isthmus_clipboard::borrow::Saved;
+use isthmus_clipboard::borrow::{Borrowed, Saved};
 use isthmus_clipboard::{Access, Contents, Error as ClipboardError, Pasteboard};
 use isthmus_input::context::FrontApp;
 use isthmus_input::hidmap::HidProfile;
@@ -220,9 +220,14 @@ impl Link for FakeLink {
     }
 
     /// Lends an empty clipboard, never the user's.
-    fn borrow_clipboard(&self, work: &mut dyn FnMut(&dyn Pasteboard)) {
+    fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>)) {
         self.record("borrow clipboard".into());
-        work(&EmptyPasteboard);
+        work(&Borrowed::new(&EmptyPasteboard));
+    }
+
+    fn pasteboard(&self) -> Arc<dyn Pasteboard> {
+        self.record("read clipboard".into());
+        Arc::new(EmptyPasteboard)
     }
 
     fn cancel_pairing(&self) {

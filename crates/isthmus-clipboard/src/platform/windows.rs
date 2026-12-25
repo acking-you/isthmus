@@ -6,6 +6,9 @@
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{GlobalFree, HANDLE};
+use windows_sys::Win32::Graphics::Gdi::{
+    DeleteEnhMetaFile, GetEnhMetaFileBits, SetEnhMetaFileBits,
+};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
     GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
@@ -80,8 +83,12 @@ unsafe fn copy_out(handle: HANDLE, limit: usize) -> Option<Vec<u8>> {
     }
     // SAFETY: a live handle to global memory, as the caller guarantees.
     let size = unsafe { GlobalSize(handle) };
-    if size == 0 || size > limit {
+    if size > limit {
         return None;
+    }
+    if size == 0 {
+        // A mark that says all by being there.
+        return Some(Vec::new());
     }
     // SAFETY: as above; locked for the copy below.
     let data = unsafe { GlobalLock(handle) }.cast::<u8>();
@@ -181,17 +188,69 @@ pub(crate) fn write(text: &str) -> Result<(), Error> {
     unsafe { put(CF_UNICODETEXT, &little_endian(&wide(text))) }
 }
 
-/// Whether a format is a drawing object or belongs to its owner's window,
-/// not a block of memory to copy. Windows makes the bitmap formats again
-/// from the DIB beside them.
-fn not_memory(format: u32) -> bool {
-    /// `CF_BITMAP`, `CF_METAFILEPICT`, `CF_PALETTE` and `CF_ENHMETAFILE`.
-    const DRAWING: [u32; 4] = [2, 3, 9, 14];
-    // `CF_OWNERDISPLAY` to `CF_DSPENHMETAFILE`, then the private and GDI
-    // object ranges.
-    DRAWING.contains(&format) || (0x80..0x400).contains(&format)
+/// How a format is kept while the clipboard is lent.
+#[derive(Debug, PartialEq, Eq)]
+enum Keep {
+    /// A block of global memory, copied as it is.
+    Memory,
+    /// `CF_ENHMETAFILE`, a drawing with a function of its own to copy it.
+    Drawing,
+    /// Windows makes it again from another format, or its owner draws it
+    /// for a clipboard viewer: nothing is lost without it.
+    Remade,
+    /// Only its owner knows what it is, so it cannot be put back.
+    Opaque,
 }
 
+const CF_ENHMETAFILE: u32 = 14;
+
+fn how_to_keep(format: u32) -> Keep {
+    match format {
+        CF_ENHMETAFILE => Keep::Drawing,
+        // `CF_BITMAP` and `CF_PALETTE` come from the DIB, and
+        // `CF_METAFILEPICT` from the enhanced one.
+        2 | 3 | 9 => Keep::Remade,
+        // `CF_DSPTEXT`, `CF_DSPBITMAP`, `CF_DSPMETAFILEPICT` and
+        // `CF_DSPENHMETAFILE`.
+        0x81 | 0x82 | 0x83 | 0x8E => Keep::Remade,
+        // `CF_OWNERDISPLAY`, the private formats and the GDI objects.
+        0x80 | 0x200..0x400 => Keep::Opaque,
+        _ => Keep::Memory,
+    }
+}
+
+/// The bytes of a drawing on the open clipboard.
+fn copy_drawing(handle: HANDLE, limit: usize) -> Option<Vec<u8>> {
+    // SAFETY: a drawing the open clipboard owns; no buffer asks its size.
+    let size = unsafe { GetEnhMetaFileBits(handle, 0, std::ptr::null_mut()) };
+    if size == 0 || size as usize > limit {
+        return None;
+    }
+    let mut bytes = vec![0; size as usize];
+    // SAFETY: as above, with a buffer of the size it gave.
+    let copied = unsafe { GetEnhMetaFileBits(handle, size, bytes.as_mut_ptr()) };
+    (copied == size).then_some(bytes)
+}
+
+/// Puts a drawing on the clipboard, open and emptied by this thread.
+fn put_drawing(bytes: &[u8]) -> Result<(), Error> {
+    let size = u32::try_from(bytes.len()).map_err(|_| Error("the drawing is too large".into()))?;
+    // SAFETY: `size` readable bytes, which the call copies.
+    let drawing = unsafe { SetEnhMetaFileBits(size, bytes.as_ptr()) };
+    if drawing.is_null() {
+        return Err(Error("Windows did not take the drawing".into()));
+    }
+    // SAFETY: the clipboard is open, and takes the drawing on success.
+    if unsafe { SetClipboardData(CF_ENHMETAFILE, drawing) }.is_null() {
+        // SAFETY: not taken, so still ours.
+        unsafe { DeleteEnhMetaFile(drawing) };
+        return Err(Error("Windows did not take the drawing".into()));
+    }
+    Ok(())
+}
+
+/// Every format, or an error when one of them could not be put back: then
+/// the clipboard is not to be touched.
 pub(crate) fn save() -> Result<Saved, Error> {
     let _open = Open::new()?;
     let mut size = 0;
@@ -203,25 +262,26 @@ pub(crate) fn save() -> Result<Saved, Error> {
         if format == 0 {
             break;
         }
-        if not_memory(format) {
+        let keep = how_to_keep(format);
+        if keep == Keep::Remade {
             continue;
         }
         // SAFETY: the clipboard is open.
         let handle = unsafe { GetClipboardData(format) };
-        // SAFETY: from the call above, and a format kept in global memory.
-        let length = if handle.is_null() {
-            0
-        } else {
-            unsafe { GlobalSize(handle) }
+        let left = MAX_SAVED - size;
+        let bytes = match keep {
+            Keep::Drawing => copy_drawing(handle, left),
+            // SAFETY: from the call above, a format in global memory.
+            Keep::Memory => unsafe { copy_out(handle, left) },
+            Keep::Remade | Keep::Opaque => None,
         };
-        size += length;
-        if size > MAX_SAVED {
-            return Err(Error("the clipboard holds too much to put aside".into()));
-        }
-        // SAFETY: as above.
-        if let Some(bytes) = unsafe { copy_out(handle, MAX_SAVED) } {
-            formats.push((Format::Numbered(format), bytes));
-        }
+        let Some(bytes) = bytes else {
+            return Err(Error(format!(
+                "format {format} on the clipboard cannot be put aside"
+            )));
+        };
+        size += bytes.len();
+        formats.push((Format::Numbered(format), bytes));
     }
     Ok(Saved(vec![formats]))
 }
@@ -232,9 +292,13 @@ pub(crate) fn restore(saved: &Saved) -> Result<(), Error> {
     let mut result = Ok(());
     for (format, bytes) in saved.0.iter().flatten() {
         if let Format::Numbered(format) = format {
-            // SAFETY: open and emptied; `save` kept only memory formats.
             // One refused format does not keep the others off.
-            result = result.and(unsafe { put(*format, bytes) });
+            result = result.and(if *format == CF_ENHMETAFILE {
+                put_drawing(bytes)
+            } else {
+                // SAFETY: open and emptied; `save` kept this one as memory.
+                unsafe { put(*format, bytes) }
+            });
         }
     }
     result
@@ -256,4 +320,24 @@ pub(crate) fn web_custom_data() -> Option<Vec<u8>> {
     let _open = Open::new().ok()?;
     // SAFETY: the clipboard is open, and this format is global memory.
     unsafe { copy_out(GetClipboardData(format), MAX_SAVED) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What Windows makes again is left out, and what only its owner
+    /// understands keeps the clipboard from being touched at all.
+    #[test]
+    fn only_what_can_be_put_back_is_kept() {
+        const CF_BITMAP: u32 = 2;
+        const CF_DIB: u32 = 8;
+        const CF_PRIVATEFIRST: u32 = 0x200;
+        assert_eq!(how_to_keep(CF_UNICODETEXT), Keep::Memory);
+        assert_eq!(how_to_keep(CF_DIB), Keep::Memory);
+        assert_eq!(how_to_keep(0xC123), Keep::Memory, "a named format");
+        assert_eq!(how_to_keep(CF_ENHMETAFILE), Keep::Drawing);
+        assert_eq!(how_to_keep(CF_BITMAP), Keep::Remade);
+        assert_eq!(how_to_keep(CF_PRIVATEFIRST), Keep::Opaque);
+    }
 }

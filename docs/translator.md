@@ -94,9 +94,12 @@ administrator does not let Isthmus read or paste.
 - What a password manager copies is never offered or sent. Nothing is read
   while a password field has the keyboard.
 - An app that does not describe its selection is asked to copy it. The
-  clipboard is put back right after, and the copy is not shared with paired
-  devices. The same goes for the paste behind **Replace**. A clipboard that
-  holds something which cannot be put back is left alone.
+  clipboard is put back right after, even when the app copies late, and the
+  copy is not shared with paired devices. A clipboard that holds something
+  which cannot be put back is left alone.
+- **Replace** pastes through the clipboard and puts it back too. Where that
+  is not possible, as on a Mac that does not let Isthmus read the clipboard
+  on its own, the translation stays on it.
 - Isthmus keeps no history. The text is gone when the popup closes.
 
 ## How it is built

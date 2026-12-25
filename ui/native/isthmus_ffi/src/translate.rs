@@ -2,13 +2,13 @@
 //!
 //! [`TranslateService`] prepares requests and never touches the clipboard;
 //! `isthmus-clipboard` borrows it and never presses a key. This is where
-//! they meet: the clipboard always comes from file sharing's watcher
-//! ([`crate::host::Link::borrow_clipboard`]), so nothing the translator
-//! does to it reaches a paired computer.
+//! they meet: a clipboard that is changed always comes from file sharing's
+//! watcher ([`crate::host::Link::borrow_clipboard`]), so nothing the
+//! translator does to it reaches a paired computer.
 
 use std::sync::Arc;
 
-use isthmus_clipboard::borrow::{COPY_PATIENCE, PASTE_PATIENCE, copy_selection, paste};
+use isthmus_clipboard::borrow::{Borrowed, COPY_PATIENCE, PASTE_PATIENCE};
 use isthmus_clipboard::{Access, Contents, Error as ClipboardError, Pasteboard};
 use isthmus_translate::liftgate::Environment;
 use isthmus_translate::{Keystroke, SystemVault, TranslateOptions, TranslateService, apps};
@@ -60,13 +60,14 @@ impl Taken {
 /// The selection of the app in front, copied with its own copy keys. A
 /// clipboard that cannot be put aside or read counts as nothing selected:
 /// the popup then opens for typing.
-pub(crate) fn copy(board: &dyn Pasteboard) -> Taken {
+pub(crate) fn copy(lent: &Borrowed<'_>) -> Taken {
     let press = || press(Keystroke::Copy);
     Taken::of(
-        copy_selection(board, press, COPY_PATIENCE).unwrap_or_else(|error| {
-            tracing::info!(%error, "the selection was not copied");
-            None
-        }),
+        lent.copy_selection(press, COPY_PATIENCE)
+            .unwrap_or_else(|error| {
+                tracing::info!(%error, "the selection was not copied");
+                None
+            }),
     )
 }
 
@@ -86,9 +87,10 @@ pub(crate) fn clipboard(board: &dyn Pasteboard, ask: bool) -> Result<Taken, CtlE
 }
 
 /// Pastes `text` over the selection of the app in front.
-pub(crate) fn replace(board: &dyn Pasteboard, text: &str) -> Result<bool, CtlError> {
+pub(crate) fn replace(lent: &Borrowed<'_>, text: &str) -> Result<bool, CtlError> {
     let press = || press(Keystroke::Paste);
-    paste(board, text, press, PASTE_PATIENCE).map_err(clipboard_error)
+    lent.paste(text, press, PASTE_PATIENCE)
+        .map_err(clipboard_error)
 }
 
 fn press(keystroke: Keystroke) -> bool {

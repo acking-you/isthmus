@@ -363,10 +363,10 @@ fn run(host: &Host, op: Op) -> Result<Reply, CtlError> {
         }
         Op::TranslateCopy => Reply::data(host.with_clipboard(translate::copy)?),
         Op::TranslateClipboard { ask } => {
-            Reply::data(host.with_clipboard(|board| translate::clipboard(board, ask))??)
+            Reply::data(translate::clipboard(&*host.pasteboard()?, ask)?)
         }
         Op::TranslatePaste(text) => {
-            let pasted = host.with_clipboard(|board| translate::replace(board, &text.0))??;
+            let pasted = host.with_clipboard(|lent| translate::replace(lent, &text.0))??;
             Reply::data(json!({ "pasted": pasted }))
         }
         Op::UpdateVerify {
@@ -810,7 +810,10 @@ mod tests {
         assert_eq!(asked["data"]["text"], Value::Null);
         let copied = call(handle, r#"{"op": "translate_copy"}"#);
         assert_eq!(copied["data"]["text"], Value::Null, "{copied}");
-        assert_eq!(*link.calls.lock(), vec!["borrow clipboard"; 3]);
+        assert_eq!(
+            *link.calls.lock(),
+            ["read clipboard", "read clipboard", "borrow clipboard"]
+        );
 
         let forgotten = call(handle, r#"{"op": "translate_key_set", "key": null}"#);
         assert_eq!(forgotten["data"]["keySaved"], false);

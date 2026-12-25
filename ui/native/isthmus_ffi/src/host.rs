@@ -29,6 +29,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use isthmus_awake::{AwakeStatus, Error as AwakeError, KeepAwake};
+use isthmus_clipboard::borrow::Borrowed;
 use isthmus_clipboard::{Access, Pasteboard, SystemPasteboard, Watcher};
 use isthmus_input::context::FrontApp;
 use isthmus_input::status::{DeviceEntry, LoginItem, PermissionKind, SettingsPane};
@@ -143,7 +144,9 @@ pub(crate) trait Link: Send + Sync {
     fn request_clipboard_access(&self);
     /// Runs `work` on this computer's clipboard without sharing anything it
     /// does to it.
-    fn borrow_clipboard(&self, work: &mut dyn FnMut(&dyn Pasteboard));
+    fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>));
+    /// This computer's clipboard, to be read.
+    fn pasteboard(&self) -> Arc<dyn Pasteboard>;
     fn shutdown(&self);
 }
 
@@ -176,6 +179,18 @@ impl From<Access> for ClipboardAccess {
             Access::Ask => ClipboardAccess::Ask,
             Access::Denied => ClipboardAccess::Denied,
         }
+    }
+}
+
+/// Lends the system clipboard to `work` where no watcher runs, and undoes
+/// a copy that arrives late on a thread of its own.
+fn borrow_unwatched(work: impl FnOnce(&Borrowed<'_>)) {
+    let lent = Borrowed::new(&SystemPasteboard);
+    work(&lent);
+    if let Some(late) = lent.late() {
+        let _ = std::thread::Builder::new()
+            .name("isthmus-clipboard-late".into())
+            .spawn(move || late.wait(&SystemPasteboard));
     }
 }
 
@@ -258,10 +273,17 @@ impl Link for SharedLink {
         }
     }
 
-    fn borrow_clipboard(&self, work: &mut dyn FnMut(&dyn Pasteboard)) {
+    fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>)) {
         match &self.watcher {
             Some(watcher) => watcher.quietly(work),
-            None => work(&SystemPasteboard),
+            None => borrow_unwatched(work),
+        }
+    }
+
+    fn pasteboard(&self) -> Arc<dyn Pasteboard> {
+        match &self.watcher {
+            Some(watcher) => watcher.pasteboard().clone(),
+            None => Arc::new(SystemPasteboard),
         }
     }
 
@@ -449,21 +471,34 @@ impl Host {
     /// without file sharing has no watcher to hide it from.
     pub(crate) fn with_clipboard<R>(
         &self,
-        work: impl FnOnce(&dyn Pasteboard) -> R,
+        work: impl FnOnce(&Borrowed<'_>) -> R,
     ) -> Result<R, CtlError> {
-        let link = match &*self.lifecycle.lock() {
-            Lifecycle::Running(running) => running.link.clone(),
-            Lifecycle::Idle => return Err(CtlError::not_running("Isthmus has not started yet")),
-            Lifecycle::Stopped => return Err(shut_down()),
-        };
         let mut work = Some(work);
         let mut result = None;
-        let mut once = |board: &dyn Pasteboard| result = work.take().map(|work| work(board));
-        match link {
-            Ok(link) => link.borrow_clipboard(&mut once),
-            Err(_) => once(&SystemPasteboard),
+        let mut once = |lent: &Borrowed<'_>| result = work.take().map(|work| work(lent));
+        match self.link_if_any()? {
+            Some(link) => link.borrow_clipboard(&mut once),
+            None => borrow_unwatched(once),
         }
         result.ok_or_else(|| CtlError::internal("the clipboard was not lent"))
+    }
+
+    /// The clipboard, to be read. Not borrowed: macOS may hold the reader
+    /// until the user answers its question.
+    pub(crate) fn pasteboard(&self) -> Result<Arc<dyn Pasteboard>, CtlError> {
+        Ok(match self.link_if_any()? {
+            Some(link) => link.pasteboard(),
+            None => Arc::new(SystemPasteboard),
+        })
+    }
+
+    /// File sharing, or nothing when it could not start.
+    fn link_if_any(&self) -> Result<Option<Arc<dyn Link>>, CtlError> {
+        match &*self.lifecycle.lock() {
+            Lifecycle::Running(running) => Ok(running.link.as_ref().ok().cloned()),
+            Lifecycle::Idle => Err(CtlError::not_running("Isthmus has not started yet")),
+            Lifecycle::Stopped => Err(shut_down()),
+        }
     }
 
     /// Puts everything back and stops the service, once; later calls wait
