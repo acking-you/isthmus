@@ -56,7 +56,8 @@ enum Op {
     LinkPairAddress(String),
     /// The code read off the other device.
     LinkPairCode(String),
-    /// Accept the pairing another device asked for.
+    /// Accept the pairing another device asked for, or confirm the digits of
+    /// one this device asked for by address.
     LinkPairAccept,
     /// Cancel or dismiss the pairing shown.
     LinkPairCancel,

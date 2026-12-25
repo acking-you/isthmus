@@ -71,7 +71,7 @@ class DevicesPage extends StatelessWidget {
     final link = AppScope.of(context).store.link;
     final address = await showDialog<String>(
       context: context,
-      builder: (context) => const _AddressDialog(),
+      builder: (context) => _AddressDialog(link: link),
     );
     if (address == null) return;
     if (controller?.hasClients ?? false) controller!.jumpTo(0);
@@ -194,7 +194,9 @@ String? parseDeviceAddress(String text) {
 }
 
 class _AddressDialog extends StatefulWidget {
-  const _AddressDialog();
+  const _AddressDialog({required this.link});
+
+  final LinkStore link;
 
   @override
   State<_AddressDialog> createState() => _AddressDialogState();
@@ -209,8 +211,14 @@ class _AddressDialogState extends State<_AddressDialog> {
     super.dispose();
   }
 
+  /// The address to pair with, or null while the text is none or another
+  /// pairing, perhaps one just asked for from there, is still going.
+  String? get _ready => widget.link.status?.pairing?.stage.finished == false
+      ? null
+      : parseDeviceAddress(_address.text);
+
   void _submit() {
-    final address = parseDeviceAddress(_address.text);
+    final address = _ready;
     if (address != null) Navigator.of(context).pop(address);
   }
 
@@ -242,11 +250,11 @@ class _AddressDialogState extends State<_AddressDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l10n.cancel),
         ),
-        ValueListenableBuilder(
-          valueListenable: _address,
-          builder: (context, value, _) => FilledButton(
+        ListenableBuilder(
+          listenable: Listenable.merge([_address, widget.link]),
+          builder: (context, _) => FilledButton(
             key: const Key('address-pair'),
-            onPressed: parseDeviceAddress(value.text) == null ? null : _submit,
+            onPressed: _ready == null ? null : _submit,
             child: Text(l10n.peerPair),
           ),
         ),

@@ -181,7 +181,7 @@ struct State {
     /// The latest copy that crossed, either way.
     clipboard: Option<ClipboardEvent>,
     transfers: Vec<Transfer>,
-    /// The latest choice of a receive folder, by serial.
+    /// The choice of a receive folder now in use, by serial.
     receive_choice: u64,
     /// Receives the user canceled, refused when their sender tries again
     /// even once they are cleared from the list.
@@ -702,7 +702,6 @@ impl LinkService {
     pub fn set_receive_dir(&self, dir: Option<PathBuf>) -> Result<(), Error> {
         let core = &self.core;
         let choice = core.next_serial();
-        core.state.lock().receive_choice = choice;
         let dir = dir.filter(|dir| dir != &core.default_receive_dir);
         let checked = match &dir {
             Some(dir) => files::check_receive_dir(dir),
@@ -714,8 +713,8 @@ impl LinkService {
             source,
         })?;
         let mut state = core.state.lock();
-        if state.receive_choice != choice {
-            // The user chose again while this folder was slow to answer.
+        if state.receive_choice > choice {
+            // A folder chosen after this one, slow to answer, is in use.
             return Ok(());
         }
         let before = core.receive_dir_in(&state.settings);
@@ -725,6 +724,7 @@ impl LinkService {
         settings.leave_receive_dir(before, &now);
         store::write(&core.data_dir.join(SETTINGS_FILE), &settings)?;
         state.settings = settings;
+        state.receive_choice = choice;
         drop(state);
         core.changed();
         Ok(())
@@ -1451,39 +1451,41 @@ impl Core {
     /// that whatever broke meanwhile, and its partial files go, unless they
     /// had all arrived.
     fn finish_transfer(&self, id: &str, outcome: Outcome, saved_to: Option<PathBuf>) {
-        let outcome = {
-            let mut state = self.state.lock();
-            match outcome {
-                Outcome::Done => {
-                    state.canceled.remove(id);
-                    outcome
-                }
-                Outcome::Failed(_) if state.canceled.contains(id) => Outcome::Canceled,
-                Outcome::Failed(_) | Outcome::Canceled => outcome,
-            }
+        // One lock throughout, so a cancel comes before this or finds the
+        // transfer finished.
+        let mut state = self.state.lock();
+        let outcome = match outcome {
+            Outcome::Failed(_) if state.canceled.contains(id) => Outcome::Canceled,
+            outcome => outcome,
         };
-        self.update_transfer(id, |transfer| {
-            if let (Outcome::Canceled, Some(dir)) = (outcome, &transfer.receive_dir) {
-                let staging = files::staging_dir(dir, id);
-                self.handle
-                    .spawn_blocking(move || std::fs::remove_dir_all(staging));
+        if matches!(outcome, Outcome::Done) {
+            state.canceled.remove(id);
+        }
+        let Some(transfer) = state.transfer_mut(id) else {
+            return;
+        };
+        if let (Outcome::Canceled, Some(dir)) = (outcome, &transfer.receive_dir) {
+            let staging = files::staging_dir(dir, id);
+            self.handle
+                .spawn_blocking(move || std::fs::remove_dir_all(staging));
+        }
+        transfer.speed = 0;
+        match outcome {
+            Outcome::Done => {
+                transfer.state = TransferState::Done;
+                transfer.done.store(transfer.total, Ordering::Relaxed);
             }
-            transfer.speed = 0;
-            match outcome {
-                Outcome::Done => {
-                    transfer.state = TransferState::Done;
-                    transfer.done.store(transfer.total, Ordering::Relaxed);
-                }
-                Outcome::Canceled => transfer.state = TransferState::Canceled,
-                Outcome::Failed(failure) => {
-                    transfer.state = TransferState::Failed;
-                    transfer.failure = Some(failure);
-                }
+            Outcome::Canceled => transfer.state = TransferState::Canceled,
+            Outcome::Failed(failure) => {
+                transfer.state = TransferState::Failed;
+                transfer.failure = Some(failure);
             }
-            if saved_to.is_some() {
-                transfer.saved_to = saved_to;
-            }
-        });
+        }
+        if saved_to.is_some() {
+            transfer.saved_to = saved_to;
+        }
+        drop(state);
+        self.changed();
     }
 
     /// Refreshes each running transfer's speed about once a second;
