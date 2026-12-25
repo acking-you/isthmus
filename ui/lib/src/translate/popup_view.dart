@@ -42,6 +42,9 @@ class _PopupViewState extends State<PopupView> {
   bool _menu = false;
   int _session = -1;
 
+  /// Keeps what is selected there when a notice changes the layout.
+  final _output = GlobalKey();
+
   /// What is selected in the translation, for the copy keys.
   String _selected = '';
 
@@ -195,6 +198,7 @@ class _PopupViewState extends State<PopupView> {
     final translation = output.isEmpty
         ? null
         : _Output(
+            key: _output,
             text: output,
             writing: phase == PopupPhase.streaming,
             onSelected: (text) => _selected = text,
@@ -962,6 +966,7 @@ class _Waiting extends StatelessWidget {
 /// The translation, with a caret in the signal colour while it is written.
 class _Output extends StatelessWidget {
   const _Output({
+    super.key,
     required this.text,
     required this.writing,
     required this.onSelected,

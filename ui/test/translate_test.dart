@@ -339,8 +339,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls.last, 'translate_prepare fine de');
 
-    // So does a request under way, with two lines of the original.
+    // What is selected stays so when a notice joins the half translation.
     client.always = null;
+    host
+      ..room = 600
+      ..open(const PopupRequest(text: 'fine', locale: Locale('en')));
+    await tester.pumpAndSettle();
+    client.last.add('half of it');
+    await tester.pumpAndSettle();
+    SelectableRegionState area() => tester.state<SelectableRegionState>(
+      find.descendant(
+        of: find.byType(SelectionArea),
+        matching: find.byType(SelectableRegion),
+      ),
+    );
+    final before = area()..selectAll();
+    await tester.pumpAndSettle();
+    client.last.addError(const TranslateFailure(TranslateFailureKind.network));
+    client.last.close().ignore();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('popup-notice-primary')), findsOneWidget);
+    expect(area(), same(before));
+    host.room = 260;
+
+    // A request under way leaves its button in the window too, with two
+    // lines of the original.
     host.open(PopupRequest(text: 'word ' * 40, locale: const Locale('en')));
     await tester.pumpAndSettle();
     final stop = find.byKey(const Key('popup-stop'));
