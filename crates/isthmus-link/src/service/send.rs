@@ -43,6 +43,11 @@ pub(super) const STALL: Duration = Duration::from_secs(10);
 /// How long a transfer keeps retrying after bytes last moved.
 pub(super) const RESUME_FOR: Duration = Duration::from_secs(120);
 
+/// Sent on one attempt, this much has reached the receiver in part at least:
+/// it is more than the connection's own buffers hold on a path that takes
+/// nothing.
+const FLOWED: u64 = 32 * 1024 * 1024;
+
 /// How long the receiver may take to answer an offer.
 const OFFER_WAIT: Duration = Duration::from_secs(30);
 
@@ -110,8 +115,12 @@ struct Signals {
     cancel: watch::Receiver<bool>,
     /// Whether the receiver may know of the transfer.
     offered: AtomicBool,
-    /// Whether bytes moved since the last trouble.
-    moved: AtomicBool,
+    /// Whether more than [`FLOWED`] went out on one attempt since the last
+    /// trouble.
+    flowed: AtomicBool,
+    /// Whether the receiver was told that everything is sent, and may have
+    /// put it in place.
+    finishing: AtomicBool,
 }
 
 /// Runs transfer `id` to `peer` until it is done, canceled or out of hope.
@@ -125,11 +134,13 @@ pub(super) async fn run(
 ) {
     let mut retries = 0;
     let mut paths = Paths::Any;
+    let mut moved = done.load(Ordering::Relaxed);
     let mut give_up_at = Instant::now() + RESUME_FOR;
     let signals = Signals {
         cancel: cancel.clone(),
         offered: AtomicBool::new(false),
-        moved: AtomicBool::new(false),
+        flowed: AtomicBool::new(false),
+        finishing: AtomicBool::new(false),
     };
     let outcome = loop {
         let attempt = attempt_once(&core, &id, &peer, &collected, &done, &signals, paths);
@@ -172,8 +183,10 @@ pub(super) async fn run(
             Stop::Retry(problem) => problem,
         };
         let now = Instant::now();
-        if signals.moved.swap(false, Ordering::Relaxed) {
+        let progress = done.load(Ordering::Relaxed);
+        if signals.flowed.swap(false, Ordering::Relaxed) || progress > moved {
             // Bytes moved since the last trouble: a fresh start.
+            moved = progress;
             retries = 0;
             give_up_at = now + RESUME_FOR;
         }
@@ -340,6 +353,16 @@ async fn attempt_once(
         transfer.sample = (Instant::now(), already);
     });
 
+    // Before any source, which may be gone. A receiver that has it all is
+    // asked how it ended instead.
+    let ended = signals.finishing.load(Ordering::Relaxed) && already == collected.total();
+    let canceled = || *signals.cancel.borrow() && !ended;
+    if canceled() {
+        within_stall!(writer.send(&Message::Cancel));
+        return Err(Stop::Canceled);
+    }
+
+    let mut sent = 0;
     let mut buffer = vec![0; READ_CHUNK];
     for (index, (entry, source)) in collected.entries.iter().zip(&collected.sources).enumerate() {
         let (Some(source), Some(&offset)) = (source, offsets.get(index)) else {
@@ -361,7 +384,7 @@ async fn attempt_once(
         within_stall!(writer.send(&Message::FileStart { index, offset }));
         let mut remaining = entry.size - offset;
         while remaining > 0 {
-            if *signals.cancel.borrow() {
+            if canceled() {
                 within_stall!(writer.send(&Message::Cancel));
                 return Err(Stop::Canceled);
             }
@@ -383,14 +406,18 @@ async fn attempt_once(
             let read = read as u64;
             remaining -= read;
             done.fetch_add(read, Ordering::Relaxed);
-            signals.moved.store(true, Ordering::Relaxed);
+            sent += read;
+            if sent > FLOWED {
+                signals.flowed.store(true, Ordering::Relaxed);
+            }
             core.progressed();
         }
     }
-    if *signals.cancel.borrow() {
+    if canceled() {
         within_stall!(writer.send(&Message::Cancel));
         return Err(Stop::Canceled);
     }
+    signals.finishing.store(true, Ordering::Relaxed);
     within_stall!(writer.send(&Message::Done));
     match reader.message_within(FINISH_WAIT).await {
         Ok(Message::Finished) => {

@@ -547,6 +547,10 @@ impl Plan {
             let name = top.to_string_lossy();
             let destination = files::free_destination(receive_dir, &name, is_dir);
             let staged = staging.join(&top);
+            if !saved.is_empty() && !staged.exists() && staging.is_dir() {
+                // On this disk its name was that of one already moved.
+                continue;
+            }
             if let Err(error) = std::fs::rename(&staged, &destination) {
                 // All or nothing: what is reported as failed is not there.
                 for (staged, destination) in saved {

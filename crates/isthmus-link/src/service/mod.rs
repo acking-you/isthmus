@@ -414,6 +414,8 @@ impl LinkService {
                 0 => {
                     if let Err(error) = core.make_default_dir(&dir) {
                         warn!(dir = %dir.display(), %error, "the receive folder cannot be created");
+                    } else if !dir.is_dir() {
+                        warn!(dir = %dir.display(), "the receive folder is gone");
                     }
                     sweep_staging(&dir, STALE_STAGING);
                 }
