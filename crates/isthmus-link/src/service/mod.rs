@@ -156,8 +156,7 @@ pub(crate) struct Core {
     /// What hellos and welcomes say ([`LinkOptions::protocol_version`]).
     protocol_version: u32,
     state: Mutex<State>,
-    /// Per receive under way, whose turn it is with its files.
-    receive_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    receive_gates: Mutex<HashMap<String, Arc<receive::Gate>>>,
     on_change: Option<ChangeSink>,
     on_clipboard: Option<ClipboardSink>,
     progress_dirty: AtomicBool,
@@ -306,12 +305,8 @@ struct Transfer {
     cancel: watch::Sender<bool>,
     speed: u64,
     sample: (Instant, u64),
-    /// Receiving: which connection owns it. A retry that arrives before
-    /// the old connection's drop was noticed bumps it, and the old one
-    /// stops at its next frame.
-    attempt: Arc<AtomicU64>,
-    /// Receiving: when that connection's offer came, by serial.
-    arrived: u64,
+    /// Receiving: how many connections it took so far.
+    attempt: u64,
 }
 
 /// How a transfer ended.
@@ -616,8 +611,7 @@ impl LinkService {
             cancel,
             speed: 0,
             sample: (Instant::now(), 0),
-            attempt: Arc::new(AtomicU64::new(0)),
-            arrived: 0,
+            attempt: 0,
         };
         let done = transfer.done.clone();
         core.state.lock().add_transfer(transfer);
@@ -1473,13 +1467,18 @@ impl Core {
 
     /// Records how transfer `id` ended. A receive the user canceled ends as
     /// that whatever broke meanwhile, and its partial files go, unless they
-    /// had all arrived.
-    fn finish_transfer(&self, id: &str, outcome: Outcome, saved_to: Option<PathBuf>) {
-        self.finish_if(id, |_| true, outcome, saved_to);
+    /// had all arrived. Answers what was recorded.
+    fn finish_transfer(
+        &self,
+        id: &str,
+        outcome: Outcome,
+        saved_to: Option<PathBuf>,
+    ) -> Option<Outcome> {
+        self.finish_if(id, |_| true, outcome, saved_to)
     }
 
     /// [`Self::finish_transfer`], if the transfer is as `expected` when it
-    /// is recorded; answers the outcome recorded.
+    /// is recorded.
     fn finish_if(
         &self,
         id: &str,

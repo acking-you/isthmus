@@ -247,7 +247,8 @@ class LinkStore extends ChangeNotifier {
   Future<bool> requestClipboardAccess() =>
       _run(StoreAction.linkClipboard, api.clipboardRequestAccess);
 
-  /// Accepts the pairing another device asked for.
+  /// Accepts the pairing another device asked for, or confirms the digits of
+  /// one asked by address.
   Future<bool> acceptPairing() =>
       _run(StoreAction.linkPair, api.linkPairAccept);
 
