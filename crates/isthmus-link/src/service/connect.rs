@@ -213,7 +213,7 @@ pub(super) async fn race(
     None
 }
 
-/// One connect. A direct candidate's socket is pinned to the interface that
+/// One connect. A tied candidate's socket is pinned to the interface that
 /// saw it: every cable shares 169.254/16, and the routing table would send
 /// them all down one.
 async fn connect(candidate: &Candidate, locals: &[LocalInterface]) -> std::io::Result<TcpStream> {
@@ -221,7 +221,7 @@ async fn connect(candidate: &Candidate, locals: &[LocalInterface]) -> std::io::R
         SocketAddr::V4(_) => TcpSocket::new_v4()?,
         SocketAddr::V6(_) => TcpSocket::new_v6()?,
     };
-    if candidate.kind == PathKind::Direct
+    if candidate.is_tied()
         && let Some(interface) = candidate
             .interface_index
             .and_then(|index| locals.iter().find(|local| local.index == index))

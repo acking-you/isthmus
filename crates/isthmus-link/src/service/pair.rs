@@ -319,8 +319,9 @@ pub(super) async fn answer(
         }
     };
     let outcome = tokio::select! {
-        outcome = steps => outcome,
+        biased;
         _ = cancel.changed() => Err(PairFailure::Canceled),
+        outcome = steps => outcome,
     };
     match outcome {
         Ok(()) => core.pin(

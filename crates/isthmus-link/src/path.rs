@@ -117,6 +117,15 @@ pub struct Candidate {
     pub interface_index: Option<u32>,
 }
 
+impl Candidate {
+    /// Whether only the interface it was seen on leads there: a cable, or a
+    /// self-assigned address, which any interface may have beside another.
+    pub fn is_tied(&self) -> bool {
+        self.kind == PathKind::Direct
+            || matches!(self.addr.ip(), IpAddr::V4(v4) if is_self_assigned(v4))
+    }
+}
+
 /// Classifies `addr`, which the peer answers on, seen through the local
 /// interface `via` (its index) when mDNS said which. Without `via`, the
 /// interface whose subnet holds the address decides; with none, a
@@ -203,8 +212,8 @@ pub fn rank(candidates: &mut Vec<Candidate>) {
     candidates.sort_by_key(|candidate| (candidate.kind, !candidate.addr.is_ipv4()));
     let mut seen = Vec::with_capacity(candidates.len());
     candidates.retain(|candidate| {
-        let cable = candidate.kind == PathKind::Direct;
-        let way = (candidate.addr, candidate.interface_index.filter(|_| cable));
+        let tied = candidate.is_tied();
+        let way = (candidate.addr, candidate.interface_index.filter(|_| tied));
         let fresh = !seen.contains(&way);
         if fresh {
             seen.push(way);

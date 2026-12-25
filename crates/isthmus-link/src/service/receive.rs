@@ -109,7 +109,7 @@ pub(super) async fn run(
         refuse(&mut writer, Refusal::Invalid).await;
         return;
     };
-    let gate = core.receive_gate(&id);
+    let gate = core.receive_gate(&peer, &id);
     let mut latest = gate.latest.subscribe();
     gate.latest
         .send_modify(|latest| *latest = arrived.max(*latest));
@@ -628,11 +628,14 @@ impl Core {
             .clone()
     }
 
-    /// The gate of receive `id`. It is dropped once no connection has it.
-    fn receive_gate(&self, id: &str) -> Arc<Gate> {
+    /// The gate of receive `id` from `peer`. It is dropped once no connection has it.
+    fn receive_gate(&self, peer: &DeviceId, id: &str) -> Arc<Gate> {
         let mut gates = self.receive_gates.lock();
         gates.retain(|_, gate| Arc::strong_count(gate) > 1);
-        gates.entry(id.to_owned()).or_default().clone()
+        gates
+            .entry((peer.clone(), id.to_owned()))
+            .or_default()
+            .clone()
     }
 
     fn prior_receive(&self, id: &str, peer: &DeviceId) -> Prior {
