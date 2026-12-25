@@ -53,6 +53,8 @@ impl std::fmt::Debug for Saved {
 pub struct Borrowed<'a> {
     board: &'a dyn Pasteboard,
     late: Cell<Option<Late>>,
+    /// The user copied something meanwhile, which was left there.
+    theirs: Cell<bool>,
 }
 
 /// What a clipboard held before a copy that has not arrived yet. An app may
@@ -70,6 +72,7 @@ impl<'a> Borrowed<'a> {
         Self {
             board,
             late: Cell::new(None),
+            theirs: Cell::new(false),
         }
     }
 
@@ -140,12 +143,17 @@ impl<'a> Borrowed<'a> {
         if pressed {
             std::thread::sleep(patience);
         }
-        if let Some(saved) = saved
-            && board.change_count() == ours
-        {
+        if board.change_count() != ours {
+            self.theirs.set(true);
+        } else if let Some(saved) = saved {
             board.restore(&saved)?;
         }
         written.map(|()| pressed)
+    }
+
+    /// Whether the clipboard now holds what the user copied meanwhile.
+    pub(crate) fn left_a_copy(&self) -> bool {
+        self.theirs.get()
     }
 
     /// The copy still awaited, if there is one, to be handed to
@@ -173,7 +181,8 @@ impl Late {
     }
 
     /// The same copy still awaited after the clipboard was changed on
-    /// purpose, to what it holds now, or `None` once it is over.
+    /// purpose, to be undone to what it holds now. `None` when that cannot
+    /// be kept.
     pub(crate) fn after_change(self, board: &dyn Pasteboard) -> Option<Self> {
         if self.over() || board.change_count() == self.before {
             return Some(self);

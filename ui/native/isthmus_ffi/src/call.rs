@@ -101,8 +101,9 @@ enum Op {
     TranslateClipboard {
         ask: bool,
     },
-    /// Paste over the selection of the app in front.
+    /// What is copied from now on is the user's.
     TranslateOwnCopy,
+    /// Paste over the selection of the app in front.
     TranslatePaste(Private),
     /// Whether a release manifest carries the release key's signature.
     UpdateVerify {

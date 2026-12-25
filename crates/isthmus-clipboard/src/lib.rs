@@ -387,11 +387,12 @@ impl Watcher {
         let lent = Borrowed::new(&*self.pasteboard);
         let result = work(&lent);
         let count = self.pasteboard.change_count();
+        let theirs = unseen || lent.left_a_copy();
         let awaited = state.late.take();
         state.late = lent
             .late()
             .or_else(|| awaited?.after_change(&*self.pasteboard));
-        state.decider.seen = if unseen { None } else { count };
+        state.decider.seen = if theirs { None } else { count };
         result
     }
 
@@ -689,6 +690,18 @@ mod tests {
         });
         board.copy(text("selected"));
         settles_on(text("from afar"));
+
+        // What the user copies during a paste is shared like any copy.
+        let meanwhile = || {
+            board.copy(text("meanwhile"));
+            true
+        };
+        let pasted = watcher.quietly(|lent| lent.paste("translated", meanwhile, Duration::ZERO));
+        assert!(pasted.unwrap());
+        assert_eq!(
+            copied.recv_timeout(Duration::from_secs(5)).unwrap(),
+            "meanwhile"
+        );
 
         // What the user copies from Isthmus itself is theirs.
         watcher.quietly(give_up);
