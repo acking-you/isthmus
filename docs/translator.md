@@ -99,7 +99,7 @@ paste.
 - An app that does not describe its selection is asked to copy it. The
   clipboard is put back right after, and the copy is not shared with paired
   devices. While file sharing runs, a copy that comes up to about two seconds
-  late is undone as well. A clipboard that holds something
+  late is undone as well, unless the popup is closed first. A clipboard that holds something
   which cannot be put back is left alone.
 - **Replace** pastes through the clipboard and puts it back too. Where that
   is not possible, as on a Mac that does not let Isthmus read the clipboard
