@@ -97,7 +97,8 @@ pub enum PairStage {
     /// code shown on the other device. Incoming: showing the code.
     Code,
     /// Both devices show the same code. Incoming: waiting for the user to
-    /// accept or decline. Outgoing: waiting for the other device's user.
+    /// accept or decline. Outgoing: waiting for the other device's user, and
+    /// first for this one's when it was asked by its address.
     Confirm,
     /// Checking the code.
     Verifying,
@@ -141,6 +142,8 @@ pub struct PairingView {
     /// The code to show: in a confirmation pairing on both devices, in a
     /// pairing by code on the incoming one.
     pub code: Option<String>,
+    /// Whether this device's user has yet to say that the codes match.
+    pub needs_accept: bool,
     pub stage: PairStage,
     pub failure: Option<PairFailure>,
 }

@@ -264,6 +264,24 @@ void main() {
     await tester.tap(find.byKey(const Key('pairing-retry')));
     await settle(tester);
     expect(api.calls, contains('link_pair_address 192.168.1.20:5000'));
+    // Whoever answers there is trusted only once this user compared.
+    api.link = linkJson(
+      pairing: {
+        'role': 'outgoing',
+        'peerId': _pc,
+        'peerName': 'Desk PC',
+        'peerOs': 'windows',
+        'address': '192.168.1.20:5000',
+        'code': '482913',
+        'needsAccept': true,
+        'stage': 'confirm',
+      },
+    );
+    await _hint(tester);
+    expect(find.text('482 913'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pairing-accept')));
+    await settle(tester);
+    expect(api.calls, contains('link_pair_accept'));
     await finish(tester);
   });
 

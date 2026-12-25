@@ -14,7 +14,8 @@ in [AGENTS.md](../AGENTS.md).
    **Accept** there. With a KVM switch: click Pair, switch over, check the
    digits match, accept. (A computer still on Isthmus 0.1 shows a code to
    type instead.) If the other computer does not appear, click **Add by
-   address** and type an address it shows under **Devices › This device**.
+   address** and type an address it shows under **Devices › This device**;
+   then confirm on both computers that the digits match.
 3. From then on the two connect by themselves whenever both are running;
    a paired device shows **Connected** and the path it uses.
 4. Drag files or folders to the **top-right corner of any display**, even when
@@ -122,7 +123,8 @@ transfer took.
   id answers and what the device calls itself; that grants nothing. Only a
   key pinned by pairing makes a device a peer, and every later connection
   must prove that key, both ways. Adding by address skips discovery and
-  nothing else: whoever answers there still has to show the same digits.
+  nothing else. Whoever holds that address answers, so the computer that
+  asked also waits for its own user to confirm that the digits match.
 - **Pairing.** Between two current versions, the device being added
   commits to a random nonce (sends its SHA-256), the other sends its own
   nonce, the first reveals its nonce, and both show six digits derived from

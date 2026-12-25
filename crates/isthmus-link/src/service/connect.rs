@@ -164,15 +164,23 @@ async fn open_among(
 }
 
 /// Races `candidates` (best first, staggered); the first connection wins.
+/// One address tried through several interfaces takes one turn, so a desk
+/// with spare adapters reaches its other addresses no later.
 pub(super) async fn race(
     candidates: Vec<Candidate>,
     locals: Vec<LocalInterface>,
 ) -> Option<(TcpStream, Candidate)> {
     let locals = Arc::new(locals);
     let mut attempts = JoinSet::new();
-    for (position, candidate) in candidates.into_iter().enumerate() {
+    let mut turns: Vec<SocketAddr> = Vec::new();
+    for candidate in candidates {
+        let turn = turns.iter().position(|addr| *addr == candidate.addr);
+        let turn = turn.unwrap_or_else(|| {
+            turns.push(candidate.addr);
+            turns.len() - 1
+        });
         let locals = locals.clone();
-        let delay = STAGGER.saturating_mul(u32::try_from(position).unwrap_or(u32::MAX));
+        let delay = STAGGER.saturating_mul(u32::try_from(turn).unwrap_or(u32::MAX));
         attempts.spawn(async move {
             tokio::time::sleep(delay).await;
             let stream = tokio::time::timeout(CONNECT_TIMEOUT, connect(&candidate, &locals))

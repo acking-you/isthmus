@@ -117,7 +117,8 @@ abstract interface class IsthmusApiClient {
   /// `link_pair_code`: the code read off the other device.
   Future<void> linkPairCode(String code);
 
-  /// `link_pair_accept`: accepts the pairing another device asked for.
+  /// `link_pair_accept`: accepts the pairing another device asked for, or
+  /// confirms the digits of one asked by address.
   Future<void> linkPairAccept();
 
   /// `link_pair_cancel`: cancels, declines or dismisses the pairing shown.

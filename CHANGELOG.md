@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
-- Add a device by its address, for networks that keep two computers from finding each other: **Add by address** beside **Nearby** on the Devices page, with the IPv4 address the other computer shows under **This device**. Pairing goes on as usual, with the same six digits on both, and the two then reconnect at that address by themselves.
+- Add a device by its address, for networks that keep two computers from finding each other: **Add by address** beside **Nearby** on the Devices page, with the IPv4 address the other computer shows under **This device**. Both computers show the same six digits and both users confirm them, since nothing else says who answered there. The two then reconnect at that address by themselves.
 - The menu bar menu and the Windows tray menu show files on their way: how far, which way and with whom, or how much several transfers have left. Point at the icon to see the same line without opening the menu.
 - Choose where received files go: **Change folder…** under **This device** on the Devices page. Isthmus checks at once that it can write there, a transfer already coming in finishes in the folder it started in, and **Use Downloads** goes back to the default. When a folder can no longer take files, the receiving computer now lists the transfer as failed too, instead of only the sender. Until now this took editing `link.json`.
 

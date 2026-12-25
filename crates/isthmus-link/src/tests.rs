@@ -171,6 +171,7 @@ fn pair(a: &Node, b: &Node) {
     let asking = a.wait("the code to show here too", confirming);
     let shown = asked.pairing.unwrap();
     assert_eq!(shown.role, PairRole::Incoming);
+    assert!(shown.needs_accept);
     assert_eq!(
         shown.code,
         asking.pairing.unwrap().code,
@@ -254,8 +255,9 @@ fn accepting_on_the_other_device_pairs_both_and_a_session_follows() {
 }
 
 /// Two devices that never see each other pair by address: the name and id
-/// come from whoever answers, both show the same digits, and the session
-/// that follows survives a restart, still without discovery.
+/// come from whoever answers, and since nothing else vouches for it, its
+/// acceptance alone pairs nothing until this user confirms the digits too.
+/// The session that follows survives a restart, still without discovery.
 #[test]
 fn a_device_is_added_by_its_address_without_discovery() {
     let a = Node::new("address-a");
@@ -275,6 +277,15 @@ fn a_device_is_added_by_its_address_without_discovery() {
     assert_eq!(asking.peer_id, Some(b_id.clone()));
     assert_eq!(asking.address, Some(address));
     b.service.accept_pairing().unwrap();
+    b.wait("the acceptance to be sent", |s| {
+        s.pairing
+            .as_ref()
+            .is_some_and(|p| p.stage == PairStage::Verifying)
+    });
+    let waiting = a.service.status();
+    assert!(waiting.pairing.is_some_and(|p| p.needs_accept));
+    assert!(waiting.peers.iter().all(|peer| !peer.paired));
+    a.service.accept_pairing().unwrap();
     finish_pairing(&a, &b);
     a.wait("a session with b", |s| online_with(s, &b_id));
     let _b = b.restart();

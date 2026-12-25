@@ -1361,6 +1361,7 @@ class PairingInfo {
     required this.peerOs,
     this.address,
     this.code,
+    this.needsAccept = false,
     required this.stage,
     this.failure,
   });
@@ -1371,6 +1372,7 @@ class PairingInfo {
     peerName: _string(json['peerName']),
     peerOs: PeerOs.parse(json['peerOs']),
     address: json['address'] is String ? json['address'] as String : null,
+    needsAccept: json['needsAccept'] == true,
     code: json['code'] is String ? json['code'] as String : null,
     stage: PairStage.parse(json['stage']),
     failure: json['failure'] == null
@@ -1392,6 +1394,10 @@ class PairingInfo {
 
   /// Incoming, while the code shows: the six digits.
   final String? code;
+
+  /// Whether this computer's user has yet to say that the codes match: also
+  /// when asking a device by its address.
+  final bool needsAccept;
   final PairStage stage;
   final PairFailure? failure;
 }

@@ -194,7 +194,7 @@ client interface, its implementation and the test fake.
 | `link_pair` | `peerId` | message (both devices show a code; the other accepts) |
 | `link_pair_address` | `address`: IPv4, optional port | message (asks whichever device answers there to pair) |
 | `link_pair_code` | `code` | message (pairing with a version 1 device) |
-| `link_pair_accept` | – | message (accepts the pairing another device asked for) |
+| `link_pair_accept` | – | message (accepts the pairing another device asked for, or confirms the digits of one asked by address) |
 | `link_pair_cancel` | – | message (cancels, or closes a finished pairing) |
 | `link_unpair` | `peerId` | message |
 | `link_send` | `peerId`, `paths` | `{"id": transfer id}` |

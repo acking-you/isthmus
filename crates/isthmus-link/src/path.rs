@@ -197,13 +197,14 @@ pub fn show_address(addr: SocketAddr, usual: u16) -> String {
 }
 
 /// Sorts candidates best first (direct before LAN, IPv4 before IPv6) and
-/// drops repeats of an address through the same interface, keeping the best
-/// entry.
+/// drops repeats of an address, keeping its best entry. A cable address stays
+/// once per interface, since its socket is bound to one.
 pub fn rank(candidates: &mut Vec<Candidate>) {
     candidates.sort_by_key(|candidate| (candidate.kind, !candidate.addr.is_ipv4()));
     let mut seen = Vec::with_capacity(candidates.len());
     candidates.retain(|candidate| {
-        let way = (candidate.addr, candidate.interface_index);
+        let cable = candidate.kind == PathKind::Direct;
+        let way = (candidate.addr, candidate.interface_index.filter(|_| cable));
         let fresh = !seen.contains(&way);
         if fresh {
             seen.push(way);

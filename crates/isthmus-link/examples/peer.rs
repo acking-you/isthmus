@@ -166,6 +166,12 @@ impl Seen {
                     &code[..3],
                     &code[3..]
                 ),
+                (PairRole::Outgoing, PairStage::Confirm, Some(code)) if p.needs_accept => format!(
+                    "{} answered; type `accept` if it shows {} {} too, then accept there",
+                    p.peer_name,
+                    &code[..3],
+                    &code[3..]
+                ),
                 (PairRole::Outgoing, PairStage::Confirm, Some(code)) => format!(
                     "both devices show {} {}; waiting for {} to accept",
                     &code[..3],

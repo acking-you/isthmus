@@ -618,6 +618,18 @@ class _PairingCardState extends State<PairingCard> {
           ),
         ],
       ),
+      (PairRole.outgoing, PairStage.confirm) when pairing.needsAccept => (
+        l10n.pairCompareTitle(name),
+        l10n.pairCompareBody(name),
+        [
+          cancel,
+          FilledButton(
+            key: const Key('pairing-accept'),
+            onPressed: widget.link.acceptPairing,
+            child: Text(l10n.pairCompareMatch),
+          ),
+        ],
+      ),
       (PairRole.outgoing, PairStage.confirm) => (
         l10n.pairWaitingTitle(name),
         l10n.pairWaitingBody(name),

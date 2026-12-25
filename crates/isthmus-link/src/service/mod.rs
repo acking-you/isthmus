@@ -257,7 +257,8 @@ struct Pairing {
     failure: Option<PairFailure>,
     /// Outgoing, by code: where the typed code goes, until it is used.
     code_tx: Option<oneshot::Sender<PairCode>>,
-    /// Incoming, by confirmation: where the user's acceptance goes.
+    /// By confirmation, where the user's acceptance goes: incoming, or
+    /// outgoing to an address.
     accept_tx: Option<oneshot::Sender<()>>,
     cancel: watch::Sender<bool>,
 }
@@ -372,6 +373,19 @@ impl LinkService {
         });
         info!(id = %core.identity.id(), port, "file sharing listening");
 
+        runtime.spawn(connector(core.clone()));
+        runtime.spawn(progress(core.clone()));
+
+        if options.discovery {
+            let (tx, rx) = mpsc::unbounded_channel();
+            let discovery = Discovery::start(&core.announcement(), move |event| {
+                let _ = tx.send(event);
+            })?;
+            *core.discovery.lock() = Some(discovery);
+            runtime.spawn(discovered(core.clone(), rx));
+        }
+        // Last, as dropping the runtime on a failure above would wait for a
+        // folder that does not answer.
         let mut receive_dirs = vec![core.receive_dir()];
         receive_dirs.extend(core.state.lock().settings.former_receive_dirs.clone());
         // One task each: a server that is gone holds up no other folder.
@@ -390,17 +404,6 @@ impl LinkService {
                 accepting.handle.spawn(accept(accepting.clone(), listener));
             }
         });
-        runtime.spawn(connector(core.clone()));
-        runtime.spawn(progress(core.clone()));
-
-        if options.discovery {
-            let (tx, rx) = mpsc::unbounded_channel();
-            let discovery = Discovery::start(&core.announcement(), move |event| {
-                let _ = tx.send(event);
-            })?;
-            *core.discovery.lock() = Some(discovery);
-            runtime.spawn(discovered(core.clone(), rx));
-        }
         Ok(Self {
             core,
             runtime: Mutex::new(Some(runtime)),
@@ -506,19 +509,21 @@ impl LinkService {
         sender.send(code).map_err(|_| Error::NoPairing)
     }
 
-    /// Accepts the pairing another device asked for, once both show their
-    /// code.
+    /// Accepts the pairing another device asked for, or confirms the digits
+    /// of one this device asked for by address, once both show them.
     pub fn accept_pairing(&self) -> Result<(), Error> {
         let mut state = self.core.state.lock();
         let pairing = state
             .pairing
             .as_mut()
-            .filter(|pairing| {
-                pairing.role == PairRole::Incoming && pairing.stage == PairStage::Confirm
-            })
+            .filter(|pairing| pairing.stage == PairStage::Confirm)
             .ok_or(Error::NoPairing)?;
         let accept = pairing.accept_tx.take().ok_or(Error::NoPairing)?;
-        pairing.stage = PairStage::Verifying;
+        match pairing.role {
+            PairRole::Incoming => pairing.stage = PairStage::Verifying,
+            // The other device's user may still have to accept.
+            PairRole::Outgoing => {}
+        }
         drop(state);
         self.core.changed();
         accept.send(()).map_err(|_| Error::NoPairing)
@@ -1341,7 +1346,7 @@ impl Core {
     }
 
     /// Shows `code` for pairing `serial`, now waiting on a user's
-    /// confirmation: this one's, through `accept_tx`, when it is incoming.
+    /// confirmation, this one's when there is an `accept_tx` for it.
     fn show_comparison(&self, serial: u64, code: PairCode, accept_tx: Option<oneshot::Sender<()>>) {
         let mut state = self.state.lock();
         if let Some(pairing) = state.pairing.as_mut().filter(|p| p.serial == serial) {
@@ -1534,6 +1539,7 @@ impl Core {
                 .as_ref()
                 .filter(|_| matches!(pairing.stage, PairStage::Code | PairStage::Confirm))
                 .map(|code| code.as_str().to_owned()),
+            needs_accept: pairing.accept_tx.is_some(),
             stage: pairing.stage,
             failure: pairing.failure,
         });
