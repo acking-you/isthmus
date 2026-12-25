@@ -76,10 +76,26 @@ impl LocalInterface {
         }
     }
 
-    /// The first IPv4 address, for binding a socket on systems that pick
-    /// the interface by source address.
-    pub fn first_v4(&self) -> Option<Ipv4Addr> {
-        self.v4.first().map(|(ip, _)| *ip)
+    /// The own address to reach `ip` from, on its subnet if there is one,
+    /// for binding a socket on systems that pick the interface by source
+    /// address.
+    pub fn source_for(&self, ip: IpAddr) -> Option<IpAddr> {
+        match ip {
+            IpAddr::V4(ip) => {
+                let near = |(own, prefix): &&(Ipv4Addr, u8)| {
+                    same_prefix(own.to_bits(), ip.to_bits(), *prefix, 32)
+                };
+                let own = self.v4.iter().find(near).or_else(|| self.v4.first());
+                own.map(|(own, _)| IpAddr::V4(*own))
+            }
+            IpAddr::V6(ip) => {
+                let near = |(own, prefix): &&(Ipv6Addr, u8)| {
+                    same_prefix(own.to_bits(), ip.to_bits(), *prefix, 128)
+                };
+                let own = self.v6.iter().find(near).or_else(|| self.v6.first());
+                own.map(|(own, _)| IpAddr::V6(*own))
+            }
+        }
     }
 }
 
@@ -428,6 +444,24 @@ mod tests {
             v6: vec![("fe80::9".parse().unwrap(), 64)],
         };
         assert!(!tunnel.is_direct());
+    }
+
+    /// An adapter with a routable and a self-assigned address is left from
+    /// the one on the destination's subnet.
+    #[test]
+    fn a_socket_leaves_from_the_address_near_its_destination() {
+        let adapter = LocalInterface {
+            name: "Ethernet".to_owned(),
+            index: 1,
+            v4: vec![
+                (Ipv4Addr::new(192, 168, 1, 5), 24),
+                (Ipv4Addr::new(169, 254, 10, 1), 16),
+            ],
+            v6: Vec::new(),
+        };
+        let source = |ip: [u8; 4]| adapter.source_for(IpAddr::from(ip));
+        assert_eq!(source([169, 254, 20, 2]), Some([169, 254, 10, 1].into()));
+        assert_eq!(source([10, 0, 0, 1]), Some([192, 168, 1, 5].into()));
     }
 
     /// A connection's kind follows the interface owning its local address.

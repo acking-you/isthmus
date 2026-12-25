@@ -86,6 +86,9 @@ const KEEP_FINISHED: usize = 50;
 /// come back.
 const STALE_STAGING: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
+/// How many seconds the news of a pairing may take to reach both sides.
+const PAIRING_SETTLES: u64 = 10;
+
 /// How long an ended receive is remembered: well past the time a sender
 /// keeps trying.
 const REMEMBER_ENDED: Duration = Duration::from_secs(10 * 60);
@@ -1169,6 +1172,20 @@ impl Core {
         self.changed();
     }
 
+    /// Forgets `peer`, which refused this device as not paired, unless the
+    /// two paired just now: it may still be about to hear that they did.
+    fn refused_by(&self, peer: &DeviceId) {
+        let since = |paired: &PairedPeer| now_seconds().saturating_sub(paired.paired_at);
+        let state = self.state.lock();
+        let settled = state
+            .paired(peer)
+            .is_some_and(|it| since(it) > PAIRING_SETTLES);
+        drop(state);
+        if settled {
+            self.forget(peer);
+        }
+    }
+
     /// Forgets `peer` because it no longer pairs with this device: it said
     /// so in a session, or refused one.
     fn forget(&self, peer: &DeviceId) {
@@ -1909,7 +1926,7 @@ async fn dial_session(core: Arc<Core>, peer: DeviceId, only: Option<PathKind>) {
         }
         Err(connect::OpenError::Refused(Refusal::NotPaired)) => {
             core.dialed(&peer, true, upgrade);
-            core.forget(&peer);
+            core.refused_by(&peer);
         }
         Err(error) => {
             debug!(%peer, ?error, upgrade, "could not open a session");

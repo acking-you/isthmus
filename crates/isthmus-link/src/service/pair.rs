@@ -195,6 +195,11 @@ async fn ask_by_confirmation(
             accepted = accept_rx => accepted.map_err(|_| PairFailure::Canceled)?,
         }
     }
+    // The answerer pins this device when it reads this; if it never does,
+    // its refusal of a later session unpairs this side again. Nothing is
+    // waited for after pinning, so a cancel comes before it or not at all.
+    send(&mut writer, Message::PairResult { ok: true }).await?;
+    writer.close().await;
     core.pin(
         &DeviceId::of(&found.remote.public_key),
         found.remote.public_key,
@@ -202,10 +207,6 @@ async fn ask_by_confirmation(
         found.os,
         Some(found.addr),
     );
-    // The answerer pins this device when it reads this; if it never does,
-    // its refusal of the next session unpairs this side again.
-    let _ = writer.send(&Message::PairResult { ok: true }).await;
-    writer.close().await;
     Ok(())
 }
 
@@ -257,6 +258,8 @@ async fn ask_by_code(
         let _ = writer.send(&Message::PairResult { ok: false }).await;
         return Err(PairFailure::WrongCode);
     }
+    send(writer, Message::PairResult { ok: true }).await?;
+    writer.close().await;
     core.pin(
         peer,
         found.remote.public_key,
@@ -264,10 +267,6 @@ async fn ask_by_code(
         found.os,
         Some(found.addr),
     );
-    // The answerer pins this device when it reads this; if it never does,
-    // its refusal of the next session unpairs this side again.
-    let _ = writer.send(&Message::PairResult { ok: true }).await;
-    writer.close().await;
     Ok(())
 }
 

@@ -229,7 +229,7 @@ async fn connect(candidate: &Candidate, locals: &[LocalInterface]) -> std::io::R
         let pinned = socket2::SockRef::from(&socket);
         // Best effort: unpinned, the connect still works on a desk with one
         // cable.
-        let _ = platform::bind_to_interface(&pinned, interface, candidate.addr.is_ipv6());
+        let _ = platform::bind_to_interface(&pinned, interface, candidate.addr.ip());
     }
     let stream = socket.connect(candidate.addr).await?;
     stream.set_nodelay(true)?;

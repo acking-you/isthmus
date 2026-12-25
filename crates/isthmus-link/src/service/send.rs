@@ -264,7 +264,7 @@ async fn attempt_once(
             Stop::Retry(Problem::new(RetryReason::Unreachable))
         }
         OpenError::Refused(Refusal::NotPaired) => {
-            core.forget(peer);
+            core.refused_by(peer);
             Stop::Fail(TransferFailure::NotPaired)
         }
         OpenError::Refused(reason) => refusal(reason),
@@ -312,7 +312,6 @@ async fn attempt_once(
         };
     }
 
-    signals.offered.store(true, Ordering::Relaxed);
     within_stall!(writer.send(&Message::Offer {
         id: id.to_owned(),
         files: collected.files(),
@@ -320,6 +319,7 @@ async fn attempt_once(
     }));
     // A long list may take a slow network more than that.
     within_stall!(writer.send_blob(&collected.entries), OFFER_WAIT);
+    signals.offered.store(true, Ordering::Relaxed);
     match reader.message_within(OFFER_WAIT).await {
         Ok(Message::Accept) => {}
         Ok(Message::Refused { reason }) => return Err(refusal(reason)),
