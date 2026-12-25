@@ -456,20 +456,22 @@ impl Core {
     /// has taken it over within [`RESUME_WAIT`].
     fn await_resume(self: &Arc<Self>, id: &str, attempt: u64, mut problem: RetryView) {
         problem.attempt = u32::try_from(attempt).unwrap_or(u32::MAX);
-        if self.state.lock().canceled.contains(id) {
+        let mut state = self.state.lock();
+        if state.canceled.contains(id) {
             // Clicked just as the connection broke, with nobody to hear it.
-            let staging = files::staging_dir(&self.receive_dir_of(id), id);
-            self.handle.spawn(discard(staging));
+            drop(state);
             self.finish_transfer(id, Outcome::Canceled, None);
             return;
         }
-        self.update_transfer(id, |transfer| {
-            if transfer.attempt.load(Ordering::Relaxed) == attempt {
-                transfer.state = TransferState::Retrying;
-                transfer.speed = 0;
-                transfer.retry = Some(problem);
-            }
-        });
+        if let Some(transfer) = state.transfer_mut(id)
+            && transfer.attempt.load(Ordering::Relaxed) == attempt
+        {
+            transfer.state = TransferState::Retrying;
+            transfer.speed = 0;
+            transfer.retry = Some(problem);
+        }
+        drop(state);
+        self.changed();
         let core = self.clone();
         let id = id.to_owned();
         self.handle.spawn(async move {

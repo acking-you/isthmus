@@ -181,6 +181,8 @@ struct State {
     /// The latest copy that crossed, either way.
     clipboard: Option<ClipboardEvent>,
     transfers: Vec<Transfer>,
+    /// The latest choice of a receive folder, by serial.
+    receive_choice: u64,
     /// Receives the user canceled, refused when their sender tries again
     /// even once they are cleared from the list.
     canceled: HashSet<String>,
@@ -635,11 +637,7 @@ impl LinkService {
         }
         drop(state);
         if waiting {
-            let staging = files::staging_dir(&self.core.receive_dir_of(id), id);
             self.core.finish_transfer(id, Outcome::Canceled, None);
-            self.core
-                .handle
-                .spawn_blocking(move || std::fs::remove_dir_all(staging));
         }
         Ok(())
     }
@@ -703,6 +701,8 @@ impl LinkService {
     /// user for access to the folder first.
     pub fn set_receive_dir(&self, dir: Option<PathBuf>) -> Result<(), Error> {
         let core = &self.core;
+        let choice = core.next_serial();
+        core.state.lock().receive_choice = choice;
         let dir = dir.filter(|dir| dir != &core.default_receive_dir);
         let checked = match &dir {
             Some(dir) => files::check_receive_dir(dir),
@@ -714,6 +714,10 @@ impl LinkService {
             source,
         })?;
         let mut state = core.state.lock();
+        if state.receive_choice != choice {
+            // The user chose again while this folder was slow to answer.
+            return Ok(());
+        }
         let before = core.receive_dir_in(&state.settings);
         let mut settings = state.settings.clone();
         settings.receive_dir = dir;
@@ -1443,9 +1447,27 @@ impl Core {
         }
     }
 
-    /// Records how transfer `id` ended.
+    /// Records how transfer `id` ended. A receive the user canceled ends as
+    /// that whatever broke meanwhile, and its partial files go, unless they
+    /// had all arrived.
     fn finish_transfer(&self, id: &str, outcome: Outcome, saved_to: Option<PathBuf>) {
+        let outcome = {
+            let mut state = self.state.lock();
+            match outcome {
+                Outcome::Done => {
+                    state.canceled.remove(id);
+                    outcome
+                }
+                Outcome::Failed(_) if state.canceled.contains(id) => Outcome::Canceled,
+                Outcome::Failed(_) | Outcome::Canceled => outcome,
+            }
+        };
         self.update_transfer(id, |transfer| {
+            if let (Outcome::Canceled, Some(dir)) = (outcome, &transfer.receive_dir) {
+                let staging = files::staging_dir(dir, id);
+                self.handle
+                    .spawn_blocking(move || std::fs::remove_dir_all(staging));
+            }
             transfer.speed = 0;
             match outcome {
                 Outcome::Done => {

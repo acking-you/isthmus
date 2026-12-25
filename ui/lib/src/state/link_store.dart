@@ -286,10 +286,8 @@ class LinkStore extends ChangeNotifier {
   }
 
   /// Puts received files in [path], or without it back in Downloads.
-  Future<bool> setReceiveDir([String? path]) => _run(
-    StoreAction.linkReceiveDir,
-    () async => _apply(await api.linkReceiveDirSet(path)),
-  );
+  Future<bool> setReceiveDir([String? path]) =>
+      _run(StoreAction.linkReceiveDir, () => api.linkReceiveDirSet(path));
 
   /// Shows a received transfer, or the receive folder, in the file manager.
   Future<bool> reveal([String? id]) =>
