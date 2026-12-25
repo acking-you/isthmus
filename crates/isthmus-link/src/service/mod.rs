@@ -86,6 +86,10 @@ const KEEP_FINISHED: usize = 50;
 /// come back.
 const STALE_STAGING: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
+/// How long incoming connections wait at the start for the partial files of
+/// the last run to be found.
+const FIND_STAGING: Duration = Duration::from_secs(2);
+
 /// Called after every change the window should show.
 pub type ChangeSink = Arc<dyn Fn() + Send + Sync>;
 
@@ -177,8 +181,8 @@ struct State {
     /// The latest copy that crossed, either way.
     clipboard: Option<ClipboardEvent>,
     transfers: Vec<Transfer>,
-    /// Transfers cut off by the last quit in a receive folder no longer in
-    /// use, and that folder: a sender still trying carries on there.
+    /// Transfers with partial files at the start, and their receive folder:
+    /// a sender still trying carries on there, whichever is in use now.
     resumable: HashMap<String, PathBuf>,
     locals: Vec<LocalInterface>,
 }
@@ -368,20 +372,31 @@ impl LinkService {
         });
         info!(id = %core.identity.id(), port, "file sharing listening");
 
-        for listener in listeners {
-            runtime.spawn(accept(core.clone(), listener));
-        }
+        let (found, find) = oneshot::channel();
+        let accepting = core.clone();
+        runtime.spawn(async move {
+            // Connections queue meanwhile, so a sender that is still trying
+            // carries on where its files are; a folder that does not answer
+            // (a macOS prompt, a server that is gone) holds up nobody else.
+            let _ = tokio::time::timeout(FIND_STAGING, find).await;
+            for listener in listeners {
+                accepting.handle.spawn(accept(accepting.clone(), listener));
+            }
+        });
         runtime.spawn(connector(core.clone()));
         runtime.spawn(progress(core.clone()));
         let receive_dir = core.receive_dir();
         let former = core.state.lock().settings.former_receive_dirs.clone();
-        let sweeping = core.clone();
+        let finding = core.clone();
         runtime.spawn_blocking(move || {
+            for dir in std::iter::once(&receive_dir).chain(&former) {
+                let ids = staging_in(dir).into_iter().map(|(id, _)| (id, dir.clone()));
+                finding.state.lock().resumable.extend(ids);
+            }
+            let _ = found.send(());
             prepare_receive_dir(&receive_dir);
             for dir in former {
-                let recent = sweep_staging(&dir, STALE_STAGING);
-                let recent = recent.into_iter().map(|id| (id, dir.clone()));
-                sweeping.state.lock().resumable.extend(recent);
+                sweep_staging(&dir, STALE_STAGING);
             }
         });
 
@@ -1773,43 +1788,35 @@ fn prepare_receive_dir(dir: &Path) {
     sweep_staging(dir, STALE_STAGING);
 }
 
-/// Removes the staging folders in `dir` untouched for `age`; answers the
-/// ids of the transfers whose folders stay. A folder that is gone has none.
-fn sweep_staging(dir: &Path, age: Duration) -> Vec<String> {
-    let mut recent = Vec::new();
+/// Removes the staging folders in `dir` untouched for `age`.
+fn sweep_staging(dir: &Path, age: Duration) {
+    for (id, untouched) in staging_in(dir) {
+        if untouched >= age {
+            let _ = std::fs::remove_dir_all(files::staging_dir(dir, &id));
+        }
+    }
+}
+
+/// The transfers with a staging folder in `dir`, and how long each has been
+/// untouched. A folder that is gone has none.
+fn staging_in(dir: &Path) -> Vec<(String, Duration)> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) => {
             if error.kind() != std::io::ErrorKind::NotFound {
                 warn!(dir = %dir.display(), %error, "a receive folder cannot be read");
             }
-            return recent;
+            return Vec::new();
         }
     };
-    for entry in entries.filter_map(Result::ok) {
+    let staged = |entry: std::fs::DirEntry| {
         let name = entry.file_name();
-        let Some(id) = name
-            .to_str()
-            .and_then(|name| name.strip_prefix(files::STAGING_PREFIX))
-        else {
-            continue;
-        };
-        let stale = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|untouched| untouched >= age);
-        if !files::valid_transfer_id(id) {
-            continue;
-        }
-        if stale {
-            let _ = std::fs::remove_dir_all(entry.path());
-        } else {
-            recent.push(id.to_owned());
-        }
-    }
-    recent
+        let id = name.to_str()?.strip_prefix(files::STAGING_PREFIX)?;
+        let modified = entry.metadata().and_then(|metadata| metadata.modified());
+        let untouched = modified.ok().and_then(|modified| modified.elapsed().ok());
+        files::valid_transfer_id(id).then(|| (id.to_owned(), untouched.unwrap_or_default()))
+    };
+    entries.filter_map(Result::ok).filter_map(staged).collect()
 }
 
 /// Seconds since 1970, 0 for a clock before it.
@@ -1860,9 +1867,11 @@ mod tests {
         for path in &users {
             std::fs::create_dir(path).unwrap();
         }
-        assert_eq!(sweep_staging(scratch.path(), STALE_STAGING), [id]);
+        assert_eq!(staging_in(scratch.path())[0].0, id);
+        assert_eq!(staging_in(scratch.path()).len(), 1);
+        sweep_staging(scratch.path(), STALE_STAGING);
         assert!(staging.exists());
-        assert!(sweep_staging(scratch.path(), Duration::ZERO).is_empty());
+        sweep_staging(scratch.path(), Duration::ZERO);
         assert!(!staging.exists());
         assert!(users.iter().all(|path| path.exists()));
     }

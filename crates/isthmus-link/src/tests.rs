@@ -586,7 +586,8 @@ fn a_receiver_cancel_stops_the_sender() {
 /// carries on from where it stopped once the receiver is back, within
 /// seconds rather than a TCP timeout, and the file arrives whole. The
 /// resume is what is timed; the rest of the file gets as long as a debug
-/// build on a slow runner needs.
+/// build on a slow runner needs. It resumes where its partial files are,
+/// though the user picked another receive folder just before the restart.
 #[test]
 fn a_transfer_resumes_soon_after_its_receiver_comes_back() {
     let a = Node::new("resume-a");
@@ -603,6 +604,9 @@ fn a_transfer_resumes_soon_after_its_receiver_comes_back() {
         of(s).is_some_and(|t| t.done_bytes > 1_000_000 && t.state == TransferState::Running)
     });
 
+    let chosen = b._scratch.path().join("chosen");
+    std::fs::create_dir(&chosen).unwrap();
+    b.service.set_receive_dir(Some(chosen.clone())).unwrap();
     let b = b.restart();
     let retrying = a.wait("the sender to say why it retries", |s| {
         of(s).is_some_and(|t| t.retry.is_some())
@@ -626,6 +630,7 @@ fn a_transfer_resumes_soon_after_its_receiver_comes_back() {
     let transfer = of(&done).unwrap();
     assert_eq!(transfer.state, TransferState::Done, "{transfer:?}");
     assert_eq!(std::fs::read(b.receive.join("big.bin")).unwrap(), big);
+    assert!(std::fs::read_dir(&chosen).unwrap().next().is_none());
 }
 
 /// Text copied on one device lands on the other's clipboard, and both say

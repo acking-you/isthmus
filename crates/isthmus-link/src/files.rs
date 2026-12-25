@@ -243,7 +243,8 @@ pub fn staging_dir(receive_dir: &Path, id: &str) -> PathBuf {
 
 /// Whether `dir`, just chosen for received files, can take them: an
 /// existing folder named by its full path, in which a staging folder can be
-/// made. The one made to find out is removed again.
+/// made and a file moved out of it into place. The root of a Windows drive
+/// often allows the first alone. What is made to find out is removed again.
 pub fn check_receive_dir(dir: &Path) -> std::io::Result<()> {
     if !dir.is_absolute() {
         return Err(std::io::ErrorKind::InvalidInput.into());
@@ -254,7 +255,11 @@ pub fn check_receive_dir(dir: &Path) -> std::io::Result<()> {
     let id = new_transfer_id().map_err(|_| std::io::Error::other("no random source"))?;
     let probe = staging_dir(dir, &id);
     std::fs::create_dir(&probe)?;
-    std::fs::remove_dir(&probe)
+    let (staged, landed) = (probe.join("probe"), probe.with_extension("probe"));
+    let result = std::fs::write(&staged, b"")
+        .and_then(|()| std::fs::rename(&staged, &landed))
+        .and_then(|()| std::fs::remove_file(&landed));
+    std::fs::remove_dir_all(&probe).and(result)
 }
 
 /// A transfer id: 32 lowercase hex digits from the system's random source.

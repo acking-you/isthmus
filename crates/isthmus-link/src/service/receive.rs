@@ -132,8 +132,7 @@ pub(super) async fn run(
     );
     let Some(offsets) = offsets else {
         // Listed first, so this computer's user sees why nothing arrived.
-        refuse(&mut writer, Refusal::Disk).await;
-        core.finish_transfer(&id, Outcome::Failed(TransferFailure::Disk), None);
+        disk_full(&core, &id, &mut writer, None, staging).await;
         return;
     };
     let (done, attempt, mine, mut cancel) = receiving;

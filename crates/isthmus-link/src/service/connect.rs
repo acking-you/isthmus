@@ -105,10 +105,16 @@ pub(super) async fn open(
 /// Nothing says yet which key to expect there (the digits the two users
 /// compare do), except that this device's own is a [`OpenError::Mismatch`].
 pub(super) async fn open_at(core: &Arc<Core>, addr: SocketAddr) -> Result<Opened, OpenError> {
-    let candidate = core.candidate(addr, None, &core.locals());
+    let locals = core.locals();
+    let own = locals.iter().any(|local| local.owns(addr.ip()));
+    let candidate = core.candidate(addr, None, &locals);
     let candidates = candidate.into_iter().collect();
     let another = |key: &PublicKey| DeviceId::of(key) != *core.identity.id();
-    open_among(core, candidates, Purpose::Pair, another).await
+    match open_among(core, candidates, Purpose::Pair, another).await {
+        // This device listens on another port, or cannot dial itself there.
+        Err(OpenError::Unreachable) if own => Err(OpenError::Mismatch),
+        opened => opened,
+    }
 }
 
 /// Opens a connection for `purpose` to the first of `candidates` that
