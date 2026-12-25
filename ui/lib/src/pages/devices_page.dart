@@ -336,9 +336,47 @@ class _MeCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           _Quiet(l10n.devicesReceiveTo(status.receiveDir), maxLines: 2),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('devices-receive-dir'),
+                onPressed: () => _chooseReceiveDir(context),
+                icon: const Icon(AppIcons.folderOpen, size: AppIconSize.inline),
+                label: Text(l10n.devicesReceiveChange),
+              ),
+              if (status.receiveDirChosen)
+                TextButton(
+                  key: const Key('devices-receive-default'),
+                  onPressed: link.setReceiveDir,
+                  child: Text(l10n.devicesReceiveDefault),
+                ),
+            ],
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _chooseReceiveDir(BuildContext context) async {
+    try {
+      final path = await LocalFiles.pickFolder();
+      if (path != null) await link.setReceiveDir(path);
+      return;
+    } on PlatformException {
+      // Do not log the platform's error text: it can name the path.
+    } on MissingPluginException {
+      // An older host has no picker for one folder.
+    }
+    if (context.mounted) {
+      showToast(
+        context,
+        context.l10n.devicesReceivePickError,
+        kind: ToastKind.error,
+      );
+    }
   }
 
   Future<void> _rename(BuildContext context) async {

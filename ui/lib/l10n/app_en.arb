@@ -281,6 +281,9 @@
   "devicesOpenReceived": "Received files",
   "devicesReceiveTo": "Received files go to {path}",
   "@devicesReceiveTo": {"placeholders": {"path": {"type": "String"}}},
+  "devicesReceiveChange": "Change folder…",
+  "devicesReceiveDefault": "Use Downloads",
+  "devicesReceivePickError": "Could not open the folder picker.",
   "devicesNoAddress": "No network yet",
   "pathDirect": "Direct cable",
   "pathLan": "Local network",
@@ -394,6 +397,7 @@
   "failLinkSend": "Could not send",
   "failLinkTransfer": "Could not change the transfer",
   "failLinkRename": "Could not rename this device",
+  "failLinkReceiveDir": "Could not use this folder",
   "failLinkReveal": "Could not show the files",
 
   "shiftSwitchTitle": "Tap Shift alone to switch Chinese and English",

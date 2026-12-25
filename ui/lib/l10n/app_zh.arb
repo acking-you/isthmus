@@ -267,6 +267,9 @@
   "devicesSave": "保存",
   "devicesOpenReceived": "收到的文件",
   "devicesReceiveTo": "收到的文件保存在 {path}",
+  "devicesReceiveChange": "更改文件夹…",
+  "devicesReceiveDefault": "改回“下载”",
+  "devicesReceivePickError": "无法打开文件夹选择窗口。",
   "devicesNoAddress": "还没有网络",
   "pathDirect": "直连线",
   "pathLan": "局域网",
@@ -361,6 +364,7 @@
   "failLinkSend": "无法发送",
   "failLinkTransfer": "无法操作这个传输",
   "failLinkRename": "无法重命名本机",
+  "failLinkReceiveDir": "无法使用这个文件夹",
   "failLinkReveal": "无法显示文件",
 
   "shiftSwitchTitle": "单独按 Shift 切换中英文",

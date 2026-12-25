@@ -241,6 +241,22 @@ pub fn staging_dir(receive_dir: &Path, id: &str) -> PathBuf {
     receive_dir.join(format!("{STAGING_PREFIX}{id}"))
 }
 
+/// Whether `dir`, just chosen for received files, can take them: an
+/// existing folder named by its full path, in which a staging folder can be
+/// made. The one made to find out is removed again.
+pub fn check_receive_dir(dir: &Path) -> std::io::Result<()> {
+    if !dir.is_absolute() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    if !std::fs::metadata(dir)?.is_dir() {
+        return Err(std::io::ErrorKind::NotADirectory.into());
+    }
+    let id = new_transfer_id().map_err(|_| std::io::Error::other("no random source"))?;
+    let probe = staging_dir(dir, &id);
+    std::fs::create_dir(&probe)?;
+    std::fs::remove_dir(&probe)
+}
+
 /// A transfer id: 32 lowercase hex digits from the system's random source.
 pub fn new_transfer_id() -> Result<String, getrandom::Error> {
     let mut bytes = [0; 16];

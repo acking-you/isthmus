@@ -10,6 +10,10 @@ class LocalFiles {
   static Future<List<String>> pick({required bool folders}) async =>
       await _channel.invokeListMethod<String>('pick', folders) ?? const [];
 
+  /// One existing or new folder to receive files in, or null when canceled.
+  static Future<String?> pickFolder() =>
+      _channel.invokeMethod<String>('pickFolder');
+
   static Future<FilePreview> _preview(String path) async {
     try {
       final data = await _channel.invokeMapMethod<String, Object?>(

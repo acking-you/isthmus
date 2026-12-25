@@ -28,7 +28,9 @@ in [AGENTS.md](../AGENTS.md).
 6. Files arrive in the receiver's Downloads folder, under their own names
    (`name (1).ext` when the name is taken). **Show in Finder** (**Show in
    Explorer** on a PC) opens them; the folder button at the top opens the
-   folder.
+   folder. **Change folder…** under **This device** picks another one,
+   checked at once for write access. A transfer already coming in finishes
+   where it started. **Use Downloads** goes back to the default.
 
 The grid shows thumbnails for supported local photos and videos. Switch to
 list view to compare paths, or click an item for a larger preview and its
@@ -167,7 +169,8 @@ written atomically.
 | `link.lock` | one process per computer announces this device; a second copy of the app says another Isthmus is sharing |
 
 A transfer cut off for good leaves a hidden `.isthmus-<id>` folder in the
-receive folder; one untouched for three days is removed at the next start.
+receive folder; one untouched for three days is removed at the next start,
+and choosing another receive folder clears those left in the old one.
 
 ## Limits
 

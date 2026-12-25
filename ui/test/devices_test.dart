@@ -178,6 +178,43 @@ void main() {
     },
   );
 
+  /// The folder for received files follows the picker, and a canceled
+  /// picker or a folder Rust refuses leaves the one in use.
+  testWidgets('received files go to the folder the user picks', (tester) async {
+    const channel = MethodChannel('isthmus/files');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    String? picked;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'pickFolder');
+      return picked;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final api = FakeIsthmusApi();
+    await pumpApp(tester, api, page: AppPage.devices);
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await settle(tester);
+    }
+
+    final reset = find.byKey(const Key('devices-receive-default'));
+    await tap('devices-receive-dir');
+    expect(api.calls.where((op) => op.startsWith('link_receive')), isEmpty);
+    expect(reset, findsNothing);
+    picked = '/Volumes/Disk/收件';
+    await tap('devices-receive-dir');
+    expect(find.textContaining('/Volumes/Disk/收件'), findsOneWidget);
+    api.failing['link_receive_dir_set'] = 'IO';
+    picked = '/private';
+    await tap('devices-receive-dir');
+    expect(find.text('Could not use this folder'), findsOneWidget);
+    expect(find.textContaining('/Volumes/Disk/收件'), findsOneWidget);
+    api.failing.clear();
+    await tap('devices-receive-default');
+    expect(find.textContaining('/Users/someone/Downloads'), findsOneWidget);
+    expect(reset, findsNothing);
+    await finish(tester);
+  });
+
   testWidgets(
     'an explicit recipient never switches when devices change',
     (tester) async {

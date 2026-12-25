@@ -69,6 +69,8 @@ enum Op {
     /// Show a received transfer (or, without an id, the receive folder) in
     /// the file manager.
     LinkReveal(Option<String>),
+    /// Put received files in a folder, or (without one) back in Downloads.
+    LinkReceiveDirSet(Option<PathBuf>),
     /// Share the clipboard with paired devices, or stop.
     LinkClipboardSet(bool),
     /// Raise macOS's clipboard prompt once.
@@ -130,6 +132,7 @@ impl Op {
             "link_transfers_clear" => Op::LinkTransfersClear,
             "link_rename" => Op::LinkRename(arg(&request, name, "name")?),
             "link_reveal" => Op::LinkReveal(optional_arg(&request, "id")?),
+            "link_receive_dir_set" => Op::LinkReceiveDirSet(optional_arg(&request, "path")?),
             "link_clipboard_set" => Op::LinkClipboardSet(arg(&request, name, "enabled")?),
             "clipboard_request_access" => Op::ClipboardRequestAccess,
             "awake_status" => Op::AwakeStatus,
@@ -264,6 +267,12 @@ fn run(host: &Host, op: Op) -> Result<Reply, CtlError> {
                 .map_err(CtlError::from_link)?;
             Ok(Reply::Message("shown".into()))
         }
+        Op::LinkReceiveDirSet(dir) => {
+            host.link()?
+                .set_receive_dir(dir)
+                .map_err(CtlError::from_link)?;
+            link_status(&*host.link()?)
+        }
         Op::LinkClipboardSet(enabled) => {
             host.link()?
                 .set_clipboard_sharing(enabled)
@@ -386,6 +395,7 @@ mod tests {
             r#"{"op": "link_send", "peerId": "0123456789abcdef", "paths": "a"}"#,
             r#"{"op": "link_pair_code", "code": 123456}"#,
             r#"{"op": "link_reveal", "id": 5}"#,
+            r#"{"op": "link_receive_dir_set", "path": 5}"#,
             r#"{"op": "awake_set"}"#,
             r#"{"op": "awake_set", "enabled": 1}"#,
             r#"{"op": "update_verify", "message": "", "signature": ""}"#,
@@ -582,6 +592,13 @@ mod tests {
             handle,
             r#"{"op": "link_reveal", "id": "fake-transfer"}"#,
         ));
+        let moved = call(
+            handle,
+            r#"{"op": "link_receive_dir_set", "path": "/tmp/in"}"#,
+        );
+        assert_eq!(moved["data"]["receiveDir"], "/fake/Downloads", "{moved}");
+        assert_eq!(moved["data"]["receiveDirChosen"], false, "{moved}");
+        ok(call(handle, r#"{"op": "link_receive_dir_set"}"#));
         let renamed = call(handle, r#"{"op": "link_rename", "name": "Desk"}"#);
         assert_eq!(renamed["data"]["me"]["name"], "Fake Mac");
         ok(call(
@@ -603,6 +620,8 @@ mod tests {
                 "clear".to_owned(),
                 "reveal -".to_owned(),
                 "reveal fake-transfer".to_owned(),
+                "receive dir /tmp/in".to_owned(),
+                "receive dir -".to_owned(),
                 "rename Desk".to_owned(),
                 format!("unpair {peer}"),
             ]

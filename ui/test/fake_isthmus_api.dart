@@ -96,6 +96,7 @@ Map<String, Object?> linkJson({
     ],
   },
   'receiveDir': '/Users/someone/Downloads',
+  'receiveDirChosen': false,
   'peers': peers,
   'pairing': pairing,
   'transfers': transfers,
@@ -377,6 +378,17 @@ class FakeIsthmusApi implements IsthmusApiClient {
   @override
   Future<void> linkReveal([String? id]) async =>
       _check('link_reveal ${id ?? '-'}');
+
+  @override
+  Future<LinkStatus> linkReceiveDirSet([String? path]) async {
+    _check('link_receive_dir_set ${path ?? '-'}');
+    link = {
+      ...link,
+      'receiveDir': path ?? '/Users/someone/Downloads',
+      'receiveDirChosen': path != null,
+    };
+    return LinkStatus.fromJson(link);
+  }
 
   @override
   Future<LinkStatus> linkClipboardSet(bool enabled) async {

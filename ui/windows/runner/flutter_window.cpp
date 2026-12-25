@@ -158,9 +158,16 @@ bool FlutterWindow::OnCreate() {
       const auto* folders = std::get_if<bool>(call.arguments());
       if (!folders)
         return result->Error("bad-arguments", "Expected a picker mode");
-      auto paths = PickPaths(GetHandle(), *folders);
+      auto paths = PickPaths(GetHandle(),
+                             *folders ? Pick::kFolders : Pick::kFiles);
       if (!paths) return result->Error("picker", "Could not open file picker");
       result->Success(Value(EncodePaths(*paths)));
+    } else if (call.method_name() == "pickFolder") {
+      auto paths = PickPaths(GetHandle(), Pick::kOneFolder);
+      if (!paths) return result->Error("picker", "Could not open file picker");
+      auto folder = EncodePaths(*paths);
+      if (folder.empty()) return result->Success();
+      result->Success(folder.front());
     } else if (call.method_name() == "preview") {
       const auto* path = std::get_if<std::string>(call.arguments());
       if (!path) return result->Success();

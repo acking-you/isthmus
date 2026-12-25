@@ -138,6 +138,10 @@ abstract interface class IsthmusApiClient {
   /// folder, in the file manager.
   Future<void> linkReveal([String? id]);
 
+  /// `link_receive_dir_set`: puts received files in [path], or without it
+  /// back in Downloads. Refused when the folder cannot be written.
+  Future<LinkStatus> linkReceiveDirSet([String? path]);
+
   /// `link_clipboard_set`: shares the clipboard with paired devices, or
   /// stops.
   Future<LinkStatus> linkClipboardSet(bool enabled);
@@ -312,6 +316,12 @@ class IsthmusApi implements IsthmusApiClient {
 
   @override
   Future<void> linkReveal([String? id]) => _call('link_reveal', {'id': ?id});
+
+  @override
+  Future<LinkStatus> linkReceiveDirSet([String? path]) async =>
+      LinkStatus.fromJson(
+        _object(await _call('link_receive_dir_set', {'path': ?path})),
+      );
 
   @override
   Future<LinkStatus> linkClipboardSet(bool enabled) async =>

@@ -97,9 +97,10 @@ authenticated encryption of every frame; there is no hash of the whole file
 at the end. A file whose length changes while it is sent fails the
 transfer instead.
 
-**Open.** The clipboard (copy on one computer, paste on the other); a
-progress line in the menu bar; choosing the receive folder in the app
-(today it is `receiveDir` in `link.json`).
+Copied text crosses between paired devices too, and the receive folder is
+chosen in the app.
+
+**Open.** A progress line in the menu bar.
 
 ## 4. Display alignment
 

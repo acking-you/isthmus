@@ -285,6 +285,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
       StoreAction.linkTransfer => l10n.failLinkTransfer,
       StoreAction.linkRename => l10n.failLinkRename,
       StoreAction.linkReveal => l10n.failLinkReveal,
+      StoreAction.linkReceiveDir => l10n.failLinkReceiveDir,
       StoreAction.linkClipboard => l10n.failLinkClipboard,
     };
     showToast(null, title, kind: ToastKind.error, description: error.message);

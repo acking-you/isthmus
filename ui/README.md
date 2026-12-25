@@ -52,8 +52,9 @@ Rules the code keeps:
   (`hint` and `panel`), or null to disable. AppKit and OLE cache the artwork
   so the corner can expand during a file copy while Flutter is hidden.
   A completed `drop` returns paths to Dart and opens Files to send.
-- The `isthmus/files` channel supports `pick` (a boolean selects folders)
-  and `preview` (one path, returning folder status, optional file size and
+- The `isthmus/files` channel supports `pick` (a boolean selects folders),
+  `pickFolder` (one folder to receive in, or null when canceled) and
+  `preview` (one path, returning folder status, optional file size and
   optional thumbnail). Previews run off the UI thread and never enumerate
   folders. All entry points share the in-memory `LinkStore.staged` draft.
   Only Send passes the current snapshot and recipient ID to Rust.

@@ -1622,6 +1622,7 @@ class LinkStatus {
   LinkStatus._(this._json)
     : me = LinkMe.fromJson(_map(_json['me'])),
       receiveDir = _string(_json['receiveDir']),
+      receiveDirChosen = _json['receiveDirChosen'] == true,
       peers = [
         for (final peer in _list(_json['peers']))
           PeerEntry.fromJson(_map(peer)),
@@ -1645,6 +1646,9 @@ class LinkStatus {
 
   /// Where received files go.
   final String receiveDir;
+
+  /// Whether the user chose that folder; Downloads otherwise.
+  final bool receiveDirChosen;
 
   /// Paired first, then online, then by name.
   final List<PeerEntry> peers;

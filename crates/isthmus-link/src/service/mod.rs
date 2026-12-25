@@ -86,6 +86,11 @@ const KEEP_FINISHED: usize = 50;
 /// come back.
 const STALE_STAGING: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
+/// How old a staging folder with no transfer must be to go when the user
+/// picks another receive folder: past the moment between an offer creating
+/// one and its transfer being listed.
+const ORPHAN_STAGING: Duration = Duration::from_secs(60);
+
 /// Called after every change the window should show.
 pub type ChangeSink = Arc<dyn Fn() + Send + Sync>;
 
@@ -281,6 +286,9 @@ struct Transfer {
     /// Why it is retrying, or why its last attempt stopped.
     retry: Option<RetryView>,
     saved_to: Option<PathBuf>,
+    /// Receiving: the folder it was started in, where it also resumes and
+    /// lands when the user picks another one meanwhile.
+    receive_dir: Option<PathBuf>,
     started_at: u64,
     cancel: watch::Sender<bool>,
     speed: u64,
@@ -532,6 +540,7 @@ impl LinkService {
             failure: None,
             retry: None,
             saved_to: None,
+            receive_dir: None,
             started_at: now_seconds(),
             cancel,
             speed: 0,
@@ -567,8 +576,8 @@ impl LinkService {
             transfer.direction == Direction::Receive && transfer.state == TransferState::Retrying;
         drop(state);
         if waiting {
+            let staging = files::staging_dir(&self.core.receive_dir_of(id), id);
             self.core.finish_transfer(id, Outcome::Canceled, None);
-            let staging = files::staging_dir(&self.core.receive_dir(), id);
             self.core
                 .handle
                 .spawn_blocking(move || std::fs::remove_dir_all(staging));
@@ -624,6 +633,41 @@ impl LinkService {
         state.settings = settings;
         drop(state);
         self.core.changed();
+        Ok(())
+    }
+
+    /// Puts received files in `dir` from now on, or back in the Downloads
+    /// folder for `None`, and remembers it in `link.json`. A folder that
+    /// cannot be written is refused here, while the user is choosing,
+    /// rather than when the first file arrives. A transfer already coming
+    /// in finishes in the folder it started in. Blocking: macOS may ask the
+    /// user for access to the folder first.
+    pub fn set_receive_dir(&self, dir: Option<PathBuf>) -> Result<(), Error> {
+        let core = &self.core;
+        let dir = dir.filter(|dir| dir != &core.default_receive_dir);
+        if let Some(dir) = &dir {
+            files::check_receive_dir(dir).map_err(|source| Error::ReceiveDir {
+                path: dir.clone(),
+                source,
+            })?;
+        }
+        let before = core.receive_dir();
+        let mut state = core.state.lock();
+        let mut settings = state.settings.clone();
+        settings.receive_dir = dir;
+        store::write(&core.data_dir.join(SETTINGS_FILE), &settings)?;
+        state.settings = settings;
+        let receiving = state.receiving();
+        drop(state);
+        core.changed();
+        let now = core.receive_dir();
+        if now != before {
+            core.handle.spawn_blocking(move || {
+                // The sweep at the next start looks in the new folder only.
+                sweep_staging(&before, ORPHAN_STAGING, &receiving);
+                prepare_receive_dir(&now);
+            });
+        }
         Ok(())
     }
 
@@ -742,6 +786,17 @@ impl State {
         self.transfers.iter_mut().find(|transfer| transfer.id == id)
     }
 
+    /// The ids of the transfers still coming in.
+    fn receiving(&self) -> HashSet<String> {
+        self.transfers
+            .iter()
+            .filter(|transfer| {
+                transfer.direction == Direction::Receive && !transfer.state.is_finished()
+            })
+            .map(|transfer| transfer.id.clone())
+            .collect()
+    }
+
     /// Adds a transfer at the top, dropping the oldest finished ones past
     /// the limit.
     fn add_transfer(&mut self, transfer: Transfer) {
@@ -845,6 +900,19 @@ impl Core {
             .receive_dir
             .clone()
             .unwrap_or_else(|| self.default_receive_dir.clone())
+    }
+
+    /// Where transfer `id` stages and lands: the folder it started in, or
+    /// the current one for a new transfer.
+    fn receive_dir_of(&self, id: &str) -> PathBuf {
+        let started_in = self
+            .state
+            .lock()
+            .transfers
+            .iter()
+            .find(|transfer| transfer.id == id)
+            .and_then(|transfer| transfer.receive_dir.clone());
+        started_in.unwrap_or_else(|| self.receive_dir())
     }
 
     fn locals(&self) -> Vec<LocalInterface> {
@@ -1400,6 +1468,7 @@ impl Core {
                 .unwrap_or_else(|| self.default_receive_dir.clone())
                 .display()
                 .to_string(),
+            receive_dir_chosen: state.settings.receive_dir.is_some(),
             peers,
             pairing,
             transfers,
@@ -1655,6 +1724,12 @@ fn prepare_receive_dir(dir: &Path) {
         warn!(dir = %dir.display(), %error, "the receive folder cannot be created");
         return;
     }
+    sweep_staging(dir, STALE_STAGING, &HashSet::new());
+}
+
+/// Removes the staging folders in `dir` untouched for `age`, except those
+/// of the transfers in `keep`.
+fn sweep_staging(dir: &Path, age: Duration, keep: &HashSet<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         warn!(dir = %dir.display(), "the receive folder cannot be read");
         return;
@@ -1672,8 +1747,8 @@ fn prepare_receive_dir(dir: &Path) {
             .and_then(|metadata| metadata.modified())
             .ok()
             .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age > STALE_STAGING);
-        if files::valid_transfer_id(id) && stale {
+            .is_some_and(|untouched| untouched >= age);
+        if files::valid_transfer_id(id) && stale && !keep.contains(id) {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
@@ -1707,5 +1782,34 @@ fn clipboard_event(
         peers,
         chars: text.chars().count() as u64,
         preview,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::ScratchDir;
+
+    /// Leaving a receive folder removes the partial files nothing will
+    /// come back to, and touches neither a transfer still coming in nor
+    /// anything Isthmus did not make.
+    #[test]
+    fn a_sweep_spares_running_transfers_and_the_users_files() {
+        let scratch = ScratchDir::new("sweep");
+        let (kept, gone) = ("a".repeat(32), "b".repeat(32));
+        let users = [".isthmus-notes", "photo.jpg"];
+        for id in [&kept, &gone] {
+            std::fs::create_dir(files::staging_dir(scratch.path(), id)).unwrap();
+        }
+        for name in users {
+            std::fs::create_dir(scratch.path().join(name)).unwrap();
+        }
+        let keep = HashSet::from([kept.clone()]);
+        sweep_staging(scratch.path(), STALE_STAGING, &keep);
+        assert!(files::staging_dir(scratch.path(), &gone).exists());
+        sweep_staging(scratch.path(), Duration::ZERO, &keep);
+        assert!(!files::staging_dir(scratch.path(), &gone).exists());
+        assert!(files::staging_dir(scratch.path(), &kept).exists());
+        assert!(users.iter().all(|name| scratch.path().join(name).exists()));
     }
 }

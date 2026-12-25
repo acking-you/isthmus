@@ -368,6 +368,59 @@ fn a_folder_arrives_whole_and_a_repeat_gets_a_free_name() {
     assert!(leftovers.is_empty(), "staging left behind: {leftovers:?}");
 }
 
+/// A folder chosen in the app takes what is sent from then on, also after
+/// a restart, while a transfer already coming in finishes where it started.
+/// A folder that cannot take files is refused and changes nothing, and
+/// clearing the choice goes back to the default.
+#[test]
+fn a_chosen_receive_folder_takes_what_is_sent_next() {
+    let a = Node::new("folder-a");
+    let b = Node::new("folder-b");
+    pair(&a, &b);
+    let b_id = b.id();
+    a.wait("a session with b", |s| online_with(s, &b_id));
+    let scratch = ScratchDir::new("folder-files");
+    let (big, note) = (scratch.path().join("big.bin"), scratch.path().join("n.txt"));
+    std::fs::write(&big, vec![7u8; 32 * 1024 * 1024]).unwrap();
+    std::fs::write(&note, b"note").unwrap();
+    let chosen = scratch.path().join("chosen");
+    std::fs::create_dir(&chosen).unwrap();
+    let done = |id: &str, s: &LinkStatus| {
+        s.transfers
+            .iter()
+            .any(|t| t.id == id && t.state == TransferState::Done)
+    };
+
+    let first = a.service.send(&b_id, vec![big]).unwrap();
+    b.wait("the receive to start", |s| {
+        s.transfers.iter().any(|t| t.id == first)
+    });
+    b.service.set_receive_dir(Some(chosen.clone())).unwrap();
+    b.wait("the first receive", |s| done(&first, s));
+    assert!(b.receive.join("big.bin").exists());
+    assert!(!chosen.join("big.bin").exists());
+
+    for refused in [note.clone(), scratch.path().join("gone"), "chosen".into()] {
+        assert!(matches!(
+            b.service.set_receive_dir(Some(refused)),
+            Err(crate::Error::ReceiveDir { .. })
+        ));
+    }
+    let b = b.restart();
+    let status = b.service.status();
+    assert_eq!(Some(status.receive_dir.as_str()), chosen.to_str());
+    assert!(status.receive_dir_chosen);
+    a.wait("the session to come back", |s| online_with(s, &b_id));
+    let second = a.service.send(&b_id, vec![note]).unwrap();
+    b.wait("the second receive", |s| done(&second, s));
+    assert_eq!(std::fs::read(chosen.join("n.txt")).unwrap(), b"note");
+
+    b.service.set_receive_dir(None).unwrap();
+    let status = b.service.status();
+    assert_eq!(Some(status.receive_dir.as_str()), b.receive.to_str());
+    assert!(!status.receive_dir_chosen);
+}
+
 /// Files go only to paired devices.
 #[test]
 fn an_unpaired_device_cannot_be_sent_to() {

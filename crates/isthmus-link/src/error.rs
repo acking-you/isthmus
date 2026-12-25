@@ -104,6 +104,13 @@ pub enum Error {
     #[snafu(display("the device name must be 1 to {max} characters on one line"))]
     InvalidName { max: usize },
 
+    /// The folder chosen for received files cannot take them.
+    #[snafu(display("could not receive files in {}", path.display()))]
+    ReceiveDir {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
     /// The file manager could not be opened at a path.
     #[snafu(display("could not show {}", path.display()))]
     Reveal {

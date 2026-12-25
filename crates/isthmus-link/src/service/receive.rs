@@ -99,7 +99,7 @@ pub(super) async fn run(
         }
     }
 
-    let receive_dir = core.receive_dir();
+    let receive_dir = core.receive_dir_of(&id);
     let staging = files::staging_dir(&receive_dir, &id);
     let prepared = {
         let (plan, staging) = (plan.clone(), staging.clone());
@@ -124,6 +124,7 @@ pub(super) async fn run(
         total,
         already,
         (kind, interface.clone()),
+        receive_dir.clone(),
     );
     let (done, attempt, mine, mut cancel) = receiving;
     if writer.send(&Message::Accept).await.is_err() || writer.send_blob(&offsets).await.is_err() {
@@ -479,6 +480,7 @@ impl Core {
         total: u64,
         already: u64,
         (kind, interface): (PathKind, Option<String>),
+        receive_dir: PathBuf,
     ) -> (
         Arc<AtomicU64>,
         Arc<AtomicU64>,
@@ -525,6 +527,7 @@ impl Core {
             failure: None,
             retry: None,
             saved_to: None,
+            receive_dir: Some(receive_dir),
             started_at: super::now_seconds(),
             cancel,
             speed: 0,

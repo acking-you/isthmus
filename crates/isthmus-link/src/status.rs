@@ -18,6 +18,8 @@ pub struct LinkStatus {
     pub me: Me,
     /// Where received files go.
     pub receive_dir: String,
+    /// Whether the user chose that folder; the Downloads folder otherwise.
+    pub receive_dir_chosen: bool,
     /// Paired devices (online or not) and unpaired ones seen right now;
     /// paired first, then online, then by name.
     pub peers: Vec<PeerView>,
