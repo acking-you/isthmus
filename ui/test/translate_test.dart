@@ -338,6 +338,21 @@ void main() {
     await tester.tap(german);
     await tester.pumpAndSettle();
     expect(api.calls.last, 'translate_prepare fine de');
+
+    // The same with an empty box, however much is typed into it.
+    host.open(
+      const PopupRequest(
+        knownEmpty: true,
+        trusted: false,
+        appId: 'com.microsoft.VSCode',
+        locale: Locale('en'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('popup-input')), 'a\n' * 12);
+    await tester.pumpAndSettle();
+    final translate = find.byKey(const Key('popup-translate'));
+    expect(tester.getRect(translate).bottom, lessThanOrEqualTo(260));
     host.room = 600;
 
     host.open(const PopupRequest(knownEmpty: true, locale: Locale('en')));

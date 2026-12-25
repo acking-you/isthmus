@@ -192,10 +192,17 @@ class _PopupViewState extends State<PopupView> {
               menuOpen: _menu,
               onMenu: () => setState(() => _menu = !_menu),
             ),
-            if (takeover != null && phase == PopupPhase.input) takeover,
             if (phase == PopupPhase.input) ...[
-              if (popup.needsPermission) _PermissionStrip(popup: popup),
-              _Input(key: ValueKey(popup.session), popup: popup),
+              Flexible(
+                child: _Input(
+                  key: ValueKey(popup.session),
+                  popup: popup,
+                  strips: [
+                    ?takeover,
+                    if (popup.needsPermission) _PermissionStrip(popup: popup),
+                  ],
+                ),
+              ),
             ] else if (notice != null) ...[
               // Where there is little room, all of it can be scrolled to.
               Flexible(
@@ -697,9 +704,12 @@ class _PermissionStrip extends StatelessWidget {
 /// Where the user types, with the clipboard offered under it. Enter sends
 /// the box, or the clipboard while the box is empty.
 class _Input extends StatefulWidget {
-  const _Input({super.key, required this.popup});
+  const _Input({super.key, required this.popup, required this.strips});
 
   final PopupController popup;
+
+  /// What is said over the box, which scrolls with it in a low window.
+  final List<Widget> strips;
 
   @override
   State<_Input> createState() => _InputState();
@@ -766,72 +776,86 @@ class _InputState extends State<_Input> {
       color: quietText(scheme),
     );
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-          child: Focus(
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: _onKey,
-            child: TextField(
-              key: const Key('popup-input'),
-              controller: _text,
-              focusNode: _focus,
-              // The pin and the languages leave the keyboard here.
-              onTapOutside: (_) {},
-              minLines: 3,
-              maxLines: 8,
-              style: theme.textTheme.bodyMedium,
-              decoration: InputDecoration(hintText: l10n.translatePlaceholder),
-            ),
-          ),
-        ),
-        if (_offers)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-            child: Material(
-              color: softWash(scheme),
-              borderRadius: BorderRadius.circular(12),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: const Key('popup-clipboard'),
-                mouseCursor: clickable,
-                onTap: _popup.useClipboard,
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Row(
-                    children: [
-                      Icon(
-                        AppIcons.clipboard,
-                        size: AppIconSize.inline,
-                        color: scheme.onSurfaceVariant,
+        Flexible(
+          child: SingleChildScrollView(
+            primary: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ...widget.strips,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                  child: Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: _onKey,
+                    child: TextField(
+                      key: const Key('popup-input'),
+                      controller: _text,
+                      focusNode: _focus,
+                      // The pin and the languages leave the keyboard here.
+                      onTapOutside: (_) {},
+                      minLines: 3,
+                      maxLines: 8,
+                      style: theme.textTheme.bodyMedium,
+                      decoration: InputDecoration(
+                        hintText: l10n.translatePlaceholder,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _popup.clipboard == null
-                              ? l10n.translateClipboardAsk
-                              : l10n.translateClipboard(
-                                  _preview(_popup.clipboard!),
+                    ),
+                  ),
+                ),
+                if (_offers)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                    child: Material(
+                      color: softWash(scheme),
+                      borderRadius: BorderRadius.circular(12),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const Key('popup-clipboard'),
+                        mouseCursor: clickable,
+                        onTap: _popup.useClipboard,
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Row(
+                            children: [
+                              Icon(
+                                AppIcons.clipboard,
+                                size: AppIconSize.inline,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _popup.clipboard == null
+                                      ? l10n.translateClipboardAsk
+                                      : l10n.translateClipboard(
+                                          _preview(_popup.clipboard!),
+                                        ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 12.5,
+                                  ),
                                 ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
+                              ),
+                              if (_empty) ...[
+                                const SizedBox(width: 8),
+                                Text(enter, style: keys),
+                              ],
+                            ],
                           ),
                         ),
                       ),
-                      if (_empty) ...[
-                        const SizedBox(width: 8),
-                        Text(enter, style: keys),
-                      ],
-                    ],
+                    ),
                   ),
-                ),
-              ),
+              ],
             ),
           ),
+        ),
         _Foot(
           popup: _popup,
           actions: [
