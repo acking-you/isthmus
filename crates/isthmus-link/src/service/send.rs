@@ -43,11 +43,6 @@ pub(super) const STALL: Duration = Duration::from_secs(10);
 /// How long a transfer keeps retrying after bytes last moved.
 pub(super) const RESUME_FOR: Duration = Duration::from_secs(120);
 
-/// Sent on one attempt, this much has reached the receiver in part at least:
-/// it is more than the connection's own buffers hold on a path that takes
-/// nothing.
-const FLOWED: u64 = 32 * 1024 * 1024;
-
 /// How long the receiver may take to answer an offer.
 const OFFER_WAIT: Duration = Duration::from_secs(30);
 
@@ -115,9 +110,6 @@ struct Signals {
     cancel: watch::Receiver<bool>,
     /// Whether the receiver may know of the transfer.
     offered: AtomicBool,
-    /// Whether more than [`FLOWED`] went out on one attempt since the last
-    /// trouble.
-    flowed: AtomicBool,
     /// Whether the receiver was told that everything is sent, and may have
     /// put it in place.
     finishing: AtomicBool,
@@ -139,7 +131,6 @@ pub(super) async fn run(
     let signals = Signals {
         cancel: cancel.clone(),
         offered: AtomicBool::new(false),
-        flowed: AtomicBool::new(false),
         finishing: AtomicBool::new(false),
     };
     let outcome = loop {
@@ -184,7 +175,7 @@ pub(super) async fn run(
         };
         let now = Instant::now();
         let progress = done.load(Ordering::Relaxed);
-        if signals.flowed.swap(false, Ordering::Relaxed) || progress > moved {
+        if progress > moved {
             // Bytes moved since the last trouble: a fresh start.
             moved = progress;
             retries = 0;
@@ -362,7 +353,6 @@ async fn attempt_once(
         return Err(Stop::Canceled);
     }
 
-    let mut sent = 0;
     let mut buffer = vec![0; READ_CHUNK];
     for (index, (entry, source)) in collected.entries.iter().zip(&collected.sources).enumerate() {
         let (Some(source), Some(&offset)) = (source, offsets.get(index)) else {
@@ -406,10 +396,6 @@ async fn attempt_once(
             let read = read as u64;
             remaining -= read;
             done.fetch_add(read, Ordering::Relaxed);
-            sent += read;
-            if sent > FLOWED {
-                signals.flowed.store(true, Ordering::Relaxed);
-            }
             core.progressed();
         }
     }

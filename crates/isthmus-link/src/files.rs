@@ -11,7 +11,7 @@
 //! them are complete; a staging folder left by a dropped connection is what
 //! a resumed transfer continues from.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
@@ -84,7 +84,7 @@ impl Collected {
 /// are numbered, as they would land on each other.
 pub fn collect(paths: &[PathBuf]) -> Result<Collected, Error> {
     let mut collected = Collected::default();
-    let mut taken = HashSet::new();
+    let mut names = Names::default();
     for path in paths {
         let metadata = std::fs::metadata(path).map_err(|source| Error::Source {
             path: path.clone(),
@@ -96,7 +96,7 @@ pub fn collect(paths: &[PathBuf]) -> Result<Collected, Error> {
         else {
             continue;
         };
-        let free = free_name(&mut taken, &name, metadata.is_dir());
+        let free = names.free("", &name, metadata.is_dir());
         add(&mut collected, path, &free, &metadata)?;
     }
     if collected.entries.is_empty() {
@@ -105,17 +105,35 @@ pub fn collect(paths: &[PathBuf]) -> Result<Collected, Error> {
     Ok(collected)
 }
 
-/// `name`, numbered if it would land on one already in `taken`, the names
-/// beside it as the receiver will call them on a disk that ignores case.
-fn free_name(taken: &mut HashSet<String>, name: &str, is_dir: bool) -> String {
-    let landing = |name: &str| safe_name(name).unwrap_or_else(|| name.to_owned());
-    let mut free = name.to_owned();
-    let mut number = 1u32;
-    while !taken.insert(landing(&free).to_lowercase()) {
-        free = numbered(name, is_dir, number);
-        number = number.saturating_add(1);
+/// The names given out so far, as a receiver will call them on a disk that
+/// ignores case.
+#[derive(Debug, Default)]
+pub struct Names {
+    taken: HashSet<String>,
+    /// The number to try next for a name asked for again, so that many of
+    /// one name take no longer than as many different ones.
+    next: HashMap<String, u32>,
+}
+
+impl Names {
+    /// `name` for an item in `folder`, numbered if it would land on another.
+    pub fn free(&mut self, folder: &str, name: &str, is_dir: bool) -> String {
+        let key = |name: &str| {
+            let safe = safe_name(name).unwrap_or_else(|| name.to_owned());
+            format!("{folder}/{safe}").to_lowercase()
+        };
+        if self.taken.insert(key(name)) {
+            return name.to_owned();
+        }
+        let next = self.next.entry(key(name)).or_insert(1);
+        loop {
+            let free = numbered(name, is_dir, *next);
+            *next = next.saturating_add(1);
+            if self.taken.insert(key(&free)) {
+                return free;
+            }
+        }
     }
-    free
 }
 
 fn add(
@@ -139,7 +157,7 @@ fn add(
         })?;
         let mut children: Vec<_> = read.filter_map(Result::ok).collect();
         children.sort_by_key(std::fs::DirEntry::file_name);
-        let mut taken = HashSet::new();
+        let mut names = Names::default();
         for child in children {
             let name = child.file_name().to_string_lossy().into_owned();
             if SKIPPED_NAMES.contains(&name.as_str()) {
@@ -155,7 +173,7 @@ fn add(
             let Ok(child_metadata) = child.metadata() else {
                 continue;
             };
-            let name = free_name(&mut taken, &name, child_metadata.is_dir());
+            let name = names.free("", &name, child_metadata.is_dir());
             add(
                 collected,
                 &child_path,
@@ -253,7 +271,7 @@ pub fn free_destination(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
 
 /// `name` with `number` before its extension: `photo (1).jpg`. The stem is
 /// cut where the whole would be too long a name.
-pub fn numbered(name: &str, is_dir: bool, number: u32) -> String {
+fn numbered(name: &str, is_dir: bool, number: u32) -> String {
     let (stem, extension) = match name.rfind('.') {
         // A long rest is no extension, just a name with a dot.
         Some(dot) if dot > 0 && !is_dir && name.len() - dot < 32 => name.split_at(dot),

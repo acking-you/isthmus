@@ -26,7 +26,7 @@ use tracing::warn;
 use super::connect::{Reader, Writer};
 use super::send::LIST_WAIT;
 use super::{Core, Outcome, Transfer};
-use crate::files::{self, Entry, MAX_ENTRIES};
+use crate::files::{self, Entry, MAX_ENTRIES, Names};
 use crate::identity::DeviceId;
 use crate::path::PathKind;
 use crate::status::{Direction, RetryReason, RetryView, TransferFailure, TransferState};
@@ -457,16 +457,23 @@ impl Plan {
             .iter()
             .map(|entry| files::safe_relative(&entry.path))
             .collect::<Option<Vec<_>>>()?;
-        // Two files of one name would be written over each other, on most
-        // disks also when only the case differs. Senders number them, except
-        // for old versions.
-        let mut taken = HashSet::new();
-        for (entry, path) in entries.iter().zip(&mut relative) {
-            let name = path.file_name()?.to_string_lossy().into_owned();
-            let mut number = 1u32;
-            while !entry.dir && !taken.insert(path.to_string_lossy().to_lowercase()) {
-                path.set_file_name(files::numbered(&name, false, number));
-                number = number.saturating_add(1);
+        // Two items of one name would be written over each other. Senders
+        // number them, except for old versions, whose folders of one name
+        // are merged and whose files are numbered here.
+        let mut names = Names::default();
+        let mut folders = HashSet::new();
+        for file in [false, true] {
+            for (entry, path) in entries.iter().zip(&mut relative) {
+                if entry.dir == file {
+                    continue;
+                }
+                let folder = path.parent()?.to_string_lossy().into_owned();
+                let name = path.file_name()?.to_string_lossy().into_owned();
+                if file {
+                    path.set_file_name(names.free(&folder, &name, false));
+                } else if folders.insert(path.to_string_lossy().to_lowercase()) {
+                    names.free(&folder, &name, true);
+                }
             }
         }
         Some(Self { entries, relative })
@@ -547,7 +554,7 @@ impl Plan {
             let name = top.to_string_lossy();
             let destination = files::free_destination(receive_dir, &name, is_dir);
             let staged = staging.join(&top);
-            if !saved.is_empty() && !staged.exists() && staging.is_dir() {
+            if is_dir && !saved.is_empty() && !staged.exists() && staging.is_dir() {
                 // On this disk its name was that of one already moved.
                 continue;
             }
@@ -625,6 +632,12 @@ impl Core {
 
     fn prior_receive(&self, id: &str, peer: &DeviceId) -> Prior {
         let state = self.state.lock();
+        let another = state.transfers.iter().any(|transfer| {
+            transfer.id == id && (transfer.direction == Direction::Send || &transfer.peer != peer)
+        });
+        if another {
+            return Prior::Refuse(Refusal::Invalid);
+        }
         if state.canceled.contains_key(id) {
             return Prior::Refuse(Refusal::Canceled);
         }
@@ -787,6 +800,29 @@ mod tests {
         assert_eq!(std::fs::read(receive.join("a (1).txt")).unwrap(), b"abc");
         assert_eq!(std::fs::read(receive.join("a.txt")).unwrap(), b"older");
         assert!(!staging.exists());
+    }
+
+    /// An older sender's files of one name are kept apart, also from a
+    /// folder of that name, however they are ordered.
+    #[test]
+    fn files_of_one_name_are_numbered() {
+        let entries = vec![
+            entry("Notes", 1, false),
+            entry("a.txt", 1, false),
+            entry("A.txt", 1, false),
+            entry("a.txt", 1, false),
+            entry("notes", 0, true),
+            entry("notes/a.txt", 1, false),
+        ];
+        let plan = Plan::new(ID, entries).unwrap();
+        let names: Vec<_> = plan
+            .relative
+            .iter()
+            .map(|path| path.to_str().unwrap())
+            .collect();
+        assert_eq!(names[..3], ["Notes (1)", "a.txt", "A (1).txt"]);
+        assert_eq!(names[3..5], ["a (2).txt", "notes"]);
+        assert_eq!(plan.relative[5], Path::new("notes").join("a.txt"));
     }
 
     /// An offer with a bad id or an unsafe path is refused whole.
