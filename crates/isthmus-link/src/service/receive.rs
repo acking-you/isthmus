@@ -105,14 +105,18 @@ pub(super) async fn run(
         let (plan, staging) = (plan.clone(), staging.clone());
         tokio::task::spawn_blocking(move || plan.prepare(&staging)).await
     };
-    let Ok(Ok(offsets)) = prepared else {
-        refuse(&mut writer, Refusal::Disk).await;
-        return;
+    let offsets = match prepared {
+        Ok(Ok(offsets)) => Some(offsets),
+        Ok(Err(error)) => {
+            warn!(dir = %receive_dir.display(), %error, "the receive folder cannot take files");
+            None
+        }
+        Err(_) => None,
     };
     let already: u64 = plan
         .entries
         .iter()
-        .zip(&offsets)
+        .zip(offsets.iter().flatten())
         .map(|(entry, offset)| (*offset).min(entry.size))
         .sum();
     let name = files::summary_name(&plan.entries);
@@ -126,6 +130,12 @@ pub(super) async fn run(
         (kind, interface.clone()),
         receive_dir.clone(),
     );
+    let Some(offsets) = offsets else {
+        // Listed first, so this computer's user sees why nothing arrived.
+        refuse(&mut writer, Refusal::Disk).await;
+        core.finish_transfer(&id, Outcome::Failed(TransferFailure::Disk), None);
+        return;
+    };
     let (done, attempt, mine, mut cancel) = receiving;
     if writer.send(&Message::Accept).await.is_err() || writer.send_blob(&offsets).await.is_err() {
         core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
@@ -493,6 +503,7 @@ impl Core {
             transfer.state = TransferState::Running;
             transfer.path = Some(kind);
             transfer.interface = interface;
+            transfer.receive_dir = Some(receive_dir);
             transfer.failure = None;
             transfer.retry = None;
             transfer.done.store(already, Ordering::Relaxed);

@@ -430,7 +430,8 @@ fn a_folder_arrives_whole_and_a_repeat_gets_a_free_name() {
 /// A folder chosen in the app takes what is sent from then on, also after
 /// a restart, while a transfer already coming in finishes where it started.
 /// A folder that cannot take files is refused and changes nothing, and
-/// clearing the choice goes back to the default.
+/// clearing the choice goes back to the default. One that stops taking them
+/// later fails the transfer on both devices.
 #[test]
 fn a_chosen_receive_folder_takes_what_is_sent_next() {
     let a = Node::new("folder-a");
@@ -470,9 +471,21 @@ fn a_chosen_receive_folder_takes_what_is_sent_next() {
     assert_eq!(Some(status.receive_dir.as_str()), chosen.to_str());
     assert!(status.receive_dir_chosen);
     a.wait("the session to come back", |s| online_with(s, &b_id));
-    let second = a.service.send(&b_id, vec![note]).unwrap();
+    let second = a.service.send(&b_id, vec![note.clone()]).unwrap();
     b.wait("the second receive", |s| done(&second, s));
     assert_eq!(std::fs::read(chosen.join("n.txt")).unwrap(), b"note");
+
+    // The folder goes away, as with a drive unplugged: both users hear why.
+    std::fs::remove_dir_all(&chosen).unwrap();
+    std::fs::write(&chosen, b"").unwrap();
+    let third = a.service.send(&b_id, vec![note]).unwrap();
+    for node in [&a, &b] {
+        node.wait("the disk failure", |s| {
+            s.transfers
+                .iter()
+                .any(|t| t.id == third && t.failure == Some(TransferFailure::Disk))
+        });
+    }
 
     b.service.set_receive_dir(None).unwrap();
     let status = b.service.status();

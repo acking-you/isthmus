@@ -1,11 +1,12 @@
 import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:isthmus_ui/l10n/app_localizations.dart';
 import 'package:isthmus_ui/src/ffi/models.dart';
+import 'package:isthmus_ui/src/pages/devices_page.dart' show formatBytes;
 
 /// The menu bar and tray's line for what is being sent or received, or empty
-/// when nothing is. The percentage comes first, so it survives a tooltip cut
-/// short, and whole percents keep the menu from being rebuilt for every hint
-/// of progress.
+/// when nothing is. The figure comes first, so it survives a tooltip cut
+/// short. Several transfers show what is left rather than a percentage, which
+/// would jump back each time one of them finishes.
 String trayTransferLine(AppLocalizations l10n, LinkStatus? status) {
   final active = [
     for (final transfer in status?.transfers ?? const <TransferEntry>[])
@@ -13,9 +14,8 @@ String trayTransferLine(AppLocalizations l10n, LinkStatus? status) {
   ];
   if (active.isEmpty) return '';
   if (active.length > 1) {
-    final total = active.fold(0, (sum, t) => sum + t.totalBytes);
-    final done = active.fold(0, (sum, t) => sum + t.doneBytes);
-    return l10n.trayTransfers(_percent(done, total), active.length);
+    final left = active.fold(0, (sum, t) => sum + t.totalBytes - t.doneBytes);
+    return l10n.trayTransfers(formatBytes(left), active.length);
   }
   final transfer = active.single;
   final percent = _percent(transfer.doneBytes, transfer.totalBytes);

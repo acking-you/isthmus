@@ -260,7 +260,7 @@
   "trayTransferSending": "{percent}% · 正在发送 {name} 给 {peer}",
   "trayTransferReceiving": "{percent}% · 正在接收 {peer} 发来的 {name}",
   "trayTransferRetrying": "{percent}% · {name}：正在重新连接 {peer}",
-  "trayTransfers": "{percent}% · {count} 项传输",
+  "trayTransfers": "还剩 {left} · {count} 项传输",
   "trayKeyboardWindowsMode": "{name}：Windows 模式",
 
   "navDevices": "设备",
@@ -359,6 +359,7 @@
   "transferFailUnreachable": "连不上对方",
   "transferFailLost": "连接断开",
   "transferFailDisk": "对方无法保存文件",
+  "transferFailDiskHere": "无法保存文件，请检查接收文件夹",
   "transferFailSource": "发送过程中文件发生了变化",
   "transferFailRefused": "对方拒绝了",
   "transferFailCanceledByPeer": "对方取消了",

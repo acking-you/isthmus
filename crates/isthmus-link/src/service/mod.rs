@@ -177,6 +177,9 @@ struct State {
     /// The latest copy that crossed, either way.
     clipboard: Option<ClipboardEvent>,
     transfers: Vec<Transfer>,
+    /// Transfers cut off by the last quit in a receive folder no longer in
+    /// use, and that folder: a sender still trying carries on there.
+    resumable: HashMap<String, PathBuf>,
     locals: Vec<LocalInterface>,
 }
 
@@ -372,10 +375,13 @@ impl LinkService {
         runtime.spawn(progress(core.clone()));
         let receive_dir = core.receive_dir();
         let former = core.state.lock().settings.former_receive_dirs.clone();
+        let sweeping = core.clone();
         runtime.spawn_blocking(move || {
             prepare_receive_dir(&receive_dir);
             for dir in former {
-                sweep_staging(&dir, STALE_STAGING);
+                let recent = sweep_staging(&dir, STALE_STAGING);
+                let recent = recent.into_iter().map(|id| (id, dir.clone()));
+                sweeping.state.lock().resumable.extend(recent);
             }
         });
 
@@ -679,12 +685,15 @@ impl LinkService {
     pub fn set_receive_dir(&self, dir: Option<PathBuf>) -> Result<(), Error> {
         let core = &self.core;
         let dir = dir.filter(|dir| dir != &core.default_receive_dir);
-        if let Some(dir) = &dir {
-            files::check_receive_dir(dir).map_err(|source| Error::ReceiveDir {
-                path: dir.clone(),
-                source,
-            })?;
-        }
+        let checked = match &dir {
+            Some(dir) => files::check_receive_dir(dir),
+            None => std::fs::create_dir_all(&core.default_receive_dir)
+                .and_then(|()| files::check_receive_dir(&core.default_receive_dir)),
+        };
+        checked.map_err(|source| Error::ReceiveDir {
+            path: dir.as_ref().unwrap_or(&core.default_receive_dir).clone(),
+            source,
+        })?;
         let mut state = core.state.lock();
         let before = core.receive_dir_in(&state.settings);
         let mut settings = state.settings.clone();
@@ -931,14 +940,12 @@ impl Core {
     /// Where transfer `id` stages and lands: the folder it started in, or
     /// the current one for a new transfer.
     fn receive_dir_of(&self, id: &str) -> PathBuf {
-        let started_in = self
-            .state
-            .lock()
-            .transfers
-            .iter()
-            .find(|transfer| transfer.id == id)
-            .and_then(|transfer| transfer.receive_dir.clone());
-        started_in.unwrap_or_else(|| self.receive_dir())
+        let state = self.state.lock();
+        let listed = state.transfers.iter().find(|transfer| transfer.id == id);
+        listed
+            .and_then(|transfer| transfer.receive_dir.clone())
+            .or_else(|| state.resumable.get(id).cloned())
+            .unwrap_or_else(|| self.receive_dir_in(&state.settings))
     }
 
     fn locals(&self) -> Vec<LocalInterface> {
@@ -1766,11 +1773,18 @@ fn prepare_receive_dir(dir: &Path) {
     sweep_staging(dir, STALE_STAGING);
 }
 
-/// Removes the staging folders in `dir` untouched for `age`.
-fn sweep_staging(dir: &Path, age: Duration) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        warn!(dir = %dir.display(), "the receive folder cannot be read");
-        return;
+/// Removes the staging folders in `dir` untouched for `age`; answers the
+/// ids of the transfers whose folders stay. A folder that is gone has none.
+fn sweep_staging(dir: &Path, age: Duration) -> Vec<String> {
+    let mut recent = Vec::new();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                warn!(dir = %dir.display(), %error, "a receive folder cannot be read");
+            }
+            return recent;
+        }
     };
     for entry in entries.filter_map(Result::ok) {
         let name = entry.file_name();
@@ -1786,10 +1800,16 @@ fn sweep_staging(dir: &Path, age: Duration) {
             .ok()
             .and_then(|modified| modified.elapsed().ok())
             .is_some_and(|untouched| untouched >= age);
-        if files::valid_transfer_id(id) && stale {
+        if !files::valid_transfer_id(id) {
+            continue;
+        }
+        if stale {
             let _ = std::fs::remove_dir_all(entry.path());
+        } else {
+            recent.push(id.to_owned());
         }
     }
+    recent
 }
 
 /// Seconds since 1970, 0 for a clock before it.
@@ -1833,15 +1853,16 @@ mod tests {
     #[test]
     fn a_sweep_spares_recent_partial_files_and_the_users_own() {
         let scratch = ScratchDir::new("sweep");
-        let staging = files::staging_dir(scratch.path(), &"a".repeat(32));
+        let id = "a".repeat(32);
+        let staging = files::staging_dir(scratch.path(), &id);
         std::fs::create_dir(&staging).unwrap();
         let users = [".isthmus-notes", "photo.jpg"].map(|name| scratch.path().join(name));
         for path in &users {
             std::fs::create_dir(path).unwrap();
         }
-        sweep_staging(scratch.path(), STALE_STAGING);
+        assert_eq!(sweep_staging(scratch.path(), STALE_STAGING), [id]);
         assert!(staging.exists());
-        sweep_staging(scratch.path(), Duration::ZERO);
+        assert!(sweep_staging(scratch.path(), Duration::ZERO).is_empty());
         assert!(!staging.exists());
         assert!(users.iter().all(|path| path.exists()));
     }

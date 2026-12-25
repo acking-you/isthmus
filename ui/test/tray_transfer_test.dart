@@ -6,8 +6,8 @@ import 'package:isthmus_ui/src/ffi/models.dart';
 
 import 'fake_isthmus_api.dart';
 
-/// The menu bar follows only transfers still moving, sums several into one
-/// figure, and goes quiet once they end.
+/// The menu bar follows only transfers still moving, sums what several have
+/// left, and goes quiet once they end.
 void main() {
   test('the tray line follows active transfers and then goes away', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
@@ -21,23 +21,24 @@ void main() {
     expect(line([done]), '');
     expect(
       line([transferJson('a', name: 'x' * 40), done]),
-      '25% · Sending ${'x' * 31}… to Desk PC',
+      l10n.trayTransferSending(25, '${'x' * 31}…', 'Desk PC'),
     );
     expect(
       line([transferJson('a', direction: 'receive', state: 'retrying')]),
-      '25% · Project: reconnecting to Desk PC',
+      l10n.trayTransferRetrying(25, 'Project', 'Desk PC'),
     );
     // An empty folder has no bytes, and must not divide by them.
     expect(
       line([transferJson('a', total: 0, done: 0)]),
-      '0% · Sending Project to Desk PC',
+      l10n.trayTransferSending(0, 'Project', 'Desk PC'),
     );
     expect(
       line([
-        transferJson('a', done: 1999999),
-        transferJson('b', total: 6000000, done: 1000000),
+        transferJson('a'),
+        transferJson('b', total: 6000000, done: 2000000),
+        done,
       ]),
-      '37% · 2 transfers',
+      l10n.trayTransfers('5.5 MB', 2),
     );
   });
 }

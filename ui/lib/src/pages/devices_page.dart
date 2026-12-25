@@ -982,7 +982,9 @@ class _TransferCard extends StatelessWidget {
       ].join(' · '),
       TransferState.canceled => l10n.transferCanceled,
       TransferState.failed => [
-        _failure(l10n, transfer.failure),
+        transfer.failure == TransferFailure.disk && !sending
+            ? l10n.transferFailDiskHere
+            : _failure(l10n, transfer.failure),
         if (retry != null) _reason(l10n, retry),
       ].join(': '),
     };

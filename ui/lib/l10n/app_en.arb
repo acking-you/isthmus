@@ -275,8 +275,8 @@
   "@trayTransferReceiving": {"placeholders": {"percent": {"type": "int"}, "name": {"type": "String"}, "peer": {"type": "String"}}},
   "trayTransferRetrying": "{percent}% · {name}: reconnecting to {peer}",
   "@trayTransferRetrying": {"placeholders": {"percent": {"type": "int"}, "name": {"type": "String"}, "peer": {"type": "String"}}},
-  "trayTransfers": "{percent}% · {count} transfers",
-  "@trayTransfers": {"placeholders": {"percent": {"type": "int"}, "count": {"type": "int"}}},
+  "trayTransfers": "{left} left · {count} transfers",
+  "@trayTransfers": {"placeholders": {"left": {"type": "String"}, "count": {"type": "int"}}},
   "trayKeyboardWindowsMode": "{name}: Windows mode",
   "@trayKeyboardWindowsMode": {"placeholders": {"name": {"type": "String"}}},
 
@@ -395,6 +395,7 @@
   "transferFailUnreachable": "Could not reach the other computer",
   "transferFailLost": "The connection dropped",
   "transferFailDisk": "The other computer could not save the files",
+  "transferFailDiskHere": "Could not save the files. Check the folder for received files",
   "transferFailSource": "A file changed while it was sent",
   "transferFailRefused": "The other computer refused it",
   "transferFailCanceledByPeer": "Canceled on the other computer",
