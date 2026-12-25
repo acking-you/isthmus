@@ -600,7 +600,10 @@ class _PairingCardState extends State<PairingCard> {
       key: const Key('pairing-cancel'),
       onPressed: widget.link.cancelPairing,
       child: Text(
-        pairing.role == PairRole.incoming ? l10n.pairDecline : l10n.cancel,
+        pairing.role == PairRole.incoming &&
+                pairing.stage != PairStage.verifying
+            ? l10n.pairDecline
+            : l10n.cancel,
       ),
     );
     final (title, body, actions) = switch ((pairing.role, pairing.stage)) {

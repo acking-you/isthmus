@@ -193,6 +193,14 @@ pub(super) async fn run(
         disk_full(&core, &id, &mut writer, None, staging).await;
         return;
     };
+    let broke = |reason, detail| RetryView {
+        attempt: 0,
+        reason,
+        path: Some(kind),
+        interface: interface.clone(),
+        detail: Some(detail),
+    };
+    let taken = || "the sender opened a new connection".to_owned();
     let mut shutdown = core.shutdown_signal();
     let accepted = tokio::select! {
         biased;
@@ -202,21 +210,17 @@ pub(super) async fn run(
             core.finish_transfer(&id, Outcome::Canceled, None);
             return;
         }
-        () = overtaken(&mut latest, arrived) => return,
+        () = overtaken(&mut latest, arrived) => {
+            core.await_resume(&id, attempt, broke(RetryReason::Lost, taken()));
+            return;
+        }
         _ = shutdown.changed() => return,
         accepted = tokio::time::timeout(IDLE, accept(&mut writer, &offsets)) => {
             accepted.unwrap_or(Err(WireError::Timeout))
         }
     };
     if let Err(error) = accepted {
-        let problem = RetryView {
-            attempt: 0,
-            reason: RetryReason::Lost,
-            path: Some(kind),
-            interface,
-            detail: Some(error.to_string()),
-        };
-        core.await_resume(&id, attempt, problem);
+        core.await_resume(&id, attempt, broke(RetryReason::Lost, error.to_string()));
         return;
     }
 
@@ -233,6 +237,7 @@ pub(super) async fn run(
             }
             () = overtaken(&mut latest, arrived) => {
                 leave(current).await;
+                core.await_resume(&id, attempt, broke(RetryReason::Lost, taken()));
                 return;
             }
             // Quitting keeps the staging folder for a resume after restart.
@@ -243,26 +248,19 @@ pub(super) async fn run(
             Ok(Ok(frame)) => frame,
             Ok(Err(error)) => {
                 leave(current).await;
-                let problem = RetryView {
-                    attempt: 0,
-                    reason: RetryReason::Lost,
-                    path: Some(kind),
-                    interface: interface.clone(),
-                    detail: Some(error.to_string()),
-                };
-                core.await_resume(&id, attempt, problem);
+                core.await_resume(&id, attempt, broke(RetryReason::Lost, error.to_string()));
                 return;
             }
             Err(_) => {
                 leave(current).await;
-                let problem = RetryView {
-                    attempt: 0,
-                    reason: RetryReason::Stalled,
-                    path: Some(kind),
-                    interface: interface.clone(),
-                    detail: Some(format!("nothing arrived for {} s", IDLE.as_secs())),
-                };
-                core.await_resume(&id, attempt, problem);
+                core.await_resume(
+                    &id,
+                    attempt,
+                    broke(
+                        RetryReason::Stalled,
+                        format!("nothing arrived for {} s", IDLE.as_secs()),
+                    ),
+                );
                 return;
             }
         };

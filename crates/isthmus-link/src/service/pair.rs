@@ -89,7 +89,11 @@ async fn ask_steps(
         OpenError::Refused(_) => PairFailure::Unreachable,
         OpenError::Lost(error) => {
             debug!(%error, "the pairing connection failed");
-            PairFailure::Lost
+            match target {
+                Target::Known(_) => PairFailure::Lost,
+                // Something else than Isthmus, most likely, has the port.
+                Target::At(_) => PairFailure::Unreachable,
+            }
         }
     })?;
     let peer = &DeviceId::of(&opened.remote.public_key);

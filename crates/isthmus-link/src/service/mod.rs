@@ -800,7 +800,8 @@ impl LinkService {
             Some(path) if path != &receive_dir => platform::reveal(path),
             _ => {
                 let _ = self.core.make_default_dir(&receive_dir);
-                platform::open_folder(&receive_dir)
+                // The file manager itself would not say that it is gone.
+                std::fs::read_dir(&receive_dir).and_then(|_| platform::open_folder(&receive_dir))
             }
         };
         result.map_err(|source| Error::Reveal {
