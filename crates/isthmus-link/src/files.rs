@@ -253,7 +253,7 @@ pub fn free_destination(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
 
 /// `name` with `number` before its extension: `photo (1).jpg`. The stem is
 /// cut where the whole would be too long a name.
-fn numbered(name: &str, is_dir: bool, number: u32) -> String {
+pub fn numbered(name: &str, is_dir: bool, number: u32) -> String {
     let (stem, extension) = match name.rfind('.') {
         // A long rest is no extension, just a name with a dot.
         Some(dot) if dot > 0 && !is_dir && name.len() - dot < 32 => name.split_at(dot),

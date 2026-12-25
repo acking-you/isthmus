@@ -448,21 +448,25 @@ enum Placing {
 
 impl Plan {
     /// The offer checked: a well-formed id, a bounded count, and every path
-    /// safe and, for a file, its own.
+    /// safe; files of one name are numbered.
     fn new(id: &str, entries: Vec<Entry>) -> Option<Self> {
         if !files::valid_transfer_id(id) || entries.is_empty() || entries.len() > MAX_ENTRIES {
             return None;
         }
-        let relative = entries
+        let mut relative = entries
             .iter()
             .map(|entry| files::safe_relative(&entry.path))
             .collect::<Option<Vec<_>>>()?;
         // Two files of one name would be written over each other, on most
-        // disks also when only the case differs.
-        let mut files = HashSet::new();
-        for (entry, path) in entries.iter().zip(&relative) {
-            if !entry.dir && !files.insert(path.to_string_lossy().to_lowercase()) {
-                return None;
+        // disks also when only the case differs. Senders number them, except
+        // for old versions.
+        let mut taken = HashSet::new();
+        for (entry, path) in entries.iter().zip(&mut relative) {
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            let mut number = 1u32;
+            while !entry.dir && !taken.insert(path.to_string_lossy().to_lowercase()) {
+                path.set_file_name(files::numbered(&name, false, number));
+                number = number.saturating_add(1);
             }
         }
         Some(Self { entries, relative })
@@ -542,12 +546,19 @@ impl Plan {
         for (top, is_dir) in tops {
             let name = top.to_string_lossy();
             let destination = files::free_destination(receive_dir, &name, is_dir);
-            std::fs::rename(staging.join(&top), &destination).map_err(Placing::Disk)?;
-            saved.push(destination);
+            let staged = staging.join(&top);
+            if let Err(error) = std::fs::rename(&staged, &destination) {
+                // All or nothing: what is reported as failed is not there.
+                for (staged, destination) in saved {
+                    let _ = std::fs::rename(destination, staged);
+                }
+                return Err(Placing::Disk(error));
+            }
+            saved.push((staged, destination));
         }
         let _ = std::fs::remove_dir_all(staging);
         Ok(match saved.len() {
-            1 => saved.remove(0),
+            1 => saved.remove(0).1,
             _ => receive_dir.to_path_buf(),
         })
     }
@@ -592,6 +603,7 @@ impl Core {
         });
     }
 
+    /// The lock held while a receive moves into place in `receive_dir`.
     fn placing_in(&self, receive_dir: &Path) -> Arc<Mutex<()>> {
         let mut placing = self.placing.lock();
         placing
@@ -600,6 +612,7 @@ impl Core {
             .clone()
     }
 
+    /// The gate of receive `id`. It is dropped once no connection has it.
     fn receive_gate(&self, id: &str) -> Arc<Gate> {
         let mut gates = self.receive_gates.lock();
         gates.retain(|_, gate| Arc::strong_count(gate) > 1);

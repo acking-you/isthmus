@@ -160,6 +160,7 @@ pub(crate) struct Core {
     /// What hellos and welcomes say ([`LinkOptions::protocol_version`]).
     protocol_version: u32,
     state: Mutex<State>,
+    /// Per receive under way, by transfer id, which connection has it.
     receive_gates: Mutex<HashMap<String, Arc<receive::Gate>>>,
     /// Per receive folder, held while a receive moves into place there.
     placing: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,

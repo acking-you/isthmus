@@ -110,6 +110,8 @@ struct Signals {
     cancel: watch::Receiver<bool>,
     /// Whether the receiver may know of the transfer.
     offered: AtomicBool,
+    /// Whether bytes moved since the last trouble.
+    moved: AtomicBool,
 }
 
 /// Runs transfer `id` to `peer` until it is done, canceled or out of hope.
@@ -123,11 +125,11 @@ pub(super) async fn run(
 ) {
     let mut retries = 0;
     let mut paths = Paths::Any;
-    let mut moved = done.load(Ordering::Relaxed);
     let mut give_up_at = Instant::now() + RESUME_FOR;
     let signals = Signals {
         cancel: cancel.clone(),
         offered: AtomicBool::new(false),
+        moved: AtomicBool::new(false),
     };
     let outcome = loop {
         let attempt = attempt_once(&core, &id, &peer, &collected, &done, &signals, paths);
@@ -170,10 +172,8 @@ pub(super) async fn run(
             Stop::Retry(problem) => problem,
         };
         let now = Instant::now();
-        let progress = done.load(Ordering::Relaxed);
-        if progress > moved {
+        if signals.moved.swap(false, Ordering::Relaxed) {
             // Bytes moved since the last trouble: a fresh start.
-            moved = progress;
             retries = 0;
             give_up_at = now + RESUME_FOR;
         }
@@ -383,6 +383,7 @@ async fn attempt_once(
             let read = read as u64;
             remaining -= read;
             done.fetch_add(read, Ordering::Relaxed);
+            signals.moved.store(true, Ordering::Relaxed);
             core.progressed();
         }
     }
