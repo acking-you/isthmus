@@ -170,6 +170,23 @@ pub fn parse_address(text: &str, port: u16) -> Option<SocketAddr> {
     dialable.then_some(SocketAddr::V4(addr))
 }
 
+/// The interfaces, by index, to try a typed `addr` through; `None` leaves the
+/// choice to [`classify`]. Every bare cable shares 169.254/16, so only trying
+/// each tells which one leads there.
+pub fn through_each(addr: SocketAddr, locals: &[LocalInterface]) -> Vec<Option<u32>> {
+    let ip = addr.ip();
+    let cables: Vec<_> = locals
+        .iter()
+        .filter(|local| matches!(ip, IpAddr::V4(v4) if is_self_assigned(v4)) && local.reaches(ip))
+        .map(|local| Some(local.index))
+        .collect();
+    if cables.is_empty() {
+        vec![None]
+    } else {
+        cables
+    }
+}
+
 /// `addr` as a user types it: the port only when it is not `usual`.
 pub fn show_address(addr: SocketAddr, usual: u16) -> String {
     if addr.port() == usual {
@@ -297,6 +314,20 @@ mod tests {
         ] {
             assert_eq!(parsed(refused), None, "{refused}");
         }
+    }
+
+    /// A typed cable address is tried through every cable, as they all share
+    /// one subnet; an address on the network goes where its subnet is.
+    #[test]
+    fn a_typed_cable_address_is_tried_through_every_cable() {
+        let mut locals = desk();
+        let mut second = locals[1].clone();
+        second.index = 24;
+        locals.push(second);
+        let cable = through_each(addr("169.254.7.7:47821"), &locals);
+        assert_eq!(cable, [Some(23), Some(24)]);
+        let network = through_each(addr("192.168.21.40:47821"), &locals);
+        assert_eq!(network, [None]);
     }
 
     /// The cable is direct and the home network is the LAN, whether mDNS

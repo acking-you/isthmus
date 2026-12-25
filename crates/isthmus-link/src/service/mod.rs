@@ -372,33 +372,26 @@ impl LinkService {
         });
         info!(id = %core.identity.id(), port, "file sharing listening");
 
-        let (found, find) = oneshot::channel();
+        let mut receive_dirs = vec![core.receive_dir()];
+        receive_dirs.extend(core.state.lock().settings.former_receive_dirs.clone());
+        // One task each: a server that is gone holds up no other folder.
+        for (position, dir) in receive_dirs.iter().cloned().enumerate() {
+            runtime.spawn_blocking(move || match position {
+                0 => prepare_receive_dir(&dir),
+                _ => sweep_staging(&dir, STALE_STAGING),
+            });
+        }
         let accepting = core.clone();
         runtime.spawn(async move {
             // Connections queue meanwhile, so a sender that is still trying
-            // carries on where its files are; a folder that does not answer
-            // (a macOS prompt, a server that is gone) holds up nobody else.
-            let _ = tokio::time::timeout(FIND_STAGING, find).await;
+            // carries on where its files are.
+            accepting.find_resumable(receive_dirs).await;
             for listener in listeners {
                 accepting.handle.spawn(accept(accepting.clone(), listener));
             }
         });
         runtime.spawn(connector(core.clone()));
         runtime.spawn(progress(core.clone()));
-        let receive_dir = core.receive_dir();
-        let former = core.state.lock().settings.former_receive_dirs.clone();
-        let finding = core.clone();
-        runtime.spawn_blocking(move || {
-            for dir in std::iter::once(&receive_dir).chain(&former) {
-                let ids = staging_in(dir).into_iter().map(|(id, _)| (id, dir.clone()));
-                finding.state.lock().resumable.extend(ids);
-            }
-            let _ = found.send(());
-            prepare_receive_dir(&receive_dir);
-            for dir in former {
-                sweep_staging(&dir, STALE_STAGING);
-            }
-        });
 
         if options.discovery {
             let (tx, rx) = mpsc::unbounded_channel();
@@ -719,8 +712,6 @@ impl LinkService {
         state.settings = settings;
         drop(state);
         core.changed();
-        core.handle
-            .spawn_blocking(move || prepare_receive_dir(&now));
         Ok(())
     }
 
@@ -963,6 +954,23 @@ impl Core {
             .unwrap_or_else(|| self.receive_dir_in(&state.settings))
     }
 
+    /// Notes which of `dirs`, the one in use first, holds the partial files
+    /// of each transfer the last run left. Waits at most [`FIND_STAGING`].
+    async fn find_resumable(&self, dirs: Vec<PathBuf>) {
+        let deadline = tokio::time::Instant::now() + FIND_STAGING;
+        let scan = |dir: PathBuf| self.handle.spawn_blocking(move || (staging_in(&dir), dir));
+        let scans: Vec<_> = dirs.into_iter().map(scan).collect();
+        for scan in scans {
+            let Ok(Ok((staged, dir))) = tokio::time::timeout_at(deadline, scan).await else {
+                continue;
+            };
+            let mut state = self.state.lock();
+            for (id, _) in staged {
+                state.resumable.entry(id).or_insert_with(|| dir.clone());
+            }
+        }
+    }
+
     fn locals(&self) -> Vec<LocalInterface> {
         self.state.lock().locals.clone()
     }
@@ -1046,15 +1054,22 @@ impl Core {
         addr: Option<SocketAddr>,
     ) {
         let mut state = self.state.lock();
-        state.peers.peers.retain(|paired| &paired.id != peer);
+        let known = state.peers.peers.iter().position(|p| &p.id == peer);
+        let known = known.map(|position| state.peers.peers.remove(position));
+        // Paired once more, by its address say: where else it answers and
+        // what a later version wrote about it still hold.
+        let (addresses, unknown) = known
+            .filter(|known| known.public_key == key)
+            .map(|known| (known.addresses, known.unknown))
+            .unwrap_or_default();
         let mut paired = PairedPeer {
             id: peer.clone(),
             public_key: key,
             name: store::valid_name(name).unwrap_or_else(|| peer.to_string()),
             os,
             paired_at: now_seconds(),
-            addresses: Vec::new(),
-            unknown: serde_json::Map::new(),
+            addresses,
+            unknown,
         };
         if let Some(addr) = addr {
             paired.remember(addr);
