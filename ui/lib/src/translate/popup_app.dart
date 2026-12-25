@@ -16,12 +16,17 @@ import 'package:material_ui/material_ui.dart';
 
 /// Runs the popup. It registers no plugins and takes no change hints: both
 /// belong to the main app's engine.
-void runTranslatorPopup() {
+///
+/// The desktop check passes its own [api] and [client].
+void runTranslatorPopup({
+  IsthmusApiClient? api,
+  TranslateClient client = const IoTranslateClient(),
+}) {
   _PopupBinding();
   runApp(
     TranslatorPopupApp(
-      api: IsthmusApi(),
-      client: const IoTranslateClient(),
+      api: api ?? IsthmusApi(),
+      client: client,
       host: const ChannelPopupHost(),
     ),
   );

@@ -121,6 +121,10 @@ jobs:
       - name: Quit exits cleanly after the Windows host hides
         if: matrix.platform == 'windows'
         run: pwsh -NoProfile -File integration_test/windows_exit.ps1
+      - name: The translator's popup opens and quits cleanly
+        env:
+          FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX: -local
+        run: pwsh -NoProfile -File integration_test/translator_popup.ps1
 
   app:
     runs-on: ubuntu-latest

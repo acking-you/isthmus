@@ -25,7 +25,8 @@ next): the app quit for the update, so the person never saw it finish.
 
 On macOS and Windows, open **Settings › About › Update proxy**. The choice
 applies to automatic and manual checks, the manifest and its signature,
-and the download, including redirects. File transfers, clipboard sharing
+and the download, including redirects. The [translator](translator.md)
+uses it too for a service of your own outside your local network. File transfers, clipboard sharing
 and links opened in your browser keep their own network settings.
 
 - **Environment** is the default. The app follows `HTTPS_PROXY`,

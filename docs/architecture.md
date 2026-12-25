@@ -3,7 +3,8 @@
 This page maps the code. The rules for changing it are in
 [AGENTS.md](../AGENTS.md) and apply to every task; what the keyboard and
 mouse features do is in [keyboard-and-mouse.md](keyboard-and-mouse.md), and
-file sharing in [file-sharing.md](file-sharing.md).
+file sharing in [file-sharing.md](file-sharing.md), and the translator in
+[translator.md](translator.md).
 
 ## Project structure
 
@@ -43,7 +44,16 @@ isthmus/
 │   │   │   └── platform/      # computer name, Downloads, reveal, socket pinning (macOS, Windows)
 │   │   └── examples/peer.rs   # a second device in a terminal
 │   ├── isthmus-awake/         # keeping the computer awake while the screen sleeps (awake.json, one power request)
-│   ├── isthmus-clipboard/     # the system clipboard: a change-counter watcher, reading and writing text
+│   ├── isthmus-clipboard/     # the system clipboard: a change-counter watcher, reading and writing text, lending it for a copy or a paste
+│   ├── isthmus-translate/     # the translator
+│   │   └── src/
+│   │       ├── language.rs    # reading a text's language offline, choosing the direction
+│   │       ├── settings.rs    # translate.json
+│   │       ├── shortcut.rs    # the shortcut's key by place, for both systems
+│   │       ├── liftgate.rs    # finding the lg gateway and starting it
+│   │       ├── request.rs     # addresses, the key's type, one Responses API request
+│   │       ├── service.rs     # TranslateService: the choices, the key, a text turned into a request
+│   │       └── platform/      # the key vault, pressing copy and paste, running apps (macOS, Windows)
 │   └── isthmus-cli/           # the `isthmus` command: devices, status, settings, preset, run, restore, inspect
 ├── ui/                        # the Flutter app
 │   ├── native/isthmus_ffi/    # the C ABI the app calls
@@ -58,12 +68,13 @@ isthmus/
 Dependencies point one way:
 
 ```text
-isthmus-cli ───► isthmus-input ─┐
-                                ├─► isthmus-core
-isthmus-ffi ─┬─► isthmus-input ─┤
-             ├─► isthmus-link ──┤
-             ├─► isthmus-awake ─┘
-             └─► isthmus-clipboard   (the FFI joins it to the link)
+isthmus-cli ───► isthmus-input ─────┐
+                                    ├─► isthmus-core
+isthmus-ffi ─┬─► isthmus-input ─────┤
+             ├─► isthmus-link ──────┤
+             ├─► isthmus-awake ─────┤
+             ├─► isthmus-translate ─┘
+             └─► isthmus-clipboard   (the FFI joins it to the link and the translator)
 ```
 
 Later features (display alignment, keyboard and mouse across devices)
@@ -114,13 +125,19 @@ same FFI export ([roadmap.md](roadmap.md)).
   transfer before making it visible. Send clipboard text only between
   paired v2 peers with sharing enabled at both ends. Exclude concealed and
   transient content. macOS also requires persistent permission before reading.
+- The translator borrows the clipboard only through the watcher that shares
+  it, so its copies never reach a peer, and puts back what was there. It
+  leaves alone a clipboard it cannot put back. Its API key belongs to one
+  server: `TranslateService::update` forgets it when the address moves. The
+  key and the user's text stay out of `translate.json`, logs and errors.
+  Only a translation that came to its end may replace the original.
 
 ### App and packaging
 
 Keep input pages, the restore and System Settings cards and the Windows
 habits menu item behind `hasInputPages` on macOS. The other platforms
-return `Unsupported` for input. Sharing, clipboard and keep-awake support
-both macOS and Windows.
+return `Unsupported` for input. Sharing, clipboard, keep-awake and the
+translator support both macOS and Windows.
 
 Keep the binary, library and bundle names stable across the Dart loader,
 xcconfigs, Xcode embed phase, Windows CMake files, build scripts, Makefile
@@ -157,7 +174,7 @@ reads the snapshot, runs the engine and posts what the engine asks for.
    returned string is freed with `isthmus_free_string`.
 3. Dart calls it on a worker isolate (`compute`), so the UI never waits on
    Rust. Change hints are
-   `{"kind": "status" | "devices" | "settings" | "frontApp" | "link", "seq": n}`
+   `{"kind": "status" | "devices" | "settings" | "frontApp" | "link" | "translate", "seq": n}`
    strings that Rust posts to a Dart `ReceivePort`: Dart hands
    `isthmus_set_change_port` the VM's `NativeApi.postCObject` and the
    port's `nativePort`, and the app re-reads through the normal ops. Rust
@@ -205,6 +222,15 @@ client interface, its implementation and the test fake.
 | `clipboard_request_access` | – | message (raises macOS's "Paste from Other Apps" prompt once) |
 | `awake_status` | – | `AwakeStatus` (`enabled`, `active`, `supported`, `error`?) |
 | `awake_set` | `enabled` | `AwakeStatus` |
+| `translate_status` | – | `TranslateStatus`: `supported`, `settings`, `shortcutCode`, `keptBy`, `codeEditors`, `liftgate` (or null), `keySaved`, `keyError` |
+| `translate_settings_set` | `settings` | `TranslateStatus` |
+| `translate_key_set` | `key` (null forgets it) | `TranslateStatus` |
+| `translate_prepare` | `text`?, `target`? | `request` (`url`, `key`, `body`), `direction`, `service`; without `text`, a test of the service |
+| `translate_liftgate_start` | – | message (ran `lg up`, for up to a minute) |
+| `translate_apps` | – | `[{"id", "name"}]` (running apps that could keep the shortcut) |
+| `translate_copy` | – | `{"text", "concealed", "access"}` (the selection of the app in front, copied; the clipboard is put back) |
+| `translate_clipboard` | `ask`? | the same for the clipboard; macOS may ask the user only with `ask` |
+| `translate_paste` | `text` | `{"pasted": bool}` (over the selection of the app in front; the clipboard is put back) |
 | `update_verify` | `message`, `signature`, `publicKey` (base64) | `{"valid": bool}` (Ed25519, strict; needs no running service) |
 
 The JSON shapes are the serde forms of the Rust types in
@@ -212,25 +238,29 @@ The JSON shapes are the serde forms of the Rust types in
 [`status.rs`](../crates/isthmus-input/src/status.rs),
 [`context.rs`](../crates/isthmus-input/src/context.rs) and
 [`device.rs`](../crates/isthmus-input/src/device.rs) and
-[`isthmus-link/src/status.rs`](../crates/isthmus-link/src/status.rs), all
-camelCase. File sharing and keep-awake start with the service; if one
-cannot (another copy holds `link.lock`, an unreadable `awake.json`), the
+[`isthmus-link/src/status.rs`](../crates/isthmus-link/src/status.rs), and of
+[`isthmus-translate/src/service.rs`](../crates/isthmus-translate/src/service.rs),
+all camelCase. File sharing, keep-awake and the translator start with the
+service; if one cannot (another copy holds `link.lock`, an unreadable
+`awake.json` or `translate.json`), the
 keyboard and mouse run on and its ops answer with that failure.
 
 Error codes: `INVALID_ARGUMENT`, `NOT_RUNNING`, `ANOTHER_INSTANCE`,
 `PERMISSION_MISSING`, `UNSUPPORTED`, `IO`, `BUSY` (another pairing is in
 progress), `UNAVAILABLE` (the network or the other device cannot be
-reached), `INTERNAL`. Dart treats an unknown code as `INTERNAL`.
+reached), `NOT_CONFIGURED` (no translation service is set up), `INTERNAL`. Dart treats an unknown code as `INTERNAL`.
 
 ## The app
 
 `ui/lib/src`: `ffi/` (raw symbols and loader, the isolate service, the typed
 API and its models), `state/` (`AppStore`, one `ChangeNotifier` every page
 reads), `shell/` (navigation rail, page frame, window chrome), `pages/`
-(overview, keyboard, mouse, devices, settings), `theme/` (colours, type,
+(overview, keyboard, mouse, devices, translate, settings), `theme/` (colours, type,
 metrics, motion, `AppIcons`), `widgets/`, `common/` (l10n, tray, window
 and screen-corner drops), `updates/` (the update check, its dialog
-and each platform's installer: [updates.md](updates.md)).
+and each platform's installer: [updates.md](updates.md)), `translate/` (the
+popup, an app of its own in a second Flutter engine, and the request on the
+wire: [translator.md](translator.md)).
 `state/link_store.dart` holds file sharing's snapshot and the files waiting
 to be sent. The Runner (`ui/macos/Runner`)
 makes the app a menu-bar agent (`LSUIElement`), keeps a single instance,
@@ -240,7 +270,7 @@ and the `_isthmus._tcp` service. A second launch sends a wakeup to the
 running process over a local `CFMessagePort`. The main run loop handles the
 request and confirms whether the window is visible. Distributed notifications
 remain available for older copies. Only the main window returns on reopen.
-The Windows app shows Devices and Settings and draws its own caption
+The Windows app shows Devices, Translate and Settings and draws its own caption
 buttons. Its runner owns the notification-area icon, consumes `WM_CLOSE`
 before Flutter's exit path and restores the existing window on a second
 launch. Both runners handle `isthmus/window`, `isthmus/notifier` and

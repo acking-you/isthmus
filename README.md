@@ -90,6 +90,12 @@ and every change it makes to macOS is put back when it stops.
 - **One clipboard** — copy text on one computer, paste it on the other,
   both ways, with a notice each time; what a password manager copies stays
   put ([clipboard](docs/file-sharing.md#using-it)).
+- **Translation where you read** — select text in any app and press
+  Ctrl+\`: a popup beside it turns Chinese into English and English into
+  Chinese, and can paste the result over the original. It connects to a
+  [Liftgate](https://github.com/acking-you/liftgate) gateway by itself, or
+  to any service with the Responses API. On a Mac and on a PC
+  ([translator](docs/translator.md)).
 - **Awake with the screen off** — one switch, in Settings or the menu bar,
   keeps the computer from sleeping on its own while the screen still turns
   off on its schedule: downloads, builds, remote sessions and file sharing
@@ -224,7 +230,7 @@ and what it needs.
 
 | | |
 | --- | --- |
-| **Use** | [Keyboard and mouse](docs/keyboard-and-mouse.md) · [File sharing](docs/file-sharing.md) · [Changelog](CHANGELOG.md) |
+| **Use** | [Keyboard and mouse](docs/keyboard-and-mouse.md) · [File sharing](docs/file-sharing.md) · [Translator](docs/translator.md) · [Changelog](CHANGELOG.md) |
 | **App** | [Building and running it](ui/README.md) |
 | **Project** | [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Rust engineering guide](docs/rust-engineering-guide.md) |
 
@@ -235,6 +241,7 @@ All pages: [docs index](docs/README.md).
 `crates/` holds the Rust workspace (`isthmus-core` for the data directory,
 state files and the instance lock; `isthmus-input` for the keyboard and
 mouse service; `isthmus-link` for finding, pairing and sending files;
+`isthmus-translate` for the translator's languages, service and key;
 `isthmus-cli` for the `isthmus` command), `ui/` the Flutter app with its C
 ABI and its macOS and Windows runners, and `scripts/` the build steps. The
 rules a change must keep are in [AGENTS.md](AGENTS.md).

@@ -3,6 +3,9 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- Translate what you select, on macOS and Windows. Press Ctrl+` in any app and the translation appears beside the selection as it is written: Chinese becomes English and English becomes Chinese, recognized on your computer. Copy it, paste it over the original, or pick another language for one text or for good. With nothing selected an input box opens.
+- The translator connects to Liftgate by itself when `lg` is installed, and starts it when needed. You can also enter the address, API key and model of any service with the OpenAI Responses API. The key is kept in the Keychain or the Windows Credential Manager.
+- The new Translate page changes the shortcut, tests the service and lists the apps that keep the shortcut. Remote desktops and virtual machines do from the start, and VS Code, whose terminal opens with Ctrl+`, is asked about once.
 
 ## [0.1.8] - 2026-12-19
 - Drag files to the top-right Isthmus hint on macOS or Windows. It expands into a drop target. Release to open Files to send, even when the app is hidden.

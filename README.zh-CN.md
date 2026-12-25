@@ -46,6 +46,7 @@
 - **一切都会恢复**：Isthmus 对 macOS 的每一处改动都先记下再执行，并在退出、暂停、切换到其他用户时恢复，崩溃后则在下次启动时恢复。KVM 切换等同于重新插拔，Isthmus 会重新应用设置（[恢复](docs/keyboard-and-mouse.zh-CN.md#系统改动与恢复)）。
 - **电脑之间互传文件**。另一台 Mac 或 PC 上的 Isthmus 会自动出现，点「接受」配对一次，之后两台会自己连上。把文件或文件夹拖到窗口里，或拖到任一屏幕右上角的 Isthmus 提示上，等投放区展开后松手。在「待发送文件」里预览文件，确认接收设备后点「发送」。优先走两台之间的直连线（比如插在 KVM 上的 USB 网卡），其次走共同的网络，传输中一条断了会在几秒内换另一条接着传（[文件互传](docs/file-sharing.zh-CN.md)）。
 - **同一个剪贴板**：在一台电脑上复制文本，到另一台上粘贴，双向都行，每次同步都有提示；密码管理器复制的内容不会离开它所在的电脑（[剪贴板](docs/file-sharing.zh-CN.md#怎么用)）。
+- **就地翻译**：在任何应用里选中文字，按 Ctrl+\`，旁边的弹窗会把中文译成英语、英语译成中文，还能直接替换原文。装了 [Liftgate](https://github.com/acking-you/liftgate) 会自动接入，也可以用任何支持 Responses API 的服务。Mac 和 PC 都能用（[翻译](docs/translator.zh-CN.md)）。
 - **不休眠，但屏幕照样熄灭**：设置或菜单栏里一个开关，让电脑不会自己进入睡眠，屏幕仍按系统设置自动熄灭：下载、编译、远程会话和文件互传继续运行，显示器照样省电。Mac 和 PC 都支持。
 - **一键更新**支持手动检查，默认也会每天自动检查两次左右（可关闭）。在「设置 › 关于」点「更新」后，Isthmus 会下载新版本并用签名清单校验，替换后自动重新打开，辅助功能授权保持不变（[更新](docs/updates.md)，英文）。在同一处点「[更新代理](docs/updates.md#update-proxy)」，可以选择跟随环境变量、直接连接或单独指定 HTTP 代理。
 
@@ -127,7 +128,7 @@ make release-ui-windows         # 在 ui/dist 生成安装包和 zip（需要 In
 
 ## 开发
 
-`crates/` 是 Rust workspace（`isthmus-core` 负责数据目录、状态文件和单实例锁，`isthmus-input` 是键盘鼠标服务，`isthmus-link` 负责发现、配对和传文件，`isthmus-cli` 是 `isthmus` 命令），`ui/` 是 Flutter 应用及其 C ABI 和 macOS、Windows 两个 Runner，`scripts/` 是构建步骤。改动必须遵守的规则见 [AGENTS.md](AGENTS.md)。
+`crates/` 是 Rust workspace（`isthmus-core` 负责数据目录、状态文件和单实例锁，`isthmus-input` 是键盘鼠标服务，`isthmus-link` 负责发现、配对和传文件，`isthmus-translate` 负责翻译的语言、服务和密钥，`isthmus-cli` 是 `isthmus` 命令），`ui/` 是 Flutter 应用及其 C ABI 和 macOS、Windows 两个 Runner，`scripts/` 是构建步骤。改动必须遵守的规则见 [AGENTS.md](AGENTS.md)。
 
 ```bash
 make build-ui-macos-local   # Isthmus-local.app，拥有独立的辅助功能授权

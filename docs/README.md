@@ -11,6 +11,7 @@ has a Chinese translation that changes with it.
 | --- | --- |
 | [Keyboard and mouse](keyboard-and-mouse.md) · [中文](keyboard-and-mouse.zh-CN.md) | the three layers, keyboard styles and layouts, the HID profiles, app classes, every shortcut, Alt+Tab, the wheel and the pointer, settings and presets, the journal and putting things back, limits |
 | [File sharing](file-sharing.md) · [中文](file-sharing.zh-CN.md) | finding other computers, pairing, dropping files on the window or screen corner, previewing files and choosing a recipient, sharing the clipboard, direct cables, transfer recovery, security, permissions and firewalls, stored files and the protocol |
+| [Translator](translator.md) · [中文](translator.zh-CN.md) | translating a selection in a popup, which language it becomes, the shortcut and the apps that keep it, Liftgate or a service of your own, permissions, privacy, the runners' channels and `translate.json` |
 | [Updates and releases](updates.md) | how the app checks for and installs a release, the [update proxy](updates.md#update-proxy), the update key, the Windows installer and the release procedure |
 | [Changelog](../CHANGELOG.md) | what each release changed |
 
