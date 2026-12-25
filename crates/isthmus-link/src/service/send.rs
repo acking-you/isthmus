@@ -46,7 +46,7 @@ pub(super) const RESUME_FOR: Duration = Duration::from_secs(120);
 /// How long the receiver may take to answer an offer.
 const OFFER_WAIT: Duration = Duration::from_secs(30);
 
-/// How long the lists that go with an offer and its answer may take.
+/// How long the receiver waits for the list that goes with an offer.
 pub(super) const LIST_WAIT: Duration = Duration::from_secs(120);
 
 /// How long the receiver may take to put everything in place at the end.
@@ -299,7 +299,10 @@ async fn attempt_once(
     // A write that makes no progress within STALL ends the attempt.
     macro_rules! within_stall {
         ($write:expr) => {
-            match tokio::time::timeout(STALL, $write).await {
+            within_stall!($write, STALL)
+        };
+        ($write:expr, $limit:expr) => {
+            match tokio::time::timeout($limit, $write).await {
                 Ok(Ok(value)) => value,
                 Ok(Err(error)) => return Err(lost(error)),
                 Err(_) => return Err(stalled()),
@@ -313,7 +316,8 @@ async fn attempt_once(
         files: collected.files(),
         total: collected.total(),
     }));
-    within_stall!(writer.send_blob(&collected.entries));
+    // A long list may take a slow network more than that.
+    within_stall!(writer.send_blob(&collected.entries), OFFER_WAIT);
     match reader.message_within(OFFER_WAIT).await {
         Ok(Message::Accept) => {}
         Ok(Message::Refused { reason }) => return Err(refusal(reason)),
@@ -321,8 +325,8 @@ async fn attempt_once(
         Err(WireError::Timeout) => return Err(stalled()),
         Err(error) => return Err(lost(error)),
     }
-    let offsets = tokio::time::timeout(LIST_WAIT, reader.blob::<Vec<u64>>(MAX_BLOB)).await;
-    let offsets = offsets.unwrap_or(Err(WireError::Timeout)).map_err(lost)?;
+    let offsets = tokio::time::timeout(OFFER_WAIT, reader.blob::<Vec<u64>>(MAX_BLOB)).await;
+    let offsets = offsets.map_err(|_| stalled())?.map_err(lost)?;
     if offsets.len() != collected.entries.len() {
         return Err(Stop::Fail(TransferFailure::Refused));
     }
@@ -403,8 +407,8 @@ async fn attempt_once(
         within_stall!(writer.send(&Message::Cancel));
         return Err(Stop::Canceled);
     }
-    signals.finishing.store(true, Ordering::Relaxed);
     within_stall!(writer.send(&Message::Done));
+    signals.finishing.store(true, Ordering::Relaxed);
     match reader.message_within(FINISH_WAIT).await {
         Ok(Message::Finished) => {
             writer.close().await;
