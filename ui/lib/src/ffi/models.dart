@@ -1392,7 +1392,7 @@ class PairingInfo {
   /// The address the user typed, when the device was asked by one.
   final String? address;
 
-  /// Incoming, while the code shows: the six digits.
+  /// The six digits, while this computer shows them.
   final String? code;
 
   /// Whether this computer's user has yet to say that the codes match: also

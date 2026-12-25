@@ -11,6 +11,7 @@
 //! them are complete; a staging folder left by a dropped connection is what
 //! a resumed transfer continues from.
 
+use std::collections::HashSet;
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
@@ -79,9 +80,11 @@ impl Collected {
 /// Collects `paths` (files and folders the user dropped) into entries.
 /// Folders are walked in name order; links inside them are skipped so a
 /// link cannot pull in a file outside what the user chose or loop forever,
-/// while a link the user dropped directly is followed.
+/// while a link the user dropped directly is followed. Items of the same name
+/// are numbered.
 pub fn collect(paths: &[PathBuf]) -> Result<Collected, Error> {
     let mut collected = Collected::default();
+    let mut taken = HashSet::new();
     for path in paths {
         let metadata = std::fs::metadata(path).map_err(|source| Error::Source {
             path: path.clone(),
@@ -93,7 +96,16 @@ pub fn collect(paths: &[PathBuf]) -> Result<Collected, Error> {
         else {
             continue;
         };
-        add(&mut collected, path, &name, &metadata)?;
+        // Two items of one name, from two folders, would land on each other.
+        let mut free = name.clone();
+        let mut number = 1u32;
+        // As the receiver will call it, on a disk that ignores case.
+        let landing = |name: &str| safe_name(name).unwrap_or_else(|| name.to_owned());
+        while !taken.insert(landing(&free).to_lowercase()) {
+            free = numbered(&name, metadata.is_dir(), number);
+            number = number.saturating_add(1);
+        }
+        add(&mut collected, path, &free, &metadata)?;
     }
     if collected.entries.is_empty() {
         return Err(Error::NothingToSend);
@@ -222,18 +234,23 @@ pub fn free_destination(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
     if !first.exists() {
         return first;
     }
-    let (stem, extension) = match name.rfind('.') {
-        Some(dot) if dot > 0 && !is_dir => name.split_at(dot),
-        _ => (name, ""),
-    };
     let mut number = 1u32;
     loop {
-        let candidate = dir.join(format!("{stem} ({number}){extension}"));
+        let candidate = dir.join(numbered(name, is_dir, number));
         if !candidate.exists() {
             return candidate;
         }
         number = number.saturating_add(1);
     }
+}
+
+/// `name` with `number` before its extension: `photo (1).jpg`.
+fn numbered(name: &str, is_dir: bool, number: u32) -> String {
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 && !is_dir => name.split_at(dot),
+        _ => (name, ""),
+    };
+    format!("{stem} ({number}){extension}")
 }
 
 /// The staging folder for transfer `id` in `receive_dir`.
@@ -359,6 +376,22 @@ mod tests {
         assert_eq!(collected.total(), 3);
         assert_eq!(collected.files(), 2);
         assert!(collected.sources[0].is_none());
+    }
+
+    /// Files of one name from two folders are sent under two names.
+    #[test]
+    fn items_of_one_name_are_numbered() {
+        let scratch = ScratchDir::new("collect-same");
+        let paths = ["a", "b"].map(|dir| {
+            std::fs::create_dir(scratch.path().join(dir)).unwrap();
+            scratch.path().join(dir).join("report.pdf")
+        });
+        for path in &paths {
+            std::fs::write(path, b"x").unwrap();
+        }
+        let collected = collect(&paths).unwrap();
+        let names: Vec<&str> = collected.entries.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(names, vec!["report.pdf", "report (1).pdf"]);
     }
 
     /// A missing path is an error naming it; an empty selection has

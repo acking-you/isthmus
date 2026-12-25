@@ -170,9 +170,9 @@ pub fn parse_address(text: &str, port: u16) -> Option<SocketAddr> {
     dialable.then_some(SocketAddr::V4(addr))
 }
 
-/// The interfaces, by index, to try a typed or remembered `addr` through; `None` leaves the
-/// choice to [`classify`]. Every bare cable shares 169.254/16, so only trying
-/// each tells which one leads there.
+/// The interfaces, by index, to try a typed or remembered `addr` through;
+/// `None` leaves the choice to [`classify`]. Every bare cable shares
+/// 169.254/16, so only trying each tells which one leads there.
 pub fn through_each(addr: SocketAddr, locals: &[LocalInterface]) -> Vec<Option<u32>> {
     let ip = addr.ip();
     let cables: Vec<_> = locals

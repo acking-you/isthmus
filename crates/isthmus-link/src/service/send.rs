@@ -200,14 +200,17 @@ async fn attempt_once(
     let opened = connect::open(core, peer, Purpose::Transfer, paths)
         .await
         .map_err(|error| match error {
-            OpenError::Unreachable => Stop::Retry(Problem::new(RetryReason::Unreachable)),
-            OpenError::Mismatch => Stop::Fail(TransferFailure::NotPaired),
+            // Another device where the peer was once; the peer itself may
+            // only be away for a moment.
+            OpenError::Unreachable | OpenError::Mismatch => {
+                Stop::Retry(Problem::new(RetryReason::Unreachable))
+            }
             OpenError::Refused(Refusal::NotPaired) => {
                 core.forget(peer);
                 Stop::Fail(TransferFailure::NotPaired)
             }
             OpenError::Refused(reason) => refusal(reason),
-            OpenError::Lost(error) => {
+            OpenError::Handshake(error) | OpenError::Lost(error) => {
                 debug!(%error, "the transfer connection failed");
                 Stop::Retry(Problem {
                     detail: Some(detail(&error)),

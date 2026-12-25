@@ -86,6 +86,10 @@ const KEEP_FINISHED: usize = 50;
 /// come back.
 const STALE_STAGING: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
+/// How long an ended receive is remembered: well past the time a sender
+/// keeps trying.
+const REMEMBER_ENDED: Duration = Duration::from_secs(10 * 60);
+
 /// How long incoming connections wait at the start for the partial files of
 /// the last run to be found.
 const FIND_STAGING: Duration = Duration::from_secs(2);
@@ -157,6 +161,8 @@ pub(crate) struct Core {
     protocol_version: u32,
     state: Mutex<State>,
     receive_gates: Mutex<HashMap<String, Arc<receive::Gate>>>,
+    /// Per receive folder, held while a receive moves into place there.
+    placing: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
     on_change: Option<ChangeSink>,
     on_clipboard: Option<ClipboardSink>,
     progress_dirty: AtomicBool,
@@ -186,11 +192,11 @@ struct State {
     receive_choice: u64,
     /// Receives the user canceled, refused when their sender tries again
     /// even once they are cleared from the list.
-    canceled: HashSet<String>,
+    canceled: HashMap<String, Instant>,
     /// Receives that arrived whole or could not be saved, so a sender that
     /// missed the news and tries again is told, also once they are cleared
     /// from the list.
-    received: HashMap<String, receive::Prior>,
+    received: HashMap<String, (receive::Prior, Instant)>,
     /// Transfers with partial files at the start, and their receive folder:
     /// a sender still trying carries on there, whichever is in use now.
     resumable: HashMap<String, PathBuf>,
@@ -370,6 +376,7 @@ impl LinkService {
                 ..State::default()
             }),
             receive_gates: Mutex::default(),
+            placing: Mutex::default(),
             on_change: options.on_change,
             on_clipboard: options.on_clipboard,
             progress_dirty: AtomicBool::new(false),
@@ -645,7 +652,9 @@ impl LinkService {
         // the cancel: it ends here, and its partial files go.
         let waiting = receiving && transfer.state == TransferState::Retrying;
         if receiving {
-            state.canceled.insert(id.to_owned());
+            let now = Instant::now();
+            state.canceled.insert(id.to_owned(), now);
+            state.forget_ended(now);
         }
         drop(state);
         if waiting {
@@ -857,6 +866,14 @@ impl State {
 
     fn paired_mut(&mut self, id: &DeviceId) -> Option<&mut PairedPeer> {
         self.peers.peers.iter_mut().find(|peer| &peer.id == id)
+    }
+
+    /// Drops what is remembered of receives that ended so long before `now`
+    /// that no sender still asks.
+    fn forget_ended(&mut self, now: Instant) {
+        let recent = |ended: Instant| now.duration_since(ended) < REMEMBER_ENDED;
+        self.canceled.retain(|_, ended| recent(*ended));
+        self.received.retain(|_, (_, ended)| recent(*ended));
     }
 
     fn transfer_mut(&mut self, id: &str) -> Option<&mut Transfer> {
@@ -1502,7 +1519,7 @@ impl Core {
             return None;
         }
         let outcome = match outcome {
-            Outcome::Failed(_) if state.canceled.contains(id) => Outcome::Canceled,
+            Outcome::Failed(_) if state.canceled.contains_key(id) => Outcome::Canceled,
             outcome => outcome,
         };
         if outcome == Outcome::Done {
@@ -1536,7 +1553,9 @@ impl Core {
             transfer.saved_to = saved_to;
         }
         if let Some(answer) = answer {
-            state.received.insert(id.to_owned(), answer);
+            let now = Instant::now();
+            state.received.insert(id.to_owned(), (answer, now));
+            state.forget_ended(now);
         }
         drop(state);
         self.changed();

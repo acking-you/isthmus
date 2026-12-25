@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - With several cables between computers, a paired device is tried through each of them, not only the first.
 - A receive you cancel while its connection is down stays canceled when the sender tries again, as long as Isthmus is not restarted in between.
 - When a transfer reconnects while the receiving computer is still busy with a slow folder, the two connections take turns, so they can no longer damage or double a file.
+- Files of the same name from different folders, sent together, all arrive: later ones are numbered. Until now only the last was saved, or the transfer never finished.
 
 ## [0.1.8] - 2026-12-19
 - Drag files to the top-right Isthmus hint on macOS or Windows. It expands into a drop target. Release to open Files to send, even when the app is hidden.

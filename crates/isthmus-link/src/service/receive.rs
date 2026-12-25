@@ -7,15 +7,18 @@
 //! then the transfer shows as waiting for the sender, with the reason, and
 //! fails only once the sender would have given up. A retry may arrive
 //! before this side noticed the drop; the newer connection takes the
-//! transfer over and the older one stops at its next frame. An offer for a transfer this side already finished is answered
-//! with "all here", so a sender that missed the last reply does not make a
-//! second copy.
+//! transfer over once the older one has stopped, which it does at once. An
+//! offer for a transfer this side already finished is answered with "all
+//! here", so a sender that missed the last reply does not make a second
+//! copy.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 use tokio::sync::watch;
 use tracing::warn;
@@ -327,7 +330,14 @@ pub(super) async fn run(
                 let placed = {
                     let (plan, staging, receive_dir) =
                         (plan.clone(), staging.clone(), receive_dir.clone());
-                    tokio::task::spawn_blocking(move || plan.place(&staging, &receive_dir)).await
+                    // One at a time per folder, or two transfers could find
+                    // the same name free.
+                    let placing = core.placing_in(&receive_dir);
+                    tokio::task::spawn_blocking(move || {
+                        let _turn = placing.lock();
+                        plan.place(&staging, &receive_dir)
+                    })
+                    .await
                 };
                 match placed {
                     Ok(Ok(saved)) => {
@@ -436,7 +446,7 @@ enum Placing {
 
 impl Plan {
     /// The offer checked: a well-formed id, a bounded count, and every path
-    /// safe.
+    /// safe and, for a file, its own.
     fn new(id: &str, entries: Vec<Entry>) -> Option<Self> {
         if !files::valid_transfer_id(id) || entries.is_empty() || entries.len() > MAX_ENTRIES {
             return None;
@@ -445,6 +455,13 @@ impl Plan {
             .iter()
             .map(|entry| files::safe_relative(&entry.path))
             .collect::<Option<Vec<_>>>()?;
+        // Two files of one name would be written over each other.
+        let mut files = HashSet::new();
+        for (entry, path) in entries.iter().zip(&relative) {
+            if !entry.dir && !files.insert(path) {
+                return None;
+            }
+        }
         Some(Self { entries, relative })
     }
 
@@ -540,7 +557,7 @@ impl Core {
     fn await_resume(self: &Arc<Self>, id: &str, attempt: u64, mut problem: RetryView) {
         problem.attempt = u32::try_from(attempt).unwrap_or(u32::MAX);
         let mut state = self.state.lock();
-        if state.canceled.contains(id) {
+        if state.canceled.contains_key(id) {
             // Clicked just as the connection broke, with nobody to hear it.
             drop(state);
             self.finish_transfer(id, Outcome::Canceled, None);
@@ -572,6 +589,14 @@ impl Core {
         });
     }
 
+    fn placing_in(&self, receive_dir: &Path) -> Arc<Mutex<()>> {
+        let mut placing = self.placing.lock();
+        placing
+            .entry(receive_dir.to_path_buf())
+            .or_default()
+            .clone()
+    }
+
     fn receive_gate(&self, id: &str) -> Arc<Gate> {
         let mut gates = self.receive_gates.lock();
         gates.retain(|_, gate| Arc::strong_count(gate) > 1);
@@ -580,10 +605,10 @@ impl Core {
 
     fn prior_receive(&self, id: &str, peer: &DeviceId) -> Prior {
         let state = self.state.lock();
-        if state.canceled.contains(id) {
+        if state.canceled.contains_key(id) {
             return Prior::Refuse(Refusal::Canceled);
         }
-        if let Some(prior) = state.received.get(id) {
+        if let Some((prior, _)) = state.received.get(id) {
             return *prior;
         }
         let known = state.transfers.iter().find(|transfer| {
@@ -614,7 +639,7 @@ impl Core {
     ) -> Option<Receiving> {
         let mut state = self.state.lock();
         let now = Instant::now();
-        if state.canceled.contains(id) {
+        if state.canceled.contains_key(id) {
             return None;
         }
         if let Some(transfer) = state.transfer_mut(id) {

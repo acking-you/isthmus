@@ -60,7 +60,10 @@ pub(super) enum OpenError {
     Mismatch,
     /// The peer refused the hello.
     Refused(Refusal),
-    /// The connection failed after it was made.
+    /// Whoever answered did not complete the handshake: another program,
+    /// most likely.
+    Handshake(WireError),
+    /// The connection failed after that.
     Lost(WireError),
 }
 
@@ -117,8 +120,9 @@ pub(super) async fn open_at(core: &Arc<Core>, addr: SocketAddr) -> Result<Opened
 }
 
 /// Opens a connection for `purpose` to the first of `candidates` that
-/// answers with a key `expected` holds for. Another device may answer first:
-/// a self-assigned address is unique only on its own cable.
+/// answers with a key `expected` holds for. Another device or program may
+/// answer first: a self-assigned address is unique only on its own cable,
+/// and a remembered one may have passed on.
 async fn open_among(
     core: &Arc<Core>,
     mut candidates: Vec<Candidate>,
@@ -135,14 +139,16 @@ async fn open_among(
             (Ok(local), Ok(remote)) => core.path_of(local, remote),
             _ => (won.kind, won.interface.clone()),
         };
-        let (reader, mut writer, remote) = wire::initiate(stream, &core.identity)
-            .await
-            .map_err(OpenError::Lost)?;
-        if expected(&remote.public_key) {
-            break (reader, writer, remote, won, kind, interface);
+        match wire::initiate(stream, &core.identity).await {
+            Ok((reader, writer, remote)) if expected(&remote.public_key) => {
+                break (reader, writer, remote, won, kind, interface);
+            }
+            Ok((_, mut writer, _)) => {
+                writer.close().await;
+                nobody = OpenError::Mismatch;
+            }
+            Err(error) => nobody = OpenError::Handshake(error),
         }
-        writer.close().await;
-        nobody = OpenError::Mismatch;
         candidates.retain(|candidate| {
             (candidate.addr, candidate.interface_index) != (won.addr, won.interface_index)
         });

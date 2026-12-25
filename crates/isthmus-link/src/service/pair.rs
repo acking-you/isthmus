@@ -79,6 +79,7 @@ async fn ask_steps(
         Target::Known(peer) => connect::open(core, peer, Purpose::Pair, connect::Paths::Any).await,
         Target::At(addr) => connect::open_at(core, *addr).await,
     };
+    let known = matches!(target, Target::Known(_));
     let opened = opened.map_err(|error| match error {
         OpenError::Unreachable => PairFailure::Unreachable,
         OpenError::Mismatch => match target {
@@ -87,13 +88,17 @@ async fn ask_steps(
         },
         OpenError::Refused(Refusal::Busy) => PairFailure::Busy,
         OpenError::Refused(_) => PairFailure::Unreachable,
+        OpenError::Handshake(error) | OpenError::Lost(error) if known => {
+            debug!(%error, "the pairing connection failed");
+            PairFailure::Lost
+        }
+        OpenError::Handshake(error) => {
+            debug!(%error, "something else answered at the address");
+            PairFailure::Unreachable
+        }
         OpenError::Lost(error) => {
             debug!(%error, "the pairing connection failed");
-            match target {
-                Target::Known(_) => PairFailure::Lost,
-                // Something else than Isthmus, most likely, has the port.
-                Target::At(_) => PairFailure::Unreachable,
-            }
+            PairFailure::Lost
         }
     })?;
     let peer = &DeviceId::of(&opened.remote.public_key);
