@@ -156,6 +156,8 @@ pub(crate) struct Core {
     /// What hellos and welcomes say ([`LinkOptions::protocol_version`]).
     protocol_version: u32,
     state: Mutex<State>,
+    /// Per receive under way, whose turn it is with its files.
+    receive_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     on_change: Option<ChangeSink>,
     on_clipboard: Option<ClipboardSink>,
     progress_dirty: AtomicBool,
@@ -368,6 +370,7 @@ impl LinkService {
                 locals: path::local_interfaces(),
                 ..State::default()
             }),
+            receive_gates: Mutex::default(),
             on_change: options.on_change,
             on_clipboard: options.on_clipboard,
             progress_dirty: AtomicBool::new(false),
@@ -1476,19 +1479,19 @@ impl Core {
     }
 
     /// [`Self::finish_transfer`], if the transfer is as `expected` when it
-    /// is recorded.
+    /// is recorded; answers the outcome recorded.
     fn finish_if(
         &self,
         id: &str,
         expected: impl FnOnce(&Transfer) -> bool,
         outcome: Outcome,
         saved_to: Option<PathBuf>,
-    ) {
+    ) -> Option<Outcome> {
         // One lock throughout, so a cancel comes before this or finds the
         // transfer finished.
         let mut state = self.state.lock();
         if !state.transfer_mut(id).is_some_and(|it| expected(it)) {
-            return;
+            return None;
         }
         let outcome = match outcome {
             Outcome::Failed(_) if state.canceled.contains(id) => Outcome::Canceled,
@@ -1497,9 +1500,7 @@ impl Core {
         if matches!(outcome, Outcome::Done) {
             state.canceled.remove(id);
         }
-        let Some(transfer) = state.transfer_mut(id) else {
-            return;
-        };
+        let transfer = state.transfer_mut(id)?;
         if let (Outcome::Canceled, Some(dir)) = (outcome, &transfer.receive_dir) {
             let staging = files::staging_dir(dir, id);
             self.handle
@@ -1522,6 +1523,7 @@ impl Core {
         }
         drop(state);
         self.changed();
+        Some(outcome)
     }
 
     /// Refreshes each running transfer's speed about once a second;

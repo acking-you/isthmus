@@ -53,6 +53,8 @@ enum Prior {
     Fresh,
     Refuse(Refusal),
     AlreadyDone,
+    /// A connection the sender made later has it.
+    Overtaken,
 }
 
 /// A transfer as one connection receives it.
@@ -63,16 +65,6 @@ struct Receiving {
     attempt: Arc<AtomicU64>,
     mine: u64,
     cancel: tokio::sync::watch::Receiver<bool>,
-}
-
-/// How taking up an offer went.
-enum Begun {
-    Now(Receiving),
-    /// The user canceled it while its files were being prepared.
-    Canceled,
-    /// A connection made later has it: preparing took so long, on a folder
-    /// that did not answer, that the sender tried again.
-    Overtaken,
 }
 
 /// The file being written.
@@ -102,13 +94,19 @@ pub(super) async fn run(
         refuse(&mut writer, Refusal::Invalid).await;
         return;
     };
-    match core.prior_receive(&id, &peer) {
+    // One connection at a time touches the files being prepared or placed:
+    // on a slow folder the sender may be back before the last one is through.
+    let gate = core.receive_gate(&id);
+    let held = gate.lock().await;
+    match core.prior_receive(&id, &peer, arrived) {
         Prior::Fresh => {}
+        Prior::Overtaken => return,
         Prior::Refuse(reason) => {
             refuse(&mut writer, reason).await;
             return;
         }
         Prior::AlreadyDone => {
+            drop(held);
             let sizes: Vec<u64> = plan.entries.iter().map(|entry| entry.size).collect();
             if writer.send(&Message::Accept).await.is_ok()
                 && writer.send_blob(&sizes).await.is_ok()
@@ -146,7 +144,7 @@ pub(super) async fn run(
         .map(|(entry, offset)| (*offset).min(entry.size))
         .sum();
     let name = files::summary_name(&plan.entries);
-    let begun = core.begin_receive(
+    let receiving = core.begin_receive(
         &id,
         arrived,
         &peer,
@@ -157,28 +155,38 @@ pub(super) async fn run(
         (kind, interface.clone()),
         receive_dir.clone(),
     );
-    let Receiving {
+    drop(held);
+    let Some(Receiving {
         done,
         attempt,
         mine,
         mut cancel,
-    } = match begun {
-        Begun::Now(receiving) => receiving,
-        Begun::Canceled => {
-            refuse(&mut writer, Refusal::Canceled).await;
-            discard(staging).await;
-            core.finish_transfer(&id, Outcome::Canceled, None);
-            return;
-        }
-        Begun::Overtaken => return,
+    }) = receiving
+    else {
+        // The user canceled it while its files were being prepared.
+        refuse(&mut writer, Refusal::Canceled).await;
+        discard(staging).await;
+        core.finish_transfer(&id, Outcome::Canceled, None);
+        return;
     };
     let Some(offsets) = offsets else {
         // Listed first, so this computer's user sees why nothing arrived.
         disk_full(&core, &id, mine, &mut writer, None, staging).await;
         return;
     };
-    if writer.send(&Message::Accept).await.is_err() || writer.send_blob(&offsets).await.is_err() {
-        core.fail_receive(&id, mine, TransferFailure::Lost);
+    let accepted = match writer.send(&Message::Accept).await {
+        Ok(()) => writer.send_blob(&offsets).await,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = accepted {
+        let problem = RetryView {
+            attempt: 0,
+            reason: RetryReason::Lost,
+            path: Some(kind),
+            interface,
+            detail: Some(error.to_string()),
+        };
+        core.await_resume(&id, mine, problem);
         return;
     }
 
@@ -290,6 +298,10 @@ pub(super) async fn run(
                     disk_full(&core, &id, mine, &mut writer, None, staging).await;
                     return;
                 }
+                let _held = gate.lock().await;
+                if superseded() {
+                    return;
+                }
                 let placed = {
                     let (plan, staging, receive_dir) =
                         (plan.clone(), staging.clone(), receive_dir.clone());
@@ -297,8 +309,8 @@ pub(super) async fn run(
                 };
                 match placed {
                     Ok(Ok(saved)) => {
-                        let _ = writer.send(&Message::Finished).await;
                         core.finish_transfer(&id, Outcome::Done, Some(saved));
+                        let _ = writer.send(&Message::Finished).await;
                     }
                     Ok(Err(Placing::Incomplete)) => {
                         core.fail_receive(&id, mine, TransferFailure::Lost);
@@ -343,11 +355,17 @@ async fn disk_full(
     staging: PathBuf,
 ) {
     drop(current);
-    if core.owns_receive(id, mine) {
+    // Recorded first: from then on a retry is refused, so none needs the
+    // files that go last, which can take long.
+    let recorded = core.fail_receive(id, mine, TransferFailure::Disk);
+    let reason = match recorded {
+        Some(Outcome::Canceled) => Refusal::Canceled,
+        _ => Refusal::Disk,
+    };
+    refuse(writer, reason).await;
+    if recorded.is_some() {
         discard(staging).await;
     }
-    core.fail_receive(id, mine, TransferFailure::Disk);
-    refuse(writer, Refusal::Disk).await;
 }
 
 async fn discard(staging: PathBuf) {
@@ -517,26 +535,25 @@ impl Core {
         });
     }
 
-    /// Whether receive `id` still belongs to connection `mine`.
-    fn owns_receive(&self, id: &str, mine: u64) -> bool {
-        self.state
-            .lock()
-            .transfer_mut(id)
-            .is_some_and(|transfer| transfer.attempt.load(Ordering::Relaxed) == mine)
+    /// Held while receive `id`'s files are prepared or put in place.
+    fn receive_gate(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut gates = self.receive_gates.lock();
+        gates.retain(|_, gate| Arc::strong_count(gate) > 1);
+        gates.entry(id.to_owned()).or_default().clone()
     }
 
     /// Records that receive `id` failed on connection `mine`, unless a newer
-    /// one has taken it over.
-    fn fail_receive(&self, id: &str, mine: u64, failure: TransferFailure) {
+    /// one has taken it over; answers what was recorded.
+    fn fail_receive(&self, id: &str, mine: u64, failure: TransferFailure) -> Option<Outcome> {
         self.finish_if(
             id,
             |transfer| transfer.attempt.load(Ordering::Relaxed) == mine,
             Outcome::Failed(failure),
             None,
-        );
+        )
     }
 
-    fn prior_receive(&self, id: &str, peer: &DeviceId) -> Prior {
+    fn prior_receive(&self, id: &str, peer: &DeviceId, arrived: u64) -> Prior {
         let state = self.state.lock();
         if state.canceled.contains(id) {
             return Prior::Refuse(Refusal::Canceled);
@@ -551,12 +568,13 @@ impl Core {
                 Prior::Refuse(Refusal::Disk)
             }
             Some((TransferState::Done, _)) => Prior::AlreadyDone,
+            Some(_) if known.is_some_and(|transfer| transfer.arrived > arrived) => Prior::Overtaken,
             Some(_) => Prior::Fresh,
         }
     }
 
     /// Starts (or resumes) receiving transfer `id` on the connection whose
-    /// offer was the `arrived`th thing to happen.
+    /// offer came at serial `arrived`, unless the user canceled it meanwhile.
     #[expect(
         clippy::too_many_arguments,
         reason = "the offer's fields, each distinct"
@@ -572,16 +590,13 @@ impl Core {
         already: u64,
         (kind, interface): (PathKind, Option<String>),
         receive_dir: PathBuf,
-    ) -> Begun {
+    ) -> Option<Receiving> {
         let mut state = self.state.lock();
         let now = Instant::now();
         if state.canceled.contains(id) {
-            return Begun::Canceled;
+            return None;
         }
         if let Some(transfer) = state.transfer_mut(id) {
-            if transfer.arrived > arrived {
-                return Begun::Overtaken;
-            }
             transfer.arrived = arrived;
             transfer.state = TransferState::Running;
             transfer.path = Some(kind);
@@ -600,7 +615,7 @@ impl Core {
             };
             drop(state);
             self.changed();
-            return Begun::Now(receiving);
+            return Some(receiving);
         }
         let peer_name = state
             .paired(peer)
@@ -638,7 +653,7 @@ impl Core {
         state.add_transfer(transfer);
         drop(state);
         self.changed();
-        Begun::Now(receiving)
+        Some(receiving)
     }
 }
 
