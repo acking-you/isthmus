@@ -330,6 +330,7 @@
   "addressAdd": "Add by address",
   "addressTitle": "Add a device by address",
   "addressHint": "For a network where the two do not find each other. The other computer shows its addresses on its Devices page, under This device.",
+  "addressBusy": "Another pairing is under way on the Devices page. Close this to see it.",
   "devicesNearbyNone": "Looking for Isthmus on other computers. Open it on the other computer: the two need to share a network, or be joined by a cable, such as a USB Ethernet adapter on your KVM cabled to the other computer.",
   "peerConnectedVia": "Connected · {path}",
   "@peerConnectedVia": {"placeholders": {"path": {"type": "String"}}},

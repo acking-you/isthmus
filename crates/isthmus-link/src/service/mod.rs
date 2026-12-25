@@ -308,6 +308,8 @@ struct Transfer {
     /// the old connection's drop was noticed bumps it, and the old one
     /// stops at its next frame.
     attempt: Arc<AtomicU64>,
+    /// Receiving: when that connection's offer came, by serial.
+    arrived: u64,
 }
 
 /// How a transfer ended.
@@ -394,9 +396,17 @@ impl LinkService {
         let mut receive_dirs = vec![core.receive_dir()];
         receive_dirs.extend(core.state.lock().settings.former_receive_dirs.clone());
         // One task each: a server that is gone holds up no other folder.
+        // Listing the current one also makes macOS ask for access to it now,
+        // while the user is at this computer, not when a file arrives.
         for (position, dir) in receive_dirs.iter().cloned().enumerate() {
+            let core = core.clone();
             runtime.spawn_blocking(move || match position {
-                0 => prepare_receive_dir(&dir),
+                0 => {
+                    if let Err(error) = core.make_default_dir(&dir) {
+                        warn!(dir = %dir.display(), %error, "the receive folder cannot be created");
+                    }
+                    sweep_staging(&dir, STALE_STAGING);
+                }
                 _ => sweep_staging(&dir, STALE_STAGING),
             });
         }
@@ -604,6 +614,7 @@ impl LinkService {
             speed: 0,
             sample: (Instant::now(), 0),
             attempt: Arc::new(AtomicU64::new(0)),
+            arrived: 0,
         };
         let done = transfer.done.clone();
         core.state.lock().add_transfer(transfer);
@@ -788,7 +799,7 @@ impl LinkService {
         let result = match &target {
             Some(path) if path != &receive_dir => platform::reveal(path),
             _ => {
-                let _ = std::fs::create_dir_all(&receive_dir);
+                let _ = self.core.make_default_dir(&receive_dir);
                 platform::open_folder(&receive_dir)
             }
         };
@@ -956,6 +967,16 @@ impl Core {
             .receive_dir
             .clone()
             .unwrap_or_else(|| self.default_receive_dir.clone())
+    }
+
+    /// Creates `dir` if it is the default receive folder. One the user chose
+    /// is theirs to bring back when it is gone: made here, it could end up
+    /// under the mount point of a drive that is away.
+    fn make_default_dir(&self, dir: &Path) -> std::io::Result<()> {
+        if dir != self.default_receive_dir {
+            return Ok(());
+        }
+        std::fs::create_dir_all(dir)
     }
 
     /// Where transfer `id` stages and lands: the folder it started in, or
@@ -1451,9 +1472,24 @@ impl Core {
     /// that whatever broke meanwhile, and its partial files go, unless they
     /// had all arrived.
     fn finish_transfer(&self, id: &str, outcome: Outcome, saved_to: Option<PathBuf>) {
+        self.finish_if(id, |_| true, outcome, saved_to);
+    }
+
+    /// [`Self::finish_transfer`], if the transfer is as `expected` when it
+    /// is recorded.
+    fn finish_if(
+        &self,
+        id: &str,
+        expected: impl FnOnce(&Transfer) -> bool,
+        outcome: Outcome,
+        saved_to: Option<PathBuf>,
+    ) {
         // One lock throughout, so a cancel comes before this or finds the
         // transfer finished.
         let mut state = self.state.lock();
+        if !state.transfer_mut(id).is_some_and(|it| expected(it)) {
+            return;
+        }
         let outcome = match outcome {
             Outcome::Failed(_) if state.canceled.contains(id) => Outcome::Canceled,
             outcome => outcome,
@@ -1869,18 +1905,6 @@ async fn discovered(core: Arc<Core>, mut events: mpsc::UnboundedReceiver<Discove
             },
         }
     }
-}
-
-/// Creates the receive folder and lists it once, so macOS asks for access
-/// to Downloads now, while the user is at this computer, rather than when
-/// the first file arrives; and removes staging folders that no transfer
-/// will come back to.
-fn prepare_receive_dir(dir: &Path) {
-    if let Err(error) = std::fs::create_dir_all(dir) {
-        warn!(dir = %dir.display(), %error, "the receive folder cannot be created");
-        return;
-    }
-    sweep_staging(dir, STALE_STAGING);
 }
 
 /// Removes the staging folders in `dir` untouched for `age`.

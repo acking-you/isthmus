@@ -65,6 +65,16 @@ struct Receiving {
     cancel: tokio::sync::watch::Receiver<bool>,
 }
 
+/// How taking up an offer went.
+enum Begun {
+    Now(Receiving),
+    /// The user canceled it while its files were being prepared.
+    Canceled,
+    /// A connection made later has it: preparing took so long, on a folder
+    /// that did not answer, that the sender tried again.
+    Overtaken,
+}
+
 /// The file being written.
 struct Current {
     file: BufWriter<tokio::fs::File>,
@@ -84,6 +94,7 @@ pub(super) async fn run(
         Ok(Message::Offer { id, files, total }) => (id, files, total),
         _ => return,
     };
+    let arrived = core.next_serial();
     let Ok(entries) = reader.blob::<Vec<Entry>>(MAX_BLOB).await else {
         return;
     };
@@ -112,8 +123,13 @@ pub(super) async fn run(
     let receive_dir = core.receive_dir_of(&id);
     let staging = files::staging_dir(&receive_dir, &id);
     let prepared = {
-        let (plan, staging) = (plan.clone(), staging.clone());
-        tokio::task::spawn_blocking(move || plan.prepare(&staging)).await
+        let (core, plan) = (core.clone(), plan.clone());
+        let (receive_dir, staging) = (receive_dir.clone(), staging.clone());
+        tokio::task::spawn_blocking(move || {
+            core.make_default_dir(&receive_dir)?;
+            plan.prepare(&staging)
+        })
+        .await
     };
     let offsets = match prepared {
         Ok(Ok(offsets)) => Some(offsets),
@@ -130,8 +146,9 @@ pub(super) async fn run(
         .map(|(entry, offset)| (*offset).min(entry.size))
         .sum();
     let name = files::summary_name(&plan.entries);
-    let receiving = core.begin_receive(
+    let begun = core.begin_receive(
         &id,
+        arrived,
         &peer,
         name,
         files,
@@ -140,26 +157,28 @@ pub(super) async fn run(
         (kind, interface.clone()),
         receive_dir.clone(),
     );
-    let Some(Receiving {
+    let Receiving {
         done,
         attempt,
         mine,
         mut cancel,
-    }) = receiving
-    else {
-        // The user canceled it while its files were being prepared.
-        refuse(&mut writer, Refusal::Canceled).await;
-        discard(staging).await;
-        core.finish_transfer(&id, Outcome::Canceled, None);
-        return;
+    } = match begun {
+        Begun::Now(receiving) => receiving,
+        Begun::Canceled => {
+            refuse(&mut writer, Refusal::Canceled).await;
+            discard(staging).await;
+            core.finish_transfer(&id, Outcome::Canceled, None);
+            return;
+        }
+        Begun::Overtaken => return,
     };
     let Some(offsets) = offsets else {
         // Listed first, so this computer's user sees why nothing arrived.
-        disk_full(&core, &id, &mut writer, None, staging).await;
+        disk_full(&core, &id, mine, &mut writer, None, staging).await;
         return;
     };
     if writer.send(&Message::Accept).await.is_err() || writer.send_blob(&offsets).await.is_err() {
-        core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
+        core.fail_receive(&id, mine, TransferFailure::Lost);
         return;
     }
 
@@ -217,16 +236,16 @@ pub(super) async fn run(
         match frame {
             Frame::Data(bytes) => {
                 let Some(open) = current.as_mut() else {
-                    core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
+                    core.fail_receive(&id, mine, TransferFailure::Lost);
                     return;
                 };
                 let len = bytes.len() as u64;
                 if len > open.remaining {
-                    core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
+                    core.fail_receive(&id, mine, TransferFailure::Lost);
                     return;
                 }
                 if open.file.write_all(bytes).await.is_err() {
-                    disk_full(&core, &id, &mut writer, current.take(), staging).await;
+                    disk_full(&core, &id, mine, &mut writer, current.take(), staging).await;
                     return;
                 }
                 open.remaining -= len;
@@ -237,7 +256,7 @@ pub(super) async fn run(
                 if let Some(open) = current.take()
                     && close(open).await.is_err()
                 {
-                    disk_full(&core, &id, &mut writer, None, staging).await;
+                    disk_full(&core, &id, mine, &mut writer, None, staging).await;
                     return;
                 }
                 let index = usize::try_from(index).unwrap_or(usize::MAX);
@@ -248,7 +267,7 @@ pub(super) async fn run(
                     .zip(offsets.get(index))
                     .filter(|((entry, _), expected)| !entry.dir && **expected == offset);
                 let Some(((entry, relative), _)) = target else {
-                    core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
+                    core.fail_receive(&id, mine, TransferFailure::Lost);
                     return;
                 };
                 match open_at(&staging.join(relative), offset).await {
@@ -259,7 +278,7 @@ pub(super) async fn run(
                         });
                     }
                     Err(_) => {
-                        disk_full(&core, &id, &mut writer, None, staging).await;
+                        disk_full(&core, &id, mine, &mut writer, None, staging).await;
                         return;
                     }
                 }
@@ -268,7 +287,7 @@ pub(super) async fn run(
                 if let Some(open) = current.take()
                     && close(open).await.is_err()
                 {
-                    disk_full(&core, &id, &mut writer, None, staging).await;
+                    disk_full(&core, &id, mine, &mut writer, None, staging).await;
                     return;
                 }
                 let placed = {
@@ -282,14 +301,14 @@ pub(super) async fn run(
                         core.finish_transfer(&id, Outcome::Done, Some(saved));
                     }
                     Ok(Err(Placing::Incomplete)) => {
-                        core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
+                        core.fail_receive(&id, mine, TransferFailure::Lost);
                     }
                     Ok(Err(Placing::Disk(error))) => {
                         warn!(%error, "could not put the received files in place");
-                        disk_full(&core, &id, &mut writer, None, staging).await;
+                        disk_full(&core, &id, mine, &mut writer, None, staging).await;
                     }
                     Err(_) => {
-                        disk_full(&core, &id, &mut writer, None, staging).await;
+                        disk_full(&core, &id, mine, &mut writer, None, staging).await;
                     }
                 }
                 return;
@@ -297,11 +316,11 @@ pub(super) async fn run(
             Frame::Message(Message::Cancel) => {
                 drop(current);
                 discard(staging).await;
-                core.finish_transfer(&id, Outcome::Failed(TransferFailure::CanceledByPeer), None);
+                core.fail_receive(&id, mine, TransferFailure::CanceledByPeer);
                 return;
             }
             Frame::Message(_) => {
-                core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
+                core.fail_receive(&id, mine, TransferFailure::Lost);
                 return;
             }
         }
@@ -313,18 +332,22 @@ async fn refuse(writer: &mut Writer, reason: Refusal) {
 }
 
 /// The receiver cannot write: tell the sender, free the space the partial
-/// files took, and fail.
+/// files took, and fail. Once a newer connection has the transfer, only its
+/// own sender is told.
 async fn disk_full(
     core: &Core,
     id: &str,
+    mine: u64,
     writer: &mut Writer,
     current: Option<Current>,
     staging: PathBuf,
 ) {
     drop(current);
+    if core.owns_receive(id, mine) {
+        discard(staging).await;
+    }
+    core.fail_receive(id, mine, TransferFailure::Disk);
     refuse(writer, Refusal::Disk).await;
-    discard(staging).await;
-    core.finish_transfer(id, Outcome::Failed(TransferFailure::Disk), None);
 }
 
 async fn discard(staging: PathBuf) {
@@ -373,7 +396,12 @@ impl Plan {
     /// Creates the staging tree and answers how many bytes of each entry it
     /// already holds; a file longer than offered starts again.
     fn prepare(&self, staging: &Path) -> std::io::Result<Vec<u64>> {
-        std::fs::create_dir_all(staging)?;
+        // The staging folder alone: a receive folder that is gone, perhaps a
+        // drive not mounted now, is not made up in its place.
+        match std::fs::create_dir(staging) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => return Err(error),
+            _ => {}
+        }
         let mut offsets = Vec::with_capacity(self.entries.len());
         for (entry, relative) in self.entries.iter().zip(&self.relative) {
             let path = staging.join(relative);
@@ -476,16 +504,36 @@ impl Core {
         let id = id.to_owned();
         self.handle.spawn(async move {
             tokio::time::sleep(RESUME_WAIT).await;
-            let still_waiting = core.state.lock().transfers.iter().any(|transfer| {
-                transfer.id == id
-                    && transfer.direction == Direction::Receive
-                    && transfer.state == TransferState::Retrying
-                    && transfer.attempt.load(Ordering::Relaxed) == attempt
-            });
-            if still_waiting {
-                core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
-            }
+            core.finish_if(
+                &id,
+                |transfer| {
+                    transfer.direction == Direction::Receive
+                        && transfer.state == TransferState::Retrying
+                        && transfer.attempt.load(Ordering::Relaxed) == attempt
+                },
+                Outcome::Failed(TransferFailure::Lost),
+                None,
+            );
         });
+    }
+
+    /// Whether receive `id` still belongs to connection `mine`.
+    fn owns_receive(&self, id: &str, mine: u64) -> bool {
+        self.state
+            .lock()
+            .transfer_mut(id)
+            .is_some_and(|transfer| transfer.attempt.load(Ordering::Relaxed) == mine)
+    }
+
+    /// Records that receive `id` failed on connection `mine`, unless a newer
+    /// one has taken it over.
+    fn fail_receive(&self, id: &str, mine: u64, failure: TransferFailure) {
+        self.finish_if(
+            id,
+            |transfer| transfer.attempt.load(Ordering::Relaxed) == mine,
+            Outcome::Failed(failure),
+            None,
+        );
     }
 
     fn prior_receive(&self, id: &str, peer: &DeviceId) -> Prior {
@@ -507,8 +555,8 @@ impl Core {
         }
     }
 
-    /// Starts (or resumes) receiving transfer `id`, unless the user canceled
-    /// it meanwhile.
+    /// Starts (or resumes) receiving transfer `id` on the connection whose
+    /// offer was the `arrived`th thing to happen.
     #[expect(
         clippy::too_many_arguments,
         reason = "the offer's fields, each distinct"
@@ -516,6 +564,7 @@ impl Core {
     fn begin_receive(
         &self,
         id: &str,
+        arrived: u64,
         peer: &DeviceId,
         name: String,
         files: u32,
@@ -523,13 +572,17 @@ impl Core {
         already: u64,
         (kind, interface): (PathKind, Option<String>),
         receive_dir: PathBuf,
-    ) -> Option<Receiving> {
+    ) -> Begun {
         let mut state = self.state.lock();
         let now = Instant::now();
         if state.canceled.contains(id) {
-            return None;
+            return Begun::Canceled;
         }
         if let Some(transfer) = state.transfer_mut(id) {
+            if transfer.arrived > arrived {
+                return Begun::Overtaken;
+            }
+            transfer.arrived = arrived;
             transfer.state = TransferState::Running;
             transfer.path = Some(kind);
             transfer.interface = interface;
@@ -547,7 +600,7 @@ impl Core {
             };
             drop(state);
             self.changed();
-            return Some(receiving);
+            return Begun::Now(receiving);
         }
         let peer_name = state
             .paired(peer)
@@ -574,6 +627,7 @@ impl Core {
             speed: 0,
             sample: (now, already),
             attempt: Arc::new(AtomicU64::new(1)),
+            arrived,
         };
         let receiving = Receiving {
             done: transfer.done.clone(),
@@ -584,7 +638,7 @@ impl Core {
         state.add_transfer(transfer);
         drop(state);
         self.changed();
-        Some(receiving)
+        Begun::Now(receiving)
     }
 }
 
@@ -637,6 +691,7 @@ mod tests {
     fn place_moves_only_complete_transfers() {
         let scratch = ScratchDir::new("place");
         let receive = scratch.path().join("in");
+        std::fs::create_dir(&receive).unwrap();
         let staging = files::staging_dir(&receive, ID);
         let plan = Plan::new(ID, vec![entry("a.txt", 3, false), entry("b.txt", 1, false)]).unwrap();
         plan.prepare(&staging).unwrap();

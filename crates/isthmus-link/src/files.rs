@@ -244,7 +244,8 @@ pub fn staging_dir(receive_dir: &Path, id: &str) -> PathBuf {
 /// Whether `dir`, just chosen for received files, can take them: an
 /// existing folder named by its full path, in which a staging folder can be
 /// made and a file moved out of it into place. The root of a Windows drive
-/// often allows the first alone. What is made to find out is removed again.
+/// often allows the first alone. What is made to find out is removed again
+/// where the folder allows it.
 pub fn check_receive_dir(dir: &Path) -> std::io::Result<()> {
     if !dir.is_absolute() {
         return Err(std::io::ErrorKind::InvalidInput.into());

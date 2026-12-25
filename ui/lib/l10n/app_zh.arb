@@ -310,6 +310,7 @@
   "addressAdd": "按地址添加",
   "addressTitle": "按地址添加设备",
   "addressHint": "用于两台电脑互相发现不了的网络。另一台电脑的地址显示在它的“设备”页的“本机”卡片里。",
+  "addressBusy": "“设备”页上正有另一次配对，关掉这个窗口就能看到。",
   "devicesNearbyNone": "正在寻找其他电脑上的 Isthmus。请在另一台电脑上打开它：两台需在同一个网络里，或用网线直接相连，比如插在 KVM 上的 USB 网卡，网线接到另一台电脑。",
   "peerConnectedVia": "已连接 · {path}",
   "peerOffline": "离线",

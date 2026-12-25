@@ -512,7 +512,6 @@ fn a_chosen_receive_folder_takes_what_is_sent_next() {
 
     // The folder goes away, as with a drive unplugged: both users hear why.
     std::fs::remove_dir_all(&chosen).unwrap();
-    std::fs::write(&chosen, b"").unwrap();
     let third = a.service.send(&b_id, vec![note]).unwrap();
     for node in [&a, &b] {
         node.wait("the disk failure", |s| {
@@ -521,6 +520,8 @@ fn a_chosen_receive_folder_takes_what_is_sent_next() {
                 .any(|t| t.id == third && t.failure == Some(TransferFailure::Disk))
         });
     }
+
+    assert!(!chosen.exists(), "the folder was made up in its place");
 
     b.service.set_receive_dir(None).unwrap();
     let status = b.service.status();

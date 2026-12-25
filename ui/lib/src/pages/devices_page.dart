@@ -213,9 +213,9 @@ class _AddressDialogState extends State<_AddressDialog> {
 
   /// The address to pair with, or null while the text is none or another
   /// pairing, perhaps one just asked for from there, is still going.
-  String? get _ready => widget.link.status?.pairing?.stage.finished == false
-      ? null
-      : parseDeviceAddress(_address.text);
+  String? get _ready => _busy ? null : parseDeviceAddress(_address.text);
+
+  bool get _busy => widget.link.status?.pairing?.stage.finished == false;
 
   void _submit() {
     final address = _ready;
@@ -241,7 +241,11 @@ class _AddressDialogState extends State<_AddressDialog> {
               onSubmitted: (_) => _submit(),
             ),
             const SizedBox(height: 10),
-            _Quiet(l10n.addressHint),
+            ListenableBuilder(
+              listenable: widget.link,
+              builder: (context, _) =>
+                  _Quiet(_busy ? l10n.addressBusy : l10n.addressHint),
+            ),
           ],
         ),
       ),
