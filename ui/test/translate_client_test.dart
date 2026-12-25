@@ -85,6 +85,24 @@ void main() {
           await request.response.close();
         };
 
+    Future<void> Function(HttpRequest) whole(String state, Object part) =>
+        (request) async {
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            jsonEncode({
+              'status': state,
+              'output': [
+                {
+                  'content': [part],
+                },
+              ],
+            }),
+          );
+          await request.response.close();
+        };
+    const text = {'type': 'output_text', 'text': 'half'};
+    const refusal = {'type': 'refusal', 'refusal': 'I cannot help with that'};
+
     for (final (answer, kind) in [
       (status(401), TranslateFailureKind.badKey),
       (status(404), TranslateFailureKind.noResponses),
@@ -105,9 +123,19 @@ void main() {
         ]),
         TranslateFailureKind.truncated,
       ),
+      // Not streamed, the same endings hold.
+      (whole('incomplete', text), TranslateFailureKind.truncated),
+      (whole('completed', refusal), TranslateFailureKind.refused),
     ]) {
       expect((await failure(answer)).kind, kind);
     }
+    final url = await _serve(whole('completed', text));
+    expect(
+      await const IoTranslateClient()
+          .translate(TranslateRequest(url: url, body: const {}))
+          .toList(),
+      ['half'],
+    );
   });
 
   /// A redirect must not carry the user's text or key to a server they did

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
@@ -223,7 +224,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.height, greaterThan(100));
 
+    // The user types at once: the box has the keyboard without a click.
     final input = find.byKey(const Key('popup-input'));
+    final box = find.descendant(of: input, matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(box).focusNode.hasPrimaryFocus, isTrue);
     await tester.showKeyboard(input);
     tester.testTextInput.updateEditingValue(
       const TextEditingValue(
@@ -248,6 +252,58 @@ void main() {
     expect(host.calls.last, 'close');
     expect(find.textContaining('Hello'), findsNothing);
   });
+
+  /// The copy keys take the whole translation without a selection, and in
+  /// the input box what is selected there. Text half as large again leaves
+  /// every button on the plate.
+  testWidgets('the copy keys copy the translation, or cut from the box', (
+    tester,
+  ) async {
+    final copied = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final api = FakeIsthmusApi();
+    final client = FakeTranslateClient()..always = '好';
+    final host = FakePopupHost();
+    await _pumpPopup(tester, api, client, host);
+    Future<void> chord(LogicalKeyboardKey key) async {
+      final modifier =
+          debugDefaultTargetPlatformOverride == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+    }
+
+    host.open(
+      const PopupRequest(text: 'fine', editable: true, locale: Locale('en')),
+    );
+    await tester.pumpAndSettle();
+    await chord(LogicalKeyboardKey.keyC);
+    expect(copied, ['好']);
+    expect(find.byKey(const Key('popup-replace')), findsOneWidget);
+
+    host.open(const PopupRequest(knownEmpty: true, locale: Locale('en')));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const Key('popup-input'));
+    await tester.enterText(input, 'draft');
+    await chord(LogicalKeyboardKey.keyA);
+    await chord(LogicalKeyboardKey.keyX);
+    expect(copied, ['好', 'draft']);
+    expect(find.text('draft'), findsNothing);
+  }, variant: TargetPlatformVariant.desktop());
 
   /// The app whose shortcut the popup takes is asked about once, and gets
   /// it back when the user says so.

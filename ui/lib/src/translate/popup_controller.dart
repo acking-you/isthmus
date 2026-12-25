@@ -460,11 +460,11 @@ class PopupController extends ChangeNotifier {
   }
 
   Future<void> _receive(int run, Translation next) async {
+    final done = _streaming = Completer<void>();
     _slowTimer = Timer(patience, () {
       slow = true;
       _notify();
     });
-    final done = _streaming = Completer<void>();
     _stream = client
         .translate(next.request, proxy: _proxy)
         .listen(

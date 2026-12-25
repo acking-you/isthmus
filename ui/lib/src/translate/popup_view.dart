@@ -70,8 +70,8 @@ class _PopupViewState extends State<PopupView> {
       if (_popup.session != _session) {
         _session = _popup.session;
         _menu = false;
-        _selected = '';
       }
+      if (_popup.output.isEmpty) _selected = '';
       if (_popup.phase != PopupPhase.input && !_focus.hasFocus) {
         _focus.requestFocus();
       }
@@ -130,11 +130,13 @@ class _PopupViewState extends State<PopupView> {
       },
       child: Actions(
         // The copy keys reach this from the plate and from the translation:
-        // its selection when there is one, and otherwise all of it.
+        // its selection when there is one, and otherwise all of it. The
+        // input box copies and cuts for itself.
         actions: {
-          CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
-            onInvoke: (_) => _copy(),
-          ),
+          if (_popup.phase != PopupPhase.input)
+            CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
+              onInvoke: (_) => _copy(),
+            ),
         },
         child: Focus(
           focusNode: _focus,
@@ -659,6 +661,7 @@ class _Input extends StatefulWidget {
 
 class _InputState extends State<_Input> {
   final _text = TextEditingController();
+  final _focus = FocusNode(debugLabel: 'translator input');
 
   PopupController get _popup => widget.popup;
   bool get _empty => _text.text.trim().isEmpty;
@@ -670,11 +673,15 @@ class _InputState extends State<_Input> {
     // Stopped while waiting: the text is still what the user typed.
     _text.text = _popup.source;
     _text.addListener(() => setState(() {}));
+    // Asked for rather than an autofocus, which leaves the keyboard with
+    // the plate around it.
+    _focus.requestFocus();
   }
 
   @override
   void dispose() {
     _text.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -724,7 +731,7 @@ class _InputState extends State<_Input> {
             child: TextField(
               key: const Key('popup-input'),
               controller: _text,
-              autofocus: true,
+              focusNode: _focus,
               minLines: 3,
               maxLines: 8,
               style: theme.textTheme.bodyMedium,
@@ -1242,6 +1249,10 @@ class _ActionsState extends State<_Actions> {
   }
 }
 
+/// Whether the text is so large that the actions need a line of their own.
+bool _crowded(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(1) > 1.1;
+
 /// A button's words with its keys beside them.
 class _Keyed extends StatelessWidget {
   const _Keyed({required this.label, required this.keys});
@@ -1254,7 +1265,7 @@ class _Keyed extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Flexible(child: Text(label, maxLines: 1)),
-      if (keys.isNotEmpty) ...[
+      if (keys.isNotEmpty && !_crowded(context)) ...[
         const SizedBox(width: 8),
         Opacity(
           opacity: 0.7,
@@ -1281,48 +1292,68 @@ class _Foot extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final (label, color) = _service(l10n, scheme);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Tooltip(
-                message: l10n.translateServiceHint,
-                child: InkWell(
-                  key: const Key('popup-service'),
-                  mouseCursor: clickable,
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: popup.openSettings,
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        StatusDot(color: color),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 11.5,
-                              color: quietText(scheme),
-                            ),
-                          ),
-                        ),
-                      ],
+    final service = Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Tooltip(
+        message: l10n.translateServiceHint,
+        child: InkWell(
+          key: const Key('popup-service'),
+          mouseCursor: clickable,
+          borderRadius: BorderRadius.circular(999),
+          onTap: popup.openSettings,
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                StatusDot(color: color),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11.5,
+                      color: quietText(scheme),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
-          for (final action in actions) ...[const SizedBox(width: 6), action],
-        ],
+        ),
       ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      child: _crowded(context)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                service,
+                if (actions.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: actions,
+                    ),
+                  ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: service),
+                for (final action in actions) ...[
+                  const SizedBox(width: 6),
+                  action,
+                ],
+              ],
+            ),
     );
   }
 

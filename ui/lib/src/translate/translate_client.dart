@@ -98,13 +98,23 @@ class IoTranslateClient implements TranslateClient {
     TranslateRequest request, {
     UpdateProxy proxy = const UpdateProxy.environment(),
   }) {
-    final client = _client(request.url, proxy);
+    HttpClient? client;
     late final StreamController<String> controller;
     var cancelled = false;
     controller = StreamController(
       onListen: () async {
         try {
-          await _run(client, request, (text) {
+          final HttpClient connection;
+          try {
+            connection = client = _client(request.url, proxy);
+          } on FormatException {
+            // The proxy's address is not one: nothing can be reached.
+            throw TranslateFailure(
+              TranslateFailureKind.network,
+              host: _host(request.url),
+            );
+          }
+          await _run(connection, request, (text) {
             if (!cancelled) controller.add(text);
           });
         } catch (error, stack) {
@@ -112,13 +122,13 @@ class IoTranslateClient implements TranslateClient {
             controller.addError(_failure(error, request.url), stack);
           }
         } finally {
-          client.close(force: true);
+          client?.close(force: true);
           unawaited(controller.close());
         }
       },
       onCancel: () {
         cancelled = true;
-        client.close(force: true);
+        client?.close(force: true);
       },
     );
     return controller.stream;
@@ -151,9 +161,8 @@ class IoTranslateClient implements TranslateClient {
       // Asked to stream, it answered in one piece all the same.
       final answer = jsonDecode(await _read(response).timeout(silence));
       final text = _outputText(answer);
-      if (text.isEmpty) throw _noResponses(request.url);
-      onText(text);
-      return;
+      if (text.isNotEmpty) onText(text);
+      return _end(answer, request.url, wrote: text.isNotEmpty);
     }
     if (type != 'text/event-stream') throw _noResponses(request.url);
     await _events(response.timeout(silence), request.url, onText);
@@ -181,29 +190,54 @@ class IoTranslateClient implements TranslateClient {
       }
       if (event is! Map) continue;
       switch (event['type']) {
-        case 'response.output_text.delta' || 'response.refusal.delta':
+        case 'response.output_text.delta':
           if (event['delta'] case final String delta) write(delta);
-        case 'response.completed':
-          if (!wrote) write(_outputText(event['response']));
-          if (wrote) return;
-          throw TranslateFailure(
-            TranslateFailureKind.refused,
-            host: _host(url),
+        case 'response.completed' || 'response.incomplete' || 'response.failed':
+          final response = event['response'];
+          if (!wrote) write(_outputText(response));
+          return _end(
+            response,
+            url,
+            wrote: wrote,
+            status: '${event['type']}'.substring('response.'.length),
           );
-        case 'response.incomplete':
-          if (!wrote) write(_outputText(event['response']));
-          throw TranslateFailure(
-            TranslateFailureKind.truncated,
-            host: _host(url),
-          );
-        case 'response.failed':
-          throw _reported(_map(event['response'])['error'], url);
         case 'error':
           throw _reported(event['error'] ?? event, url);
       }
     }
     // Without the closing event the text may stop in the middle.
     throw TranslateFailure(TranslateFailureKind.network, host: _host(url));
+  }
+
+  /// Returns when [response], a `Response` object that will not change any
+  /// more, is a whole translation of which something was written, and says
+  /// what is wrong with it otherwise.
+  static void _end(
+    Object? response,
+    Uri url, {
+    required bool wrote,
+    String? status,
+  }) {
+    final fields = _map(response);
+    final refusal = _refusalText(response);
+    switch (status ?? fields['status']) {
+      case 'failed' || 'cancelled':
+        throw _reported(fields['error'], url);
+      case _ when refusal.isNotEmpty:
+        throw _reported(refusal, url);
+      case 'incomplete':
+        throw TranslateFailure(
+          TranslateFailureKind.truncated,
+          host: _host(url),
+        );
+      // A service that leaves the state out has said all it has to say.
+      case 'completed' || null when wrote:
+        return;
+      case 'completed':
+        throw TranslateFailure(TranslateFailureKind.refused, host: _host(url));
+      default:
+        throw _noResponses(url);
+    }
   }
 
   @override
@@ -337,15 +371,21 @@ TranslateFailure _noResponses(Uri url, [int? status]) => TranslateFailure(
 );
 
 /// Everything a `Response` object says, for a service that does not stream.
-String _outputText(Object? response) {
+String _outputText(Object? response) => _parts(response, 'output_text', 'text');
+
+/// The model's own words for not translating the text.
+String _refusalText(Object? response) =>
+    _parts(response, 'refusal', 'refusal').trim();
+
+String _parts(Object? response, String type, String field) {
   final text = StringBuffer();
   final output = _map(response)['output'];
   for (final item in output is List ? output : const <Object?>[]) {
     final content = _map(item)['content'];
     for (final part in content is List ? content : const <Object?>[]) {
-      if (part case {'type': 'output_text', 'text': final String piece}) {
-        text.write(piece);
-      }
+      final fields = _map(part);
+      if (fields['type'] != type) continue;
+      if (fields[field] case final String piece) text.write(piece);
     }
   }
   return '$text';

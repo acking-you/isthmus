@@ -275,7 +275,10 @@ class _PopupCardState extends State<_PopupCard> {
     if (_refused case final refused?) {
       return refused.keys == null
           ? l10n.translateKeyUnusable
-          : l10n.translateNeedsModifier(refused.keys!);
+          : l10n.translateNeedsModifier(
+              refused.keys!,
+              macShortcuts ? 'Command' : 'Win',
+            );
     }
     if (!settings.enabled || _recording) return null;
     if (_store.shortcut == ShortcutState.taken) {

@@ -108,16 +108,21 @@ class TranslateStore extends ChangeNotifier {
             before.settings.customUrl != next.settings.customUrl ||
             before.settings.customModel != next.settings.customModel ||
             before.settings.liftgateModel != next.settings.liftgateModel ||
+            before.keySaved != next.keySaved ||
             before.liftgate != next.liftgate)) {
-      _tests++;
-      test = ServiceTest.none;
-      testFailure = null;
+      _forgetTest();
     }
     if (before?.liftgate != next.liftgate && gateway != GatewayState.starting) {
       gateway = GatewayState.unknown;
     }
     _notify();
     _configure();
+  }
+
+  void _forgetTest() {
+    _tests++;
+    test = ServiceTest.none;
+    testFailure = null;
   }
 
   /// Asks the gateway whether it is there; the page does while it shows.
@@ -164,8 +169,12 @@ class TranslateStore extends ChangeNotifier {
   }
 
   /// Saves the key of the user's own service, or with null forgets it.
-  Future<bool> setKey(String? key) =>
-      _write(StoreAction.translateKey, () => api.translateSetKey(key), () {});
+  Future<bool> setKey(String? key) => _write(
+    StoreAction.translateKey,
+    () => api.translateSetKey(key),
+    // One key in the place of another changes nothing in the snapshot.
+    _forgetTest,
+  );
 
   Future<bool> _write(
     StoreAction action,
