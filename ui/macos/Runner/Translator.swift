@@ -240,6 +240,9 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
   private static let gap: CGFloat = 8
   /// Enough room to grow in on the side it opens.
   private static let comfortable: CGFloat = 420
+  /// The room it always gets: over the selection when neither side of it
+  /// has that much.
+  private static let least: CGFloat = 260
 
   var onSettings: (() -> Void)?
   private(set) var pinned = false
@@ -327,6 +330,8 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
 
   func close(notify: Bool) {
     guard panel.isVisible else { return }
+    opened?(false)
+    opened = nil
     closing = true
     panel.orderOut(nil)
     closing = false
@@ -395,7 +400,9 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
       growsUp = below < Self.comfortable && above > below
       frame.origin.x = beside.minX
       frame.origin.y =
-        growsUp ? beside.maxY + Self.gap : beside.minY - Self.gap - frame.height
+        growsUp
+        ? max(min(beside.maxY + Self.gap, area.maxY - Self.least), area.minY)
+        : min(max(beside.minY - Self.gap, area.minY + Self.least), area.maxY) - frame.height
     } else {
       growsUp = false
       frame.origin.x = area.midX - frame.width / 2
@@ -403,18 +410,21 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
     }
     frame.origin.x = min(max(frame.minX, area.minX), area.maxX - frame.width)
     panel.setFrame(frame, display: true)
+    // Out of sight until the content has a size, which `resize` reports.
+    panel.alphaValue = 0
     panel.makeKeyAndOrderFront(nil)
     return Double(room(for: frame))
   }
 
   /// From the edge that stays put to the screen's.
   private func room(for frame: NSRect) -> CGFloat {
-    let screen = NSScreen.screens.first { $0.frame.intersects(frame) } ?? NSScreen.main
+    let screen = panel.screen ?? NSScreen.main
     guard let area = screen?.visibleFrame.insetBy(dx: Self.gap, dy: Self.gap) else {
       return Self.comfortable
     }
     let room = growsUp ? area.maxY - frame.minY : frame.maxY - area.minY
-    return max(room, 200)
+    // The user may have moved it to the very edge.
+    return max(room, Self.least)
   }
 
   /// Follows the content's height, keeping the edge at the selection.
@@ -426,6 +436,7 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
       frame.size.height = height
       panel.setFrame(frame, display: true)
     }
+    panel.alphaValue = 1
     // The shadow follows what is drawn, which is there only now.
     panel.invalidateShadow()
     opened?(true)

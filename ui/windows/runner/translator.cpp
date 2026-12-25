@@ -80,7 +80,7 @@ Translator::Translator(const flutter::DartProject& project,
   // it is let go of while such an app is in front.
   hook_ = ::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
                             nullptr, OnForeground, 0, 0,
-                            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+                            WINEVENT_OUTOFCONTEXT);
 }
 
 Translator::~Translator() {
@@ -202,12 +202,14 @@ void Translator::Pressed() {
 void Translator::OnSelection(unsigned generation,
                              std::unique_ptr<Selection> selection) {
   if (generation != generation_ || !waiting_) return;
-  ::KillTimer(window_, kTimer);
-  waiting_ = nullptr;
   Open(std::move(selection), nullptr);
 }
 
 void Translator::Open(std::unique_ptr<Selection> selection, Result result) {
+  // The press answered here is the last one: a reader still at work for an
+  // earlier one comes too late.
+  ::KillTimer(window_, kTimer);
+  waiting_ = nullptr;
   if (!popup_) {
     popup_ = std::make_unique<TranslatorPopup>(project_, [this] {
       channel_->InvokeMethod("openSettings", nullptr);
@@ -242,7 +244,6 @@ LRESULT CALLBACK Translator::WndProc(HWND window, UINT message, WPARAM wparam,
     if (message == WM_TIMER && wparam == kTimer) {
       // The reader is stuck in the other app. Its answer comes too late.
       auto selection = std::move(translator->waiting_);
-      ::KillTimer(window, kTimer);
       if (selection) translator->Open(std::move(selection), nullptr);
       return 0;
     }

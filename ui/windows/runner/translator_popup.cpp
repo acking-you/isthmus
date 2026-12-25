@@ -20,6 +20,9 @@ constexpr double kFirstHeight = 240;
 constexpr double kGap = 8;
 // Enough room to grow in on the side it opens.
 constexpr double kComfortable = 420;
+// The room it always gets: over the selection when neither side of it has
+// that much.
+constexpr double kLeast = 260;
 
 // Windows 11's rounded corners, for an SDK that does not name them.
 constexpr DWORD kCornerPreference = 33;
@@ -126,6 +129,8 @@ void TranslatorPopup::Close(bool notify) {
   if (!open_) return;
   open_ = false;
   pinned_ = false;
+  if (opened_) opened_->Success(Value(false));
+  opened_ = nullptr;
   const bool focused = ::GetForegroundWindow() == window_;
   // Focus goes back before the window hides. Windows would otherwise pick
   // the next window itself.
@@ -203,13 +208,22 @@ double TranslatorPopup::Show(const std::string& anchor) {
       grows_up_ = below < static_cast<LONG>(kComfortable * scale) &&
                   above > below;
       x = beside->left;
-      y = grows_up_ ? beside->top - gap - height : beside->bottom + gap;
+      const auto least = static_cast<LONG>(kLeast * scale);
+      y = grows_up_
+              ? std::min(area.bottom,
+                         std::max(beside->top - gap, area.top + least)) -
+                    height
+              : std::max(area.top,
+                         std::min(beside->bottom + gap, area.bottom - least));
     }
     x = std::max(area.left, std::min(x, area.right - width));
     // Out of sight until the content has a size, which Resize reports.
     Cloak(true);
+    placing_ = true;
     ::SetWindowPos(window_, HWND_TOPMOST, x, y, width, height,
                    SWP_NOACTIVATE);
+    placing_ = false;
+    height_ = kFirstHeight;
     open_ = true;
   }
   ::ShowWindow(window_, SW_SHOWNA);
@@ -228,8 +242,12 @@ double TranslatorPopup::Show(const std::string& anchor) {
 // Follows the content's height, keeping the edge at the selection.
 void TranslatorPopup::Resize(double height) {
   if (!open_) return;
-  RECT frame = Frame();
-  const LONG physical = std::min(Physical(height), Room(frame));
+  height_ = height;
+  const RECT frame = Frame();
+  const double scale = ScaleOf(
+      ::MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST));
+  const LONG physical = std::min(
+      static_cast<LONG>(std::ceil(height * scale)), Room(frame));
   const LONG top = grows_up_ ? frame.bottom - physical : frame.top;
   if (physical != frame.bottom - frame.top) {
     ::SetWindowPos(window_, nullptr, frame.left, top, frame.right - frame.left,
@@ -247,7 +265,8 @@ LONG TranslatorPopup::Room(const RECT& frame) const {
   const RECT area = WorkArea(monitor, static_cast<LONG>(kGap * scale));
   const LONG room =
       grows_up_ ? frame.bottom - area.top : area.bottom - frame.top;
-  return std::max(room, static_cast<LONG>(200 * scale));
+  // The user may have moved it to the very edge.
+  return std::max(room, static_cast<LONG>(kLeast * scale));
 }
 
 // Hides and puts the app it came from in front again, for a paste.
@@ -267,12 +286,6 @@ void TranslatorPopup::Cloak(bool cloaked) {
   const BOOL value = cloaked;
   ::DwmSetWindowAttribute(window_, DWMWA_CLOAK, &value, sizeof(value));
   cloaked_ = cloaked;
-}
-
-LONG TranslatorPopup::Physical(double logical) const {
-  const HMONITOR monitor =
-      ::MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
-  return static_cast<LONG>(std::ceil(logical * ScaleOf(monitor)));
 }
 
 RECT TranslatorPopup::Frame() const {
@@ -319,9 +332,13 @@ LRESULT TranslatorPopup::Handle(UINT message, WPARAM wparam,
       }
       return 0;
     case WM_DPICHANGED: {
+      if (placing_) return 0;
+      // Dragged to another screen.
       const auto* next = reinterpret_cast<const RECT*>(lparam);
+      const double scale = HIWORD(wparam) / 96.0;
       ::SetWindowPos(window, nullptr, next->left, next->top,
-                     next->right - next->left, next->bottom - next->top,
+                     static_cast<int>(kWidth * scale),
+                     static_cast<int>(std::ceil(height_ * scale)),
                      SWP_NOZORDER | SWP_NOACTIVATE);
       return 0;
     }

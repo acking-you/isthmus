@@ -8,7 +8,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "The popup check did not build" }
 
   $program = if ($IsMacOS) {
-    (Get-Item build/macos/Build/Products/Debug/*.app/Contents/MacOS/*)[0].FullName
+    (Get-Item build/macos/Build/Products/Debug/*.app/Contents/MacOS/Isthmus)[0].FullName
   } else {
     (Get-Item build/windows/x64/runner/Debug/Isthmus.exe).FullName
   }

@@ -39,7 +39,6 @@ class TranslatorPopup {
   LONG Room(const RECT& frame) const;
   bool GiveBack();
   void Cloak(bool cloaked);
-  LONG Physical(double logical) const;
   RECT Frame() const;
 
   HWND window_ = nullptr;
@@ -57,6 +56,10 @@ class TranslatorPopup {
   bool grows_up_ = false;
   // Hidden from the screen until its content has a size.
   bool cloaked_ = false;
+  // `Show` sizes the window for the screen it puts it on.
+  bool placing_ = false;
+  // The height asked for, which another screen's scale applies to anew.
+  double height_ = 0;
 };
 
 #endif  // RUNNER_TRANSLATOR_POPUP_H_
