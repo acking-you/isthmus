@@ -21,14 +21,15 @@
 //! A link that could not start because another Isthmus holds its lock is
 //! tried again on the next link op, so quitting the other copy is enough.
 //! Keeping the computer awake ([`KeepAwake`], through the [`Awake`] trait)
-//! starts and stops with them the same way.
+//! starts and stops with them the same way, and so does the translator
+//! ([`TranslateService`]), whose vault and environment the tests replace.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use isthmus_awake::{AwakeStatus, Error as AwakeError, KeepAwake};
-use isthmus_clipboard::{Access, SystemPasteboard, Watcher};
+use isthmus_clipboard::{Access, Pasteboard, SystemPasteboard, Watcher};
 use isthmus_input::context::FrontApp;
 use isthmus_input::status::{DeviceEntry, LoginItem, PermissionKind, SettingsPane};
 use isthmus_input::{
@@ -36,11 +37,13 @@ use isthmus_input::{
     Settings, Status,
 };
 use isthmus_link::{DeviceId, Error as LinkError, LinkOptions, LinkService, LinkStatus};
+use isthmus_translate::TranslateService;
 use parking_lot::Mutex;
 
 use crate::error::{CtlError, ErrorCode};
 use crate::events;
 use crate::response::panic_text;
+use crate::translate;
 
 /// What the ops need from the service: [`InputService`]'s methods, as a
 /// trait so the tests can stand in a fake.
@@ -138,6 +141,9 @@ pub(crate) trait Link: Send + Sync {
     fn clipboard(&self) -> ClipboardState;
     /// Raises macOS's clipboard prompt once.
     fn request_clipboard_access(&self);
+    /// Runs `work` on this computer's clipboard without sharing anything it
+    /// does to it.
+    fn borrow_clipboard(&self, work: &mut dyn FnMut(&dyn Pasteboard));
     fn shutdown(&self);
 }
 
@@ -252,6 +258,13 @@ impl Link for SharedLink {
         }
     }
 
+    fn borrow_clipboard(&self, work: &mut dyn FnMut(&dyn Pasteboard)) {
+        match &self.watcher {
+            Some(watcher) => watcher.quietly(work),
+            None => work(&SystemPasteboard),
+        }
+    }
+
     fn shutdown(&self) {
         if let Some(watcher) = &self.watcher {
             watcher.stop();
@@ -292,6 +305,11 @@ pub(crate) type LinkStarter = Box<dyn Fn() -> Result<Arc<dyn Link>, CtlError> + 
 /// answering its failure as the awake ops will.
 pub(crate) type AwakeStarter = Box<dyn Fn() -> Result<Arc<dyn Awake>, CtlError> + Send + Sync>;
 
+/// Reads the translator's choices, answering its failure as the translate
+/// ops will.
+pub(crate) type TranslateStarter =
+    Box<dyn Fn() -> Result<Arc<TranslateService>, CtlError> + Send + Sync>;
+
 /// Where the service is in its life.
 enum Lifecycle {
     /// No `start` has succeeded yet.
@@ -309,6 +327,8 @@ struct Running {
     link: Result<Arc<dyn Link>, CtlError>,
     /// Keeping the computer awake, or why its choice could not be read.
     awake: Result<Arc<dyn Awake>, CtlError>,
+    /// The translator, or why its choices could not be read.
+    translate: Result<Arc<TranslateService>, CtlError>,
 }
 
 /// What a shutdown found, so the op can say what happened.
@@ -328,6 +348,7 @@ pub struct Host {
     starter: Starter,
     link_starter: LinkStarter,
     awake_starter: AwakeStarter,
+    translate_starter: TranslateStarter,
 }
 
 impl Host {
@@ -335,12 +356,14 @@ impl Host {
         starter: Starter,
         link_starter: LinkStarter,
         awake_starter: AwakeStarter,
+        translate_starter: TranslateStarter,
     ) -> Self {
         Self {
             lifecycle: Mutex::new(Lifecycle::Idle),
             starter,
             link_starter,
             awake_starter,
+            translate_starter,
         }
     }
 
@@ -362,10 +385,15 @@ impl Host {
                 if let Err(error) = &awake {
                     tracing::warn!(code = ?error.code(), %error, "keep-awake did not start");
                 }
+                let translate = (self.translate_starter)();
+                if let Err(error) = &translate {
+                    tracing::warn!(code = ?error.code(), %error, "the translator did not start");
+                }
                 *lifecycle = Lifecycle::Running(Running {
                     service: service.clone(),
                     link,
                     awake,
+                    translate,
                 });
                 Ok(service)
             }
@@ -406,6 +434,38 @@ impl Host {
         }
     }
 
+    /// The translator, for the translate ops: why its choices could not be
+    /// read when they could not.
+    pub(crate) fn translate(&self) -> Result<Arc<TranslateService>, CtlError> {
+        match &*self.lifecycle.lock() {
+            Lifecycle::Running(running) => running.translate.clone(),
+            Lifecycle::Idle => Err(CtlError::not_running("Isthmus has not started yet")),
+            Lifecycle::Stopped => Err(shut_down()),
+        }
+    }
+
+    /// Runs `work` on the clipboard, through file sharing's watcher when it
+    /// runs, so nothing `work` does to it is shared. A copy of Isthmus
+    /// without file sharing has no watcher to hide it from.
+    pub(crate) fn with_clipboard<R>(
+        &self,
+        work: impl FnOnce(&dyn Pasteboard) -> R,
+    ) -> Result<R, CtlError> {
+        let link = match &*self.lifecycle.lock() {
+            Lifecycle::Running(running) => running.link.clone(),
+            Lifecycle::Idle => return Err(CtlError::not_running("Isthmus has not started yet")),
+            Lifecycle::Stopped => return Err(shut_down()),
+        };
+        let mut work = Some(work);
+        let mut result = None;
+        let mut once = |board: &dyn Pasteboard| result = work.take().map(|work| work(board));
+        match link {
+            Ok(link) => link.borrow_clipboard(&mut once),
+            Err(_) => once(&SystemPasteboard),
+        }
+        result.ok_or_else(|| CtlError::internal("the clipboard was not lent"))
+    }
+
     /// Puts everything back and stops the service, once; later calls wait
     /// for that one and report it.
     pub(crate) fn shutdown(&self) -> Shutdown {
@@ -418,6 +478,9 @@ impl Host {
                 }
                 if let Ok(awake) = running.awake {
                     awake.shutdown();
+                }
+                if let Ok(translate) = running.translate {
+                    translate.shutdown();
                 }
                 Shutdown::Stopped
             }
@@ -438,6 +501,7 @@ static HOST: LazyLock<Host> = LazyLock::new(|| {
         Box::new(start_input_service),
         Box::new(start_link_service),
         Box::new(start_keep_awake),
+        Box::new(translate::start),
     )
 });
 

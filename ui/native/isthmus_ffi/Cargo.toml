@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "The C ABI the Flutter app calls: one JSON operation export over isthmus-input, isthmus-link and isthmus-awake"
+description = "The C ABI the Flutter app calls: one JSON operation export over isthmus-input, isthmus-link, isthmus-awake and isthmus-translate"
 publish = false
 
 [lib]
@@ -23,6 +23,7 @@ isthmus-clipboard.workspace = true
 isthmus-core.workspace = true
 isthmus-input.workspace = true
 isthmus-link.workspace = true
+isthmus-translate.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true

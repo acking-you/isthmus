@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use isthmus_input::status::{PermissionKind, SettingsPane};
 use isthmus_input::{Preset, PresetTarget, Settings};
 use isthmus_link::DeviceId;
+use isthmus_translate::{Language, TranslateSettings};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -21,6 +22,7 @@ use crate::error::{CtlError, ErrorCode};
 use crate::handle::IsthmusHandle;
 use crate::host::{Host, Link, Shutdown};
 use crate::response::{Reply, parse_c_string, respond};
+use crate::translate::{self, Private};
 use crate::update;
 
 /// A request, parsed and validated: one variant per row of the ops table in
@@ -77,6 +79,30 @@ enum Op {
     AwakeStatus,
     /// Turn keeping the computer awake on or off.
     AwakeSet(bool),
+    /// The translator's choices, and what it found to translate with.
+    TranslateStatus,
+    TranslateSettingsSet(Box<TranslateSettings>),
+    /// Keep the key of the user's own service, or forget it.
+    TranslateKeySet(Option<Private>),
+    /// The request that translates a text, or without one, the request that
+    /// checks the service.
+    TranslatePrepare {
+        text: Option<Private>,
+        target: Option<Language>,
+    },
+    /// Run `lg up`.
+    TranslateLiftgateStart,
+    /// The apps that could keep the shortcut.
+    TranslateApps,
+    /// Copy the selection of the app in front, leaving the clipboard as it
+    /// was.
+    TranslateCopy,
+    /// Read the clipboard, letting macOS ask the user only when told to.
+    TranslateClipboard {
+        ask: bool,
+    },
+    /// Paste over the selection of the app in front.
+    TranslatePaste(Private),
     /// Whether a release manifest carries the release key's signature.
     UpdateVerify {
         key: ed25519_dalek::VerifyingKey,
@@ -134,6 +160,22 @@ impl Op {
             "clipboard_request_access" => Op::ClipboardRequestAccess,
             "awake_status" => Op::AwakeStatus,
             "awake_set" => Op::AwakeSet(arg(&request, name, "enabled")?),
+            "translate_status" => Op::TranslateStatus,
+            "translate_settings_set" => {
+                Op::TranslateSettingsSet(Box::new(arg(&request, name, "settings")?))
+            }
+            "translate_key_set" => Op::TranslateKeySet(optional_arg(&request, "key")?),
+            "translate_prepare" => Op::TranslatePrepare {
+                text: optional_arg(&request, "text")?,
+                target: optional_arg(&request, "target")?,
+            },
+            "translate_liftgate_start" => Op::TranslateLiftgateStart,
+            "translate_apps" => Op::TranslateApps,
+            "translate_copy" => Op::TranslateCopy,
+            "translate_clipboard" => Op::TranslateClipboard {
+                ask: optional_arg(&request, "ask")?.unwrap_or(false),
+            },
+            "translate_paste" => Op::TranslatePaste(arg(&request, name, "text")?),
             "update_verify" => {
                 let bytes = |field: &str| -> Result<Vec<u8>, CtlError> {
                     let text: String = arg(&request, name, field)?;
@@ -278,6 +320,55 @@ fn run(host: &Host, op: Op) -> Result<Reply, CtlError> {
         Op::AwakeSet(enabled) => {
             Reply::data(host.awake()?.set(enabled).map_err(CtlError::from_awake)?)
         }
+        Op::TranslateStatus => Reply::data(host.translate()?.status()),
+        Op::TranslateSettingsSet(settings) => Reply::data(
+            host.translate()?
+                .update(*settings)
+                .map_err(CtlError::from_translate)?,
+        ),
+        Op::TranslateKeySet(key) => Reply::data(
+            host.translate()?
+                .set_key(key.as_ref().map(|key| key.0.as_str()))
+                .map_err(CtlError::from_translate)?,
+        ),
+        Op::TranslatePrepare { text, target } => {
+            let translator = host.translate()?;
+            Reply::data(
+                match &text {
+                    Some(text) => translator.prepare(&text.0, target),
+                    None => translator.probe(),
+                }
+                .map_err(CtlError::from_translate)?,
+            )
+        }
+        Op::TranslateLiftgateStart => {
+            host.translate()?
+                .start_liftgate()
+                .map_err(CtlError::from_translate)?;
+            Ok(Reply::Message("the gateway is up".into()))
+        }
+        Op::TranslateApps => {
+            let listed = host.running()?.running_apps();
+            Reply::data(if listed.is_empty() {
+                isthmus_translate::running_apps()
+            } else {
+                listed
+                    .into_iter()
+                    .map(|app| isthmus_translate::App {
+                        name: app.name,
+                        id: app.bundle_id,
+                    })
+                    .collect()
+            })
+        }
+        Op::TranslateCopy => Reply::data(host.with_clipboard(translate::copy)?),
+        Op::TranslateClipboard { ask } => {
+            Reply::data(host.with_clipboard(|board| translate::clipboard(board, ask))??)
+        }
+        Op::TranslatePaste(text) => {
+            let pasted = host.with_clipboard(|board| translate::replace(board, &text.0))??;
+            Reply::data(json!({ "pasted": pasted }))
+        }
         Op::UpdateVerify {
             key,
             message,
@@ -388,6 +479,10 @@ mod tests {
             r#"{"op": "link_reveal", "id": 5}"#,
             r#"{"op": "awake_set"}"#,
             r#"{"op": "awake_set", "enabled": 1}"#,
+            r#"{"op": "translate_settings_set"}"#,
+            r#"{"op": "translate_key_set", "key": 5}"#,
+            r#"{"op": "translate_prepare", "text": ["a"]}"#,
+            r#"{"op": "translate_paste"}"#,
             r#"{"op": "update_verify", "message": "", "signature": ""}"#,
             r#"{"op": "update_verify", "message": "!", "signature": "", "publicKey": "LxkcyLr5tYLTchPoLCqIE1Jl3lylRM3/SAZ6wZ+6no8="}"#,
             r#"{"op": "update_verify", "message": "", "signature": "", "publicKey": "AAAA"}"#,
@@ -432,6 +527,9 @@ mod tests {
             r#"{"op": "link_transfers_clear"}"#,
             r#"{"op": "awake_status"}"#,
             r#"{"op": "awake_set", "enabled": true}"#,
+            r#"{"op": "translate_status"}"#,
+            r#"{"op": "translate_prepare", "text": "a"}"#,
+            r#"{"op": "translate_copy"}"#,
         ] {
             let reply = call(handle, request);
             assert_eq!(reply["success"], false, "{request}");
@@ -652,6 +750,70 @@ mod tests {
         assert_eq!(reply["code"], "INTERNAL");
         fake.panic_on_status.store(false, Ordering::SeqCst);
         assert_eq!(call(handle, r#"{"op": "status"}"#)["success"], true);
+        destroy(handle);
+    }
+
+    /// The translator end to end: nothing set up is a code of its own, the
+    /// user's service is asked with their key, and neither the key nor the
+    /// text shows in a status or in the request's debug form.
+    #[test]
+    fn the_translate_ops_prepare_a_request_and_keep_the_key_quiet() {
+        let link = Arc::new(FakeLink::default());
+        let (host, _) = host_with_link(Arc::new(FakeService::default()), Ok(link.clone()));
+        let handle = Box::into_raw(Box::new(IsthmusHandle::new(host)));
+        call(handle, r#"{"op": "start"}"#);
+
+        let status = call(handle, r#"{"op": "translate_status"}"#)["data"].take();
+        assert_eq!(status["settings"]["shortcut"]["key"], "Backquote");
+        assert_eq!(status["liftgate"], Value::Null, "{status}");
+        let nowhere = call(handle, r#"{"op": "translate_prepare", "text": "Hello"}"#);
+        assert_eq!(nowhere["code"], "NOT_CONFIGURED", "{nowhere}");
+
+        let mut settings = status["settings"].clone();
+        settings["provider"] = "custom".into();
+        settings["custom"] = json!({"url": "ftp://x", "model": "small"});
+        let request = |settings: &Value| {
+            json!({"op": "translate_settings_set", "settings": settings}).to_string()
+        };
+        assert_eq!(
+            call(handle, &request(&settings))["code"],
+            "INVALID_ARGUMENT"
+        );
+        settings["custom"]["url"] = "https://api.example.com/v1".into();
+        let saved = call(handle, &request(&settings));
+        assert_eq!(saved["data"]["keySaved"], false, "{saved}");
+        let saved = call(handle, r#"{"op": "translate_key_set", "key": "sk-1"}"#);
+        assert_eq!(saved["data"]["keySaved"], true, "{saved}");
+        assert!(!saved.to_string().contains("sk-1"));
+
+        let prepared = call(
+            handle,
+            r#"{"op": "translate_prepare", "text": "你好", "target": "ja"}"#,
+        );
+        let data = &prepared["data"];
+        assert_eq!(data["request"]["key"], "sk-1", "{prepared}");
+        assert_eq!(data["direction"]["target"], "ja");
+        assert_eq!(data["direction"]["source"]["language"], "zh");
+        assert_eq!(data["service"]["base"], "https://api.example.com/v1");
+        let probe = call(handle, r#"{"op": "translate_prepare"}"#);
+        assert_eq!(probe["data"]["direction"], Value::Null, "{probe}");
+
+        let op = Op::parse(r#"{"op": "translate_key_set", "key": "sk-1"}"#).unwrap();
+        assert!(!format!("{op:?}").contains("sk-1"));
+
+        // Without permission nothing is read until the user asks for it.
+        let taken = call(handle, r#"{"op": "translate_clipboard"}"#);
+        assert_eq!(taken["data"]["access"], "ask", "{taken}");
+        assert_eq!(taken["data"]["concealed"], false, "it was not read");
+        let asked = call(handle, r#"{"op": "translate_clipboard", "ask": true}"#);
+        assert_eq!(asked["data"]["concealed"], true, "{asked}");
+        assert_eq!(asked["data"]["text"], Value::Null);
+        let copied = call(handle, r#"{"op": "translate_copy"}"#);
+        assert_eq!(copied["data"]["text"], Value::Null, "{copied}");
+        assert_eq!(*link.calls.lock(), vec!["borrow clipboard"; 3]);
+
+        let forgotten = call(handle, r#"{"op": "translate_key_set", "key": null}"#);
+        assert_eq!(forgotten["data"]["keySaved"], false);
         destroy(handle);
     }
 

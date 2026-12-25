@@ -14,6 +14,7 @@ use std::fmt;
 use isthmus_awake::Error as AwakeError;
 use isthmus_input::Error as ServiceError;
 use isthmus_link::Error as LinkError;
+use isthmus_translate::Error as TranslateError;
 use serde::Serialize;
 
 /// What kind of failure this is. Dart treats a code it does not know as
@@ -40,6 +41,9 @@ pub enum ErrorCode {
     Busy,
     /// The network or the other device cannot be reached right now.
     Unavailable,
+    /// The op needs something the user has not set up yet: a translation
+    /// service.
+    NotConfigured,
     /// Anything with no more specific answer, a caught panic included.
     Internal,
 }
@@ -102,6 +106,13 @@ impl CtlError {
         tracing::warn!(?code, error = %chain(&error), "a keep-awake operation failed");
         Self::new(code, sentence(code, &error))
     }
+
+    /// A translator failure, with the code [`translate_code`] gives it.
+    pub fn from_translate(error: TranslateError) -> Self {
+        let code = translate_code(&error);
+        tracing::warn!(?code, error = %chain(&error), "a translator operation failed");
+        Self::new(code, sentence(code, &error))
+    }
 }
 
 /// The code for each of keep-awake's failures: its file is `IO`, a system
@@ -116,6 +127,28 @@ pub fn awake_code(error: &AwakeError) -> ErrorCode {
         AwakeError::Unsupported => ErrorCode::Unsupported,
         AwakeError::Refused { .. } => ErrorCode::Internal,
         AwakeError::ShutDown => ErrorCode::NotRunning,
+    }
+}
+
+/// The code for each of the translator's failures. What the user typed is
+/// `INVALID_ARGUMENT`, a gateway that does not come up `UNAVAILABLE`, and
+/// no service at all `NOT_CONFIGURED`, on which the popup offers to set one
+/// up.
+pub fn translate_code(error: &TranslateError) -> ErrorCode {
+    match error {
+        TranslateError::ReadSettings { .. }
+        | TranslateError::ParseSettings { .. }
+        | TranslateError::WriteSettings { .. } => ErrorCode::Io,
+        TranslateError::InvalidAddress
+        | TranslateError::InvalidKey
+        | TranslateError::InvalidShortcut
+        | TranslateError::NoText => ErrorCode::InvalidArgument,
+        TranslateError::NoService => ErrorCode::NotConfigured,
+        TranslateError::LiftgateMissing | TranslateError::LiftgateStart { .. } => {
+            ErrorCode::Unavailable
+        }
+        TranslateError::Vault { .. } | TranslateError::Press { .. } => ErrorCode::Internal,
+        TranslateError::ShutDown => ErrorCode::NotRunning,
     }
 }
 

@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use isthmus_awake::{AwakeStatus, Error as AwakeError};
+use isthmus_clipboard::borrow::Saved;
+use isthmus_clipboard::{Access, Contents, Error as ClipboardError, Pasteboard};
 use isthmus_input::context::FrontApp;
 use isthmus_input::hidmap::HidProfile;
 use isthmus_input::status::{
@@ -18,6 +20,9 @@ use isthmus_input::{Error as ServiceError, Preset, PresetTarget, Settings, Statu
 use isthmus_link::status::{ClipboardView, Me};
 use isthmus_link::store::PeerOs;
 use isthmus_link::{DeviceId, Error as LinkError, LinkStatus};
+use isthmus_translate::liftgate::Environment;
+use isthmus_translate::request::Key;
+use isthmus_translate::{TranslateOptions, TranslateService, Vault};
 use parking_lot::Mutex;
 
 use crate::error::CtlError;
@@ -214,6 +219,12 @@ impl Link for FakeLink {
         self.record("clipboard access".into());
     }
 
+    /// Lends an empty clipboard, never the user's.
+    fn borrow_clipboard(&self, work: &mut dyn FnMut(&dyn Pasteboard)) {
+        self.record("borrow clipboard".into());
+        work(&EmptyPasteboard);
+    }
+
     fn cancel_pairing(&self) {
         self.record("cancel pairing".into());
     }
@@ -253,6 +264,44 @@ impl Link for FakeLink {
     }
 }
 
+/// A clipboard this copy may not read without asking, so nothing is pressed
+/// or read.
+struct EmptyPasteboard;
+
+impl Pasteboard for EmptyPasteboard {
+    fn change_count(&self) -> Option<u64> {
+        None
+    }
+
+    fn access(&self) -> Access {
+        Access::Ask
+    }
+
+    fn read(&self) -> Result<Contents, ClipboardError> {
+        Ok(Contents::Concealed)
+    }
+
+    fn write(&self, _: &str) -> Result<(), ClipboardError> {
+        Err(ClipboardError("read only".into()))
+    }
+
+    fn save(&self) -> Result<Saved, ClipboardError> {
+        Ok(Saved::default())
+    }
+
+    fn restore(&self, _: &Saved) -> Result<(), ClipboardError> {
+        Ok(())
+    }
+
+    fn write_passing(&self, text: &str) -> Result<(), ClipboardError> {
+        self.write(text)
+    }
+
+    fn holds_an_unselected_line(&self) -> bool {
+        false
+    }
+}
+
 /// Keep-awake that only remembers the choice, and how often it was let go.
 #[derive(Default)]
 pub(crate) struct FakeAwake {
@@ -279,6 +328,36 @@ impl Awake for FakeAwake {
     fn shutdown(&self) {
         self.shutdowns.fetch_add(1, Ordering::SeqCst);
     }
+}
+
+/// An API key kept in memory, never in the user's Keychain.
+#[derive(Default)]
+struct FakeVault(Mutex<Option<Key>>);
+
+impl Vault for FakeVault {
+    fn load(&self) -> Result<Option<Key>, String> {
+        Ok(self.0.lock().clone())
+    }
+
+    fn save(&self, key: &Key) -> Result<(), String> {
+        *self.0.lock() = Some(key.clone());
+        Ok(())
+    }
+
+    fn forget(&self) -> Result<(), String> {
+        *self.0.lock() = None;
+        Ok(())
+    }
+}
+
+/// A directory of its own under the system's temporary one, for a
+/// translator that may write its settings.
+fn scratch_dir() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("isthmus-ffi-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    path
 }
 
 /// A host whose starter hands out `fake`, and the number of starts it made.
@@ -325,6 +404,22 @@ pub(crate) fn host_with_parts(
         Box::new(move || {
             let awake: Arc<dyn Awake> = awake.clone();
             Ok(awake)
+        }),
+        Box::new(|| {
+            TranslateService::start(
+                TranslateOptions {
+                    data_dir: scratch_dir(),
+                    on_change: None,
+                    remote_desktops: Vec::new(),
+                    code_editors: Vec::new(),
+                },
+                Box::new(FakeVault::default()),
+                // Nowhere to find a real Liftgate, or its key, on the
+                // machine running the tests.
+                Environment::default(),
+            )
+            .map(Arc::new)
+            .map_err(CtlError::from_translate)
         }),
     );
     (Box::leak(Box::new(host)), starts)

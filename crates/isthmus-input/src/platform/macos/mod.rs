@@ -34,8 +34,9 @@ use crate::settings::{MouseProfile, ShortcutGroups};
 use crate::status::TapState;
 
 /// The marker in `kCGEventSourceUserData` (field 42) on every event Isthmus
-/// posts, so its own tap passes them through: "ISTHMUS" plus a version byte.
-pub(crate) const ISTHMUS_TAG: i64 = 0x4953_5448_4D55_5301;
+/// posts, so its own tap passes them through. Shared with the translator,
+/// which posts a copy and a paste of its own.
+pub(crate) const ISTHMUS_TAG: i64 = isthmus_core::SYNTHETIC_EVENT_TAG;
 
 /// Everything the tap callback reads, replaced whole when anything changes.
 /// The callback takes the read lock only to clone the `Arc`.

@@ -77,7 +77,7 @@ static CHANGE_PORT: CallbackSlot<ChangePort> = CallbackSlot::empty();
 /// The next hint's `seq`.
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// The payload: an input service [`Change`], or [`LINK`].
+/// The payload: an input service [`Change`], [`LINK`] or [`TRANSLATE`].
 #[derive(Debug, Clone, Copy, Serialize)]
 struct ChangeHint<K> {
     kind: K,
@@ -86,6 +86,9 @@ struct ChangeHint<K> {
 
 /// The kind file sharing's hints carry: re-read `link_status`.
 const LINK: &str = "link";
+
+/// The kind the translator's hints carry: re-read `translate_status`.
+const TRANSLATE: &str = "translate";
 
 /// Tells the window that `change` happened. The service's change sink: it
 /// never blocks, and does nothing when no port is installed.
@@ -96,6 +99,12 @@ pub(crate) fn emit(change: Change) {
 /// Tells the window that file sharing changed; file sharing's change sink.
 pub(crate) fn emit_link() {
     emit_to(&CHANGE_PORT, &SEQ, LINK);
+}
+
+/// Tells the window that the translator's choices changed, by its page or
+/// by the popup; the translator's change sink.
+pub(crate) fn emit_translate() {
+    emit_to(&CHANGE_PORT, &SEQ, TRANSLATE);
 }
 
 /// [`emit`] on a given slot and counter, so the tests need not share the

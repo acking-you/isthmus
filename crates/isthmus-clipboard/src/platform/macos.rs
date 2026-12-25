@@ -1,11 +1,16 @@
 //! macOS: the general pasteboard. `changeCount` moves with every copy, and
 //! `NSPasteboard` may be used from any thread.
 
-use objc2::runtime::NSObjectProtocol;
+use objc2::rc::Retained;
+use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::sel;
-use objc2_app_kit::{NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardTypeString};
-use objc2_foundation::NSString;
+use objc2_app_kit::{
+    NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardItem, NSPasteboardTypeString,
+    NSPasteboardWriting,
+};
+use objc2_foundation::{NSArray, NSData, NSString};
 
+use crate::borrow::{Format, MAX_SAVED, Saved};
 use crate::{Access, Contents, Error, MAX_TEXT};
 
 pub(crate) const SUPPORTED: bool = true;
@@ -67,4 +72,67 @@ pub(crate) fn write(text: &str) -> Result<(), Error> {
     } else {
         Err(Error("macOS did not take the text".into()))
     }
+}
+
+/// Every item in every type it offers. A type whose data the owner no
+/// longer provides is left out, as it could not be pasted either.
+pub(crate) fn save() -> Result<Saved, Error> {
+    let mut size = 0;
+    let mut saved = Vec::new();
+    let items = NSPasteboard::generalPasteboard().pasteboardItems();
+    for item in items.into_iter().flatten() {
+        let mut formats = Vec::new();
+        for kind in item.types() {
+            let Some(data) = item.dataForType(&kind) else {
+                continue;
+            };
+            size += data.len();
+            if size > MAX_SAVED {
+                return Err(Error("the clipboard holds too much to put aside".into()));
+            }
+            formats.push((Format::Named(kind.to_string()), data.to_vec()));
+        }
+        saved.push(formats);
+    }
+    Ok(Saved(saved))
+}
+
+pub(crate) fn restore(saved: &Saved) -> Result<(), Error> {
+    let board = NSPasteboard::generalPasteboard();
+    let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = saved
+        .0
+        .iter()
+        .map(|formats| {
+            let item = NSPasteboardItem::new();
+            for (format, bytes) in formats {
+                if let Format::Named(kind) = format {
+                    item.setData_forType(&NSData::with_bytes(bytes), &NSString::from_str(kind));
+                }
+            }
+            ProtocolObject::from_retained(item)
+        })
+        .collect();
+    board.clearContents();
+    if items.is_empty() || board.writeObjects(&NSArray::from_retained_slice(&items)) {
+        Ok(())
+    } else {
+        Err(Error("macOS did not take the clipboard back".into()))
+    }
+}
+
+pub(crate) fn write_passing(text: &str) -> Result<(), Error> {
+    write(text)?;
+    let board = NSPasteboard::generalPasteboard();
+    for kind in DO_NOT_SHARE {
+        board.setString_forType(&NSString::new(), &NSString::from_str(kind));
+    }
+    Ok(())
+}
+
+/// Where Chromium apps, VS Code among them, keep data of their own.
+pub(crate) fn web_custom_data() -> Option<Vec<u8>> {
+    let kind = NSString::from_str("org.chromium.web-custom-data");
+    NSPasteboard::generalPasteboard()
+        .dataForType(&kind)
+        .map(|data| data.to_vec())
 }

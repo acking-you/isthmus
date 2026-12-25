@@ -23,6 +23,7 @@
 //! writing the clipboard is the platform's ([`Pasteboard`]), and no test
 //! touches the real one.
 
+pub mod borrow;
 mod platform;
 
 use std::sync::Arc;
@@ -31,6 +32,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use parking_lot::Mutex;
+
+use crate::borrow::Saved;
 
 /// The most text shared at once, in UTF-8 bytes: a long log, not a file.
 pub const MAX_TEXT: usize = 4 * 1024 * 1024;
@@ -87,6 +90,22 @@ pub trait Pasteboard: Send + Sync {
 
     /// Puts `text` on it, replacing what was there.
     fn write(&self, text: &str) -> Result<(), Error>;
+
+    /// Everything on it, to be put back with [`Pasteboard::restore`]. An
+    /// error when it cannot be kept, or is more than
+    /// [`borrow::MAX_SAVED`].
+    fn save(&self) -> Result<Saved, Error>;
+
+    /// Puts back what [`Pasteboard::save`] kept.
+    fn restore(&self, saved: &Saved) -> Result<(), Error>;
+
+    /// [`Pasteboard::write`], with the marks that ask clipboard managers,
+    /// and this crate's watcher, not to record or sync it.
+    fn write_passing(&self, text: &str) -> Result<(), Error>;
+
+    /// Whether what was just copied is the whole line a code editor copies
+    /// when nothing is selected.
+    fn holds_an_unselected_line(&self) -> bool;
 }
 
 /// This build's operating system's clipboard.
@@ -116,6 +135,32 @@ impl Pasteboard for SystemPasteboard {
     fn write(&self, text: &str) -> Result<(), Error> {
         platform::write(text)
     }
+
+    fn save(&self) -> Result<Saved, Error> {
+        platform::save()
+    }
+
+    fn restore(&self, saved: &Saved) -> Result<(), Error> {
+        platform::restore(saved)
+    }
+
+    fn write_passing(&self, text: &str) -> Result<(), Error> {
+        platform::write_passing(text)
+    }
+
+    fn holds_an_unselected_line(&self) -> bool {
+        platform::web_custom_data().is_some_and(|data| from_empty_selection(&data))
+    }
+}
+
+/// VS Code and its relatives note beside a copy whether anything was
+/// selected, as JSON in Chromium's custom clipboard data, in UTF-16.
+fn from_empty_selection(data: &[u8]) -> bool {
+    let mark: Vec<u8> = "\"isFromEmptySelection\":true"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    data.windows(mark.len()).any(|window| window == mark)
 }
 
 /// What the watcher knows between looks: the last counter it saw, and the
@@ -208,9 +253,13 @@ impl Watcher {
                 .spawn(move || {
                     while !stop.load(Ordering::Relaxed) {
                         std::thread::sleep(POLL);
-                        let count = pasteboard.change_count();
-                        if !decider.lock().moved(count) {
-                            continue;
+                        {
+                            // Read under the lock: a counter read before a
+                            // `put` or `quietly` would look like news after.
+                            let mut decider = decider.lock();
+                            if !decider.moved(pasteboard.change_count()) {
+                                continue;
+                            }
                         }
                         if pasteboard.access() != Access::Allowed {
                             // Reading now would put a prompt in front of
@@ -250,6 +299,20 @@ impl Watcher {
         self.pasteboard.write(text)?;
         decider.received(text, self.pasteboard.change_count());
         Ok(())
+    }
+
+    /// Runs `work`, which borrows the clipboard and puts it back (see
+    /// [`borrow`]), without sharing anything it does to it.
+    pub fn quietly<R>(&self, work: impl FnOnce(&dyn Pasteboard) -> R) -> R {
+        // Held throughout, so the watcher sees neither the changes nor a
+        // counter from the middle of them.
+        let mut decider = self.decider.lock();
+        // A copy the watcher has not seen yet is still the user's to share.
+        let unseen = decider.moved(self.pasteboard.change_count());
+        let result = work(&*self.pasteboard);
+        let count = self.pasteboard.change_count();
+        decider.seen = if unseen { None } else { count };
+        result
     }
 
     /// Whether this app may read the clipboard without asking.
@@ -294,6 +357,7 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+    use crate::borrow::Format;
 
     /// What was on the clipboard before the app started is not shared;
     /// each new copy is, once.
@@ -343,13 +407,30 @@ mod tests {
     }
 
     /// A clipboard in memory, with a counter like the system's.
-    struct FakePasteboard {
+    pub(crate) struct FakePasteboard {
         state: Mutex<(u64, Contents)>,
         access: Mutex<Access>,
+        unselected_line: AtomicBool,
     }
 
     impl FakePasteboard {
-        fn copy(&self, contents: Contents) {
+        pub(crate) fn holding(contents: Contents) -> Self {
+            Self {
+                state: Mutex::new((0, contents)),
+                access: Mutex::new(Access::Allowed),
+                unselected_line: AtomicBool::new(false),
+            }
+        }
+
+        pub(crate) fn allow(&self, access: Access) {
+            *self.access.lock() = access;
+        }
+
+        pub(crate) fn unselected_line(&self, yes: bool) {
+            self.unselected_line.store(yes, Ordering::Relaxed);
+        }
+
+        pub(crate) fn copy(&self, contents: Contents) {
             let mut state = self.state.lock();
             state.0 += 1;
             state.1 = contents;
@@ -373,16 +454,41 @@ mod tests {
             self.copy(Contents::Text(text.to_owned()));
             Ok(())
         }
+
+        fn save(&self) -> Result<Saved, Error> {
+            let item = match self.read()? {
+                Contents::Text(text) => ("text", text.into_bytes()),
+                Contents::Concealed => ("concealed", Vec::new()),
+                Contents::Other => return Ok(Saved::default()),
+            };
+            Ok(Saved(vec![vec![(Format::Named(item.0.into()), item.1)]]))
+        }
+
+        fn restore(&self, saved: &Saved) -> Result<(), Error> {
+            self.copy(match saved.0.first().and_then(|item| item.first()) {
+                Some((Format::Named(name), bytes)) if name == "text" => {
+                    Contents::Text(String::from_utf8(bytes.clone()).unwrap())
+                }
+                Some(_) => Contents::Concealed,
+                None => Contents::Other,
+            });
+            Ok(())
+        }
+
+        fn write_passing(&self, text: &str) -> Result<(), Error> {
+            self.write(text)
+        }
+
+        fn holds_an_unselected_line(&self) -> bool {
+            self.unselected_line.load(Ordering::Relaxed)
+        }
     }
 
     /// The thread hands on what is copied here, and a put from another
     /// computer lands on the clipboard without coming back.
     #[test]
     fn the_watcher_shares_copies_and_puts_without_echo() {
-        let board = Arc::new(FakePasteboard {
-            state: Mutex::new((0, Contents::Other)),
-            access: Mutex::new(Access::Allowed),
-        });
+        let board = Arc::new(FakePasteboard::holding(Contents::Other));
         let (tx, copied) = mpsc::channel();
         let watcher = Watcher::start(board.clone(), move |text| {
             let _ = tx.send(text);
@@ -405,14 +511,49 @@ mod tests {
         watcher.stop();
     }
 
+    /// What is done to a borrowed clipboard is not shared, but a copy made
+    /// just before it still is.
+    #[test]
+    fn a_borrowed_clipboard_shares_nothing() {
+        let board = Arc::new(FakePasteboard::holding(Contents::Other));
+        let (tx, copied) = mpsc::channel();
+        let watcher = Watcher::start(board.clone(), move |text| {
+            let _ = tx.send(text);
+        })
+        .unwrap();
+        let text = |text: &str| Contents::Text(text.into());
+        board.copy(text("just before"));
+        watcher.quietly(|_| {
+            board.copy(text("selected elsewhere"));
+            std::thread::sleep(POLL * 2);
+            board.copy(text("just before"));
+        });
+        let next = || copied.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(next(), "just before");
+        watcher.quietly(|_| board.copy(text("selected again")));
+        std::thread::sleep(POLL * 2);
+        board.copy(text("after"));
+        assert_eq!(next(), "after");
+        watcher.stop();
+    }
+
+    /// Only VS Code's note that nothing was selected marks a line.
+    #[test]
+    fn a_line_copied_without_a_selection_is_recognized() {
+        let utf16 =
+            |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+        let note = |yes: bool| utf16(&format!(r#"{{"version":1,"isFromEmptySelection":{yes}}}"#));
+        assert!(from_empty_selection(&note(true)));
+        assert!(!from_empty_selection(&note(false)));
+        assert!(!from_empty_selection(b"short"));
+    }
+
     /// Without permission to read, a copy is counted, not read (no prompt
     /// per copy) and not shared; once allowed, the next copy is.
     #[test]
     fn copies_without_permission_are_counted_not_read() {
-        let board = Arc::new(FakePasteboard {
-            state: Mutex::new((0, Contents::Other)),
-            access: Mutex::new(Access::Ask),
-        });
+        let board = Arc::new(FakePasteboard::holding(Contents::Other));
+        board.allow(Access::Ask);
         let (tx, copied) = mpsc::channel();
         let watcher = Watcher::start(board.clone(), move |text| {
             let _ = tx.send(text);
@@ -426,7 +567,7 @@ mod tests {
         assert_eq!(watcher.blocked(), 1);
         assert!(copied.try_recv().is_err());
 
-        *board.access.lock() = Access::Allowed;
+        board.allow(Access::Allowed);
         board.copy(Contents::Text("allowed now".into()));
         assert_eq!(
             copied.recv_timeout(Duration::from_secs(5)).unwrap(),

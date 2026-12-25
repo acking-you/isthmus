@@ -9,8 +9,14 @@ mod other;
 mod windows;
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{SUPPORTED, access, change_count, read, write};
+pub(crate) use macos::{
+    SUPPORTED, access, change_count, read, restore, save, web_custom_data, write, write_passing,
+};
 #[cfg(not(any(target_os = "macos", windows)))]
-pub(crate) use other::{SUPPORTED, access, change_count, read, write};
+pub(crate) use other::{
+    SUPPORTED, access, change_count, read, restore, save, web_custom_data, write, write_passing,
+};
 #[cfg(windows)]
-pub(crate) use windows::{SUPPORTED, access, change_count, read, write};
+pub(crate) use windows::{
+    SUPPORTED, access, change_count, read, restore, save, web_custom_data, write, write_passing,
+};
