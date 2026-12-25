@@ -194,9 +194,9 @@ struct State {
     /// Receives the user canceled, refused when their sender tries again
     /// even once they are cleared from the list.
     canceled: HashMap<String, Instant>,
-    /// Receives that arrived whole or could not be saved, so a sender that
-    /// missed the news and tries again is told, also once they are cleared
-    /// from the list.
+    /// Receives that arrived whole, could not be saved or were canceled by
+    /// their sender, so one that missed the news and tries again is told,
+    /// also once they are cleared from the list.
     received: HashMap<String, (receive::Prior, Instant)>,
     /// Transfers with partial files at the start, and their receive folder:
     /// a sender still trying carries on there, whichever is in use now.
@@ -1532,6 +1532,9 @@ impl Core {
         let answer = match outcome {
             _ if transfer.direction == Direction::Send => None,
             Outcome::Done => Some(receive::Prior::AlreadyDone),
+            Outcome::Failed(TransferFailure::CanceledByPeer) => {
+                Some(receive::Prior::Refuse(Refusal::Canceled))
+            }
             Outcome::Failed(TransferFailure::Disk) => Some(receive::Prior::Refuse(Refusal::Disk)),
             Outcome::Failed(_) | Outcome::Canceled => None,
         };

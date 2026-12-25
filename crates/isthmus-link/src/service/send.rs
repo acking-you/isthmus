@@ -144,10 +144,11 @@ pub(super) async fn run(
                 }
                 let tell = async {
                     let mut told = attempt.await;
-                    while let Err(Stop::Retry(_)) = told {
+                    while let Err(Stop::Retry(problem)) = told {
+                        let paths = paths_after(&problem);
                         tokio::time::sleep(retry_delay(u32::MAX)).await;
                         told = attempt_once(
-                            &core, &id, &peer, &collected, &done, &signals, Paths::Any,
+                            &core, &id, &peer, &collected, &done, &signals, paths,
                         )
                         .await;
                     }
@@ -202,12 +203,7 @@ pub(super) async fn run(
             transfer.state = TransferState::Retrying;
             transfer.retry = Some(view);
         });
-        // The path that went quiet is tried last next time; one that broke
-        // outright gets no such doubt.
-        paths = match (problem.reason, problem.path) {
-            (RetryReason::Stalled, Some(kind)) => Paths::AvoidFirst(kind),
-            _ => Paths::Any,
-        };
+        paths = paths_after(&problem);
         tokio::select! {
             biased;
             () = canceled(&mut cancel) => {}
@@ -229,6 +225,15 @@ fn detail(error: &WireError) -> String {
         source = cause.source();
     }
     text
+}
+
+/// Where to try after `problem`: a path that went quiet comes last; one that
+/// broke outright gets no such doubt.
+fn paths_after(problem: &Problem) -> Paths {
+    match (problem.reason, problem.path) {
+        (RetryReason::Stalled, Some(kind)) => Paths::AvoidFirst(kind),
+        _ => Paths::Any,
+    }
 }
 
 /// Waits until the user cancels.
@@ -287,10 +292,10 @@ async fn attempt_once(
         })
     };
     let lost = |error: WireError| at(RetryReason::Lost, Some(detail(&error)));
-    let stalled = || {
+    let stalled = |limit: Duration| {
         at(
             RetryReason::Stalled,
-            Some(format!("nothing moved for {} s", STALL.as_secs())),
+            Some(format!("nothing moved for {} s", limit.as_secs())),
         )
     };
     // A write that makes no progress within STALL ends the attempt.
@@ -302,7 +307,7 @@ async fn attempt_once(
             match tokio::time::timeout($limit, $write).await {
                 Ok(Ok(value)) => value,
                 Ok(Err(error)) => return Err(lost(error)),
-                Err(_) => return Err(stalled()),
+                Err(_) => return Err(stalled($limit)),
             }
         };
     }
@@ -319,11 +324,11 @@ async fn attempt_once(
         Ok(Message::Accept) => {}
         Ok(Message::Refused { reason }) => return Err(refusal(reason)),
         Ok(_) => return Err(Stop::Fail(TransferFailure::Refused)),
-        Err(WireError::Timeout) => return Err(stalled()),
+        Err(WireError::Timeout) => return Err(stalled(OFFER_WAIT)),
         Err(error) => return Err(lost(error)),
     }
     let offsets = tokio::time::timeout(OFFER_WAIT, reader.blob::<Vec<u64>>(MAX_BLOB)).await;
-    let offsets = offsets.map_err(|_| stalled())?.map_err(lost)?;
+    let offsets = offsets.map_err(|_| stalled(OFFER_WAIT))?.map_err(lost)?;
     if offsets.len() != collected.entries.len() {
         return Err(Stop::Fail(TransferFailure::Refused));
     }
@@ -410,7 +415,10 @@ async fn attempt_once(
             // Unless it had all arrived before, which it answers.
             return match reader.message_within(STALL).await {
                 Ok(Message::Finished) => Ok(()),
-                _ => Err(Stop::Canceled),
+                Ok(_) | Err(WireError::Closed) => Err(Stop::Canceled),
+                // Written, but it may never have got there.
+                Err(WireError::Timeout) => Err(stalled(STALL)),
+                Err(error) => Err(lost(error)),
             };
         }
         Err(Stop::Fail(TransferFailure::Source)) => {
@@ -428,7 +436,7 @@ async fn attempt_once(
         Ok(Message::Cancel) => Err(Stop::Fail(TransferFailure::CanceledByPeer)),
         Ok(Message::Refused { reason }) => Err(refusal(reason)),
         Ok(_) => Err(Stop::Fail(TransferFailure::Refused)),
-        Err(WireError::Timeout) => Err(stalled()),
+        Err(WireError::Timeout) => Err(stalled(FINISH_WAIT)),
         Err(error) => Err(lost(error)),
     }
 }
