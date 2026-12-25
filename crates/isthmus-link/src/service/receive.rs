@@ -24,6 +24,7 @@ use tokio::sync::watch;
 use tracing::warn;
 
 use super::connect::{Reader, Writer};
+use super::send::LIST_WAIT;
 use super::{Core, Outcome, Transfer};
 use crate::files::{self, Entry, MAX_ENTRIES};
 use crate::identity::DeviceId;
@@ -100,7 +101,8 @@ pub(super) async fn run(
         Ok(Message::Offer { id, files, total }) => (id, files, total),
         _ => return,
     };
-    let Ok(entries) = reader.blob::<Vec<Entry>>(MAX_BLOB).await else {
+    let entries = tokio::time::timeout(LIST_WAIT, reader.blob::<Vec<Entry>>(MAX_BLOB)).await;
+    let Ok(Ok(entries)) = entries else {
         return;
     };
     let Some(plan) = Plan::new(&id, entries) else {
@@ -455,10 +457,11 @@ impl Plan {
             .iter()
             .map(|entry| files::safe_relative(&entry.path))
             .collect::<Option<Vec<_>>>()?;
-        // Two files of one name would be written over each other.
+        // Two files of one name would be written over each other, on most
+        // disks also when only the case differs.
         let mut files = HashSet::new();
         for (entry, path) in entries.iter().zip(&relative) {
-            if !entry.dir && !files.insert(path) {
+            if !entry.dir && !files.insert(path.to_string_lossy().to_lowercase()) {
                 return None;
             }
         }

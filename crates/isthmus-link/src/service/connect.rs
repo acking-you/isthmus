@@ -114,7 +114,7 @@ pub(super) async fn open_at(core: &Arc<Core>, addr: SocketAddr) -> Result<Opened
     let another = |key: &PublicKey| DeviceId::of(key) != *core.identity.id();
     match open_among(core, candidates, Purpose::Pair, another).await {
         // This device listens on another port, or cannot dial itself there.
-        Err(OpenError::Unreachable) if own => Err(OpenError::Mismatch),
+        Err(OpenError::Unreachable | OpenError::Handshake(_)) if own => Err(OpenError::Mismatch),
         opened => opened,
     }
 }

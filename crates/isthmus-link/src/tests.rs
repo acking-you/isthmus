@@ -622,6 +622,39 @@ fn a_receiver_cancel_stops_the_sender() {
     );
 }
 
+/// The receiver of a transfer its sender cancels is told, rather than left
+/// waiting for the rest, and keeps no partial files.
+#[test]
+fn a_sender_cancel_reaches_the_receiver() {
+    let a = Node::new("sender-cancel-a");
+    let b = Node::new("sender-cancel-b");
+    pair(&a, &b);
+    let scratch = ScratchDir::new("sender-cancel-source");
+    let big = scratch.path().join("big.bin");
+    std::fs::write(&big, vec![9u8; 64 * 1024 * 1024]).unwrap();
+    let id = a.service.send(&b.id(), vec![big]).unwrap();
+    b.wait("the receive to start", |s| {
+        s.transfers
+            .iter()
+            .any(|t| t.id == id && t.state == TransferState::Running)
+    });
+    a.service.cancel_transfer(&id).unwrap();
+    a.wait("the send to stop", |s| {
+        s.transfers
+            .iter()
+            .any(|t| t.id == id && t.state == TransferState::Canceled)
+    });
+    b.wait("the receive to stop", |s| {
+        s.transfers
+            .iter()
+            .any(|t| t.id == id && t.failure == Some(TransferFailure::CanceledByPeer))
+    });
+    assert!(
+        std::fs::read_dir(&b.receive).unwrap().next().is_none(),
+        "nothing is left in the receive folder"
+    );
+}
+
 /// A transfer whose receiver goes away mid-file says why it is retrying,
 /// carries on from where it stopped once the receiver is back, within
 /// seconds rather than a TCP timeout, and the file arrives whole. The

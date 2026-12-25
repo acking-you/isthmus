@@ -18,7 +18,7 @@
 
 use std::io::SeekFrom;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -45,6 +45,9 @@ pub(super) const RESUME_FOR: Duration = Duration::from_secs(120);
 
 /// How long the receiver may take to answer an offer.
 const OFFER_WAIT: Duration = Duration::from_secs(30);
+
+/// How long the lists that go with an offer and its answer may take.
+pub(super) const LIST_WAIT: Duration = Duration::from_secs(120);
 
 /// How long the receiver may take to put everything in place at the end.
 const FINISH_WAIT: Duration = Duration::from_secs(120);
@@ -101,6 +104,14 @@ enum Stop {
     Fail(TransferFailure),
 }
 
+/// What the attempts of one transfer share.
+struct Signals {
+    /// Whether the user canceled.
+    cancel: watch::Receiver<bool>,
+    /// Whether the receiver may know of the transfer.
+    offered: AtomicBool,
+}
+
 /// Runs transfer `id` to `peer` until it is done, canceled or out of hope.
 pub(super) async fn run(
     core: Arc<Core>,
@@ -114,11 +125,42 @@ pub(super) async fn run(
     let mut paths = Paths::Any;
     let mut moved = done.load(Ordering::Relaxed);
     let mut give_up_at = Instant::now() + RESUME_FOR;
+    let signals = Signals {
+        cancel: cancel.clone(),
+        offered: AtomicBool::new(false),
+    };
     let outcome = loop {
-        if *cancel.borrow() {
-            break Outcome::Canceled;
-        }
-        let stop = match attempt_once(&core, &id, &peer, &collected, &done, &cancel, paths).await {
+        let attempt = attempt_once(&core, &id, &peer, &collected, &done, &signals, paths);
+        tokio::pin!(attempt);
+        let result = tokio::select! {
+            biased;
+            () = canceled(&mut cancel) => {
+                // Over for the user at once. The receiver may hold a part and
+                // wait for the rest, so it is told as long as it waits; all
+                // of it may even have arrived already.
+                core.finish_transfer(&id, Outcome::Canceled, None);
+                if !signals.offered.load(Ordering::Relaxed) {
+                    return;
+                }
+                let tell = async {
+                    let mut told = attempt.await;
+                    while let Err(Stop::Retry(_)) = told {
+                        tokio::time::sleep(retry_delay(u32::MAX)).await;
+                        told = attempt_once(
+                            &core, &id, &peer, &collected, &done, &signals, Paths::Any,
+                        )
+                        .await;
+                    }
+                    told
+                };
+                if let Ok(Ok(())) = tokio::time::timeout(RESUME_FOR, tell).await {
+                    core.finish_transfer(&id, Outcome::Done, None);
+                }
+                return;
+            }
+            result = &mut attempt => result,
+        };
+        let stop = match result {
             Ok(()) => break Outcome::Done,
             Err(stop) => stop,
         };
@@ -168,7 +210,7 @@ pub(super) async fn run(
         };
         tokio::select! {
             () = tokio::time::sleep(retry_delay(retries)) => {}
-            _ = cancel.changed() => {}
+            () = canceled(&mut cancel) => {}
         }
     };
     core.finish_transfer(&id, outcome, None);
@@ -201,15 +243,10 @@ async fn attempt_once(
     peer: &DeviceId,
     collected: &Collected,
     done: &AtomicU64,
-    cancel: &watch::Receiver<bool>,
+    signals: &Signals,
     paths: Paths,
 ) -> Result<(), Stop> {
-    let mut stop = cancel.clone();
-    let opened = tokio::select! {
-        biased;
-        () = canceled(&mut stop) => return Err(Stop::Canceled),
-        opened = connect::open(core, peer, Purpose::Transfer, paths) => opened,
-    };
+    let opened = connect::open(core, peer, Purpose::Transfer, paths).await;
     let opened = opened.map_err(|error| match error {
         // Unpaired meanwhile, no key is the right one.
         OpenError::Mismatch if core.pinned_key(peer).is_none() => {
@@ -266,30 +303,22 @@ async fn attempt_once(
         };
     }
 
+    signals.offered.store(true, Ordering::Relaxed);
     within_stall!(writer.send(&Message::Offer {
         id: id.to_owned(),
         files: collected.files(),
         total: collected.total(),
     }));
     within_stall!(writer.send_blob(&collected.entries));
-    // The receiver may have to wait for a slow folder first.
-    let answer = tokio::select! {
-        biased;
-        () = canceled(&mut stop) => None,
-        answer = reader.message_within(OFFER_WAIT) => Some(answer),
-    };
-    let Some(answer) = answer else {
-        let _ = tokio::time::timeout(STALL, writer.send(&Message::Cancel)).await;
-        return Err(Stop::Canceled);
-    };
-    match answer {
+    match reader.message_within(OFFER_WAIT).await {
         Ok(Message::Accept) => {}
         Ok(Message::Refused { reason }) => return Err(refusal(reason)),
         Ok(_) => return Err(Stop::Fail(TransferFailure::Refused)),
         Err(WireError::Timeout) => return Err(stalled()),
         Err(error) => return Err(lost(error)),
     }
-    let offsets: Vec<u64> = reader.blob(MAX_BLOB).await.map_err(lost)?;
+    let offsets = tokio::time::timeout(LIST_WAIT, reader.blob::<Vec<u64>>(MAX_BLOB)).await;
+    let offsets = offsets.unwrap_or(Err(WireError::Timeout)).map_err(lost)?;
     if offsets.len() != collected.entries.len() {
         return Err(Stop::Fail(TransferFailure::Refused));
     }
@@ -301,6 +330,9 @@ async fn attempt_once(
         .sum();
     done.store(already, Ordering::Relaxed);
     core.update_transfer(id, |transfer| {
+        if transfer.state.is_finished() {
+            return;
+        }
         transfer.state = TransferState::Running;
         transfer.path = Some(kind);
         transfer.interface = interface.clone();
@@ -329,8 +361,8 @@ async fn attempt_once(
         within_stall!(writer.send(&Message::FileStart { index, offset }));
         let mut remaining = entry.size - offset;
         while remaining > 0 {
-            if *cancel.borrow() {
-                let _ = tokio::time::timeout(STALL, writer.send(&Message::Cancel)).await;
+            if *signals.cancel.borrow() {
+                within_stall!(writer.send(&Message::Cancel));
                 return Err(Stop::Canceled);
             }
             let want = usize::try_from(remaining)
@@ -353,6 +385,10 @@ async fn attempt_once(
             done.fetch_add(read, Ordering::Relaxed);
             core.progressed();
         }
+    }
+    if *signals.cancel.borrow() {
+        within_stall!(writer.send(&Message::Cancel));
+        return Err(Stop::Canceled);
     }
     within_stall!(writer.send(&Message::Done));
     match reader.message_within(FINISH_WAIT).await {
