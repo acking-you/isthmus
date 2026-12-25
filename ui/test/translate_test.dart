@@ -339,6 +339,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls.last, 'translate_prepare fine de');
 
+    // So does a request under way, with two lines of the original.
+    client.always = null;
+    host.open(PopupRequest(text: 'word ' * 40, locale: const Locale('en')));
+    await tester.pumpAndSettle();
+    final stop = find.byKey(const Key('popup-stop'));
+    expect(tester.getRect(stop).bottom, lessThanOrEqualTo(260));
+
     // The same with an empty box, however much is typed into it.
     host.open(
       const PopupRequest(

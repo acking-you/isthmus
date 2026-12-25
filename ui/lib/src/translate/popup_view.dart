@@ -181,6 +181,31 @@ class _PopupViewState extends State<PopupView> {
       ),
       _ => null,
     };
+    // Where there is little room only the header and the actions stay put,
+    // and all between them can be scrolled to.
+    final low =
+        popup.room > 0 &&
+        popup.room < MediaQuery.textScalerOf(context).scale(1) * 420;
+    final before = [
+      ?takeover,
+      _Source(popup.source),
+      if (phase == PopupPhase.starting || phase == PopupPhase.waiting)
+        _Waiting(popup: popup),
+    ];
+    final translation = output.isEmpty
+        ? null
+        : _Output(
+            text: output,
+            writing: phase == PopupPhase.streaming,
+            onSelected: (text) => _selected = text,
+          );
+    final after =
+        notice ??
+        (phase == PopupPhase.done && popup.replaceFailed
+            ? _Hint(context.l10n.translateReplaceFailed)
+            : phase == PopupPhase.done && failure != null
+            ? _Hint(context.l10n.translateTruncated)
+            : null);
     return Stack(
       children: [
         Column(
@@ -203,58 +228,34 @@ class _PopupViewState extends State<PopupView> {
                   ],
                 ),
               ),
-            ] else if (notice != null) ...[
-              // Where there is little room, all of it can be scrolled to.
-              Flexible(
-                child: SingleChildScrollView(
-                  primary: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ?takeover,
-                      _Source(popup.source),
-                      if (output.isNotEmpty)
-                        _Output(
-                          text: output,
-                          writing: false,
-                          onSelected: (text) => _selected = text,
-                        ),
-                      notice,
-                    ],
-                  ),
-                ),
-              ),
-              _Actions(popup: popup),
             ] else ...[
-              if (takeover == null)
-                _Source(popup.source)
-              else
-                // The question gives way to the translation and the actions.
+              if (low || notice != null)
                 Flexible(
                   child: SingleChildScrollView(
                     primary: false,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [takeover, _Source(popup.source)],
+                      children: [...before, ?translation, ?after],
                     ),
                   ),
-                ),
-              if (phase == PopupPhase.starting || phase == PopupPhase.waiting)
-                _Waiting(popup: popup),
-              if (output.isNotEmpty)
-                Flexible(
-                  child: _Output(
-                    text: output,
-                    writing: phase == PopupPhase.streaming,
-                    onSelected: (text) => _selected = text,
+                )
+              else ...[
+                ...before,
+                if (translation != null)
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 300),
+                      child: Scrollbar(
+                        child: SingleChildScrollView(
+                          primary: true,
+                          child: translation,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              if (phase == PopupPhase.done && popup.replaceFailed)
-                _Hint(context.l10n.translateReplaceFailed)
-              else if (phase == PopupPhase.done && failure != null)
-                _Hint(context.l10n.translateTruncated),
+                ?after,
+              ],
               _Actions(popup: popup),
             ],
           ],
@@ -973,40 +974,33 @@ class _Output extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 300),
-      child: Scrollbar(
-        child: SingleChildScrollView(
-          primary: true,
-          padding: const EdgeInsets.fromLTRB(_pad, 14, _pad, 12),
-          child: SizedBox(
-            width: double.infinity,
-            child: SelectionArea(
-              onSelectionChanged: (content) =>
-                  onSelected(content?.plainText ?? ''),
-              child: Text.rich(
-                key: const Key('popup-output'),
-                TextSpan(
-                  text: text,
-                  children: [
-                    if (writing)
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: Container(
-                          width: 2,
-                          height: 17,
-                          margin: const EdgeInsets.only(left: 2),
-                          decoration: BoxDecoration(
-                            color: signalColor(theme.colorScheme),
-                            borderRadius: BorderRadius.circular(1),
-                          ),
-                        ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(_pad, 14, _pad, 12),
+      child: SizedBox(
+        width: double.infinity,
+        child: SelectionArea(
+          onSelectionChanged: (content) => onSelected(content?.plainText ?? ''),
+          child: Text.rich(
+            key: const Key('popup-output'),
+            TextSpan(
+              text: text,
+              children: [
+                if (writing)
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Container(
+                      width: 2,
+                      height: 17,
+                      margin: const EdgeInsets.only(left: 2),
+                      decoration: BoxDecoration(
+                        color: signalColor(theme.colorScheme),
+                        borderRadius: BorderRadius.circular(1),
                       ),
-                  ],
-                ),
-                style: theme.textTheme.bodyLarge?.copyWith(height: 1.7),
-              ),
+                    ),
+                  ),
+              ],
             ),
+            style: theme.textTheme.bodyLarge?.copyWith(height: 1.7),
           ),
         ),
       ),
