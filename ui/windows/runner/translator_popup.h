@@ -54,6 +54,9 @@ class TranslatorPopup {
   bool pinned_ = false;
   // The bottom edge stays put, since the popup sits above the selection.
   bool grows_up_ = false;
+  // The user went on to another window before the popup came up, so the
+  // text may be from there and is not pasted anywhere.
+  bool moved_on_ = false;
   // Hidden from the screen until its content has a size.
   bool cloaked_ = false;
   // `Show` sizes the window for the screen it puts it on.

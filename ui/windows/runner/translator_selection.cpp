@@ -105,6 +105,10 @@ void ReadFocused(IUIAutomation* automation, Selection& selection) {
         FAILED(range->GetText(kLimit, &part)) || !part) {
       continue;
     }
+    // Only the start of it was taken, which must not replace all of it.
+    if (::SysStringLen(part) >= static_cast<UINT>(kLimit)) {
+      selection.editable = false;
+    }
     if (::SysStringLen(part) > 0) {
       if (!text.empty()) text += L'\n';
       text.append(part, ::SysStringLen(part));
@@ -132,6 +136,10 @@ void ReadSelection(Selection& selection) {
       automation->put_ConnectionTimeout(kPatience);
       automation->put_TransactionTimeout(kPatience);
       ReadFocused(automation.Get(), selection);
+      // The user went on to another window, and the text may be from there.
+      if (::GetForegroundWindow() != selection.window) {
+        selection.editable = false;
+      }
     }
   }
   ::CoUninitialize();

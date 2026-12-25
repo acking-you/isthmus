@@ -196,6 +196,8 @@ struct Selection {
     let range = copy(focused, kAXSelectedTextRangeAttribute)
     if let text = copy(focused, kAXSelectedTextAttribute) as? String, !text.isEmpty {
       selection.text = String(text.prefix(limit))
+      // Only the start of it was taken, which must not replace all of it.
+      if text.count > limit { selection.editable = false }
       if let range { selection.frame = bounds(of: range, in: focused) }
     } else if isField, let range, CFGetTypeID(range) == AXValueGetTypeID() {
       // Only a text field's empty range is believed. Browsers answer with
@@ -262,6 +264,9 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
   /// The bottom edge stays put, since the popup sits above the selection.
   private var growsUp = false
   private var closing = false
+  /// The user went on to another app before the popup came up, so the text
+  /// may be from there and is not pasted anywhere.
+  private var movedOn = false
 
   override init() {
     // The engine takes over the app delegate's question whether to quit,
@@ -312,6 +317,7 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
     self.selection = selection
     pointer = NSEvent.mouseLocation
     if !panel.isVisible { pinned = false }
+    movedOn = false
     var arguments: [String: Any] = [
       "knownEmpty": selection.knownEmpty,
       "secure": selection.secure,
@@ -365,8 +371,9 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
       // The app in front never left it: only the keyboard goes back.
       close(notify: false)
       result(
-        selection.app?.processIdentifier
-          == NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        !movedOn
+          && selection.app?.processIdentifier
+            == NSWorkspace.shared.frontmostApplication?.processIdentifier)
     case "openSettings":
       close(notify: true)
       onSettings?()
@@ -379,6 +386,11 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
   /// Puts the panel up beside the selection, the pointer or in the middle
   /// of the screen, and answers how tall it may grow there.
   private func show(anchor: String) -> Double {
+    if selection.app?.processIdentifier
+      != NSWorkspace.shared.frontmostApplication?.processIdentifier
+    {
+      movedOn = true
+    }
     if panel.isVisible {
       // Pinned: it stays where the user put it.
       panel.makeKeyAndOrderFront(nil)

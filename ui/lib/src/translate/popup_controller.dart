@@ -111,6 +111,9 @@ class PopupController extends ChangeNotifier {
   /// The user typed the text, or took it off the clipboard.
   bool _typed = false;
 
+  /// The app copied nothing in time, and may still.
+  bool _copyMayCome = false;
+
   /// The user agreed to send a very long text.
   bool _agreed = false;
 
@@ -193,6 +196,7 @@ class PopupController extends ChangeNotifier {
         !request.secure &&
         request.trusted) {
       text = (await _take(api.translateCopy))?.text;
+      _copyMayCome = _blank(text);
     }
     await reading;
     if (run != _run) return;
@@ -205,6 +209,8 @@ class PopupController extends ChangeNotifier {
         // The user chose this, so macOS may ask about it.
         text = (await _take(() => api.translateClipboard(ask: true)))?.text;
         if (run != _run) return;
+        // It is not a selection, so it replaces none.
+        _typed = !_blank(text);
       }
     }
     translation = null;
@@ -233,6 +239,8 @@ class PopupController extends ChangeNotifier {
   /// The window is gone. Nothing of the text is kept.
   void closed() {
     _restart();
+    // Back in another app, the next copy is the user's own.
+    if (_copyMayCome) unawaited(_ownCopy());
     pinned = false;
     room = 0;
     source = '';
@@ -505,12 +513,18 @@ class PopupController extends ChangeNotifier {
   /// Copies the translation, or the part of it that is selected.
   Future<void> copy([String? selected]) async {
     final text = selected ?? output;
+    await _ownCopy();
+    await Clipboard.setData(ClipboardData(text: text));
+  }
+
+  /// Tells Isthmus that a copy from now on is the user's.
+  Future<void> _ownCopy() async {
+    _copyMayCome = false;
     try {
       await api.translateOwnCopy();
     } catch (error) {
       debugPrint('The copy may be taken for the app\'s: $error');
     }
-    await Clipboard.setData(ClipboardData(text: text));
   }
 
   /// Pastes the translation over the selection. When it does not get there

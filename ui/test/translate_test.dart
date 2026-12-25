@@ -67,9 +67,19 @@ void main() {
     // The clipboard is not a selection: there is nothing to replace.
     expect(popup.canReplace, isFalse);
 
+    // Nor is it one when it is translated at once, and once the popup is
+    // closed the next copy is the user's, not the app's late answer.
+    api.translate = translateJson(settings: {'withoutSelection': 'clipboard'});
+    await popup.open(const PopupRequest(editable: true));
+    await pumpEventQueue();
+    expect(popup.output, '秘密计划');
+    expect(popup.canReplace, isFalse);
+    api.calls.clear();
+    popup.closed();
+    expect(api.calls, ['translate_own_copy']);
+
     // Beside a password nothing is read, whatever the user's choice for an
     // empty selection.
-    api.translate = translateJson(settings: {'withoutSelection': 'clipboard'});
     api.calls.clear();
     await popup.open(const PopupRequest(secure: true));
     await pumpEventQueue();

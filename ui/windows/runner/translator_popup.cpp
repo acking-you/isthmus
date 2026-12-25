@@ -102,6 +102,7 @@ void TranslatorPopup::Open(std::unique_ptr<Selection> selection,
   if (selection->window == window_) selection->window = selection_->window;
   selection_ = std::move(selection);
   if (!open_) pinned_ = false;
+  moved_on_ = false;
 
   const auto program = Utf8FromUtf16(selection_->program.c_str());
   const auto dot = program.find_last_of('.');
@@ -183,6 +184,12 @@ void TranslatorPopup::OnCall(
 // Puts the window beside the selection, the pointer or in the middle of the
 // screen, and answers how tall it may grow there, in logical pixels.
 double TranslatorPopup::Show(const std::string& anchor) {
+  const HWND front = ::GetForegroundWindow();
+  if (selection_->window && front && front != window_ &&
+      front != selection_->window) {
+    moved_on_ = true;
+    selection_->window = front;
+  }
   if (!open_) {
     std::optional<RECT> beside;
     const POINT pointer = selection_->pointer;
@@ -273,7 +280,7 @@ LONG TranslatorPopup::Room(const RECT& frame) const {
 bool TranslatorPopup::GiveBack() {
   const HWND source = selection_->window;
   Close(false);
-  if (!::IsWindow(source)) return false;
+  if (moved_on_ || !::IsWindow(source)) return false;
   ::SetForegroundWindow(source);
   // The switch is asynchronous. Keys sent before it land nowhere.
   for (int i = 0; i < 30 && ::GetForegroundWindow() != source; ++i) {
