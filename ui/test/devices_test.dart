@@ -229,7 +229,15 @@ void main() {
     );
     final pair = find.byKey(const Key('address-pair'));
     final field = find.byKey(const Key('address-field'));
-    for (final wrong in ['', '192.168.1', 'desk.local', '10.0.0.2:0', '::1']) {
+    for (final wrong in [
+      '',
+      '192.168.1',
+      'desk.local',
+      '10.0.0.2:0',
+      '::1',
+      '127.0.0.1',
+      '255.255.255.255',
+    ]) {
       await tester.enterText(field, wrong);
       await tester.pump();
       expect(tester.widget<ButtonStyleButton>(pair).onPressed, isNull);

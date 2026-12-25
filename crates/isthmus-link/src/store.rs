@@ -30,6 +30,9 @@ pub const LOCK_FILE: &str = "link.lock";
 /// How many addresses a peer keeps for reconnecting before mDNS answers.
 pub const REMEMBERED_ADDRESSES: usize = 8;
 
+/// How many earlier receive folders are remembered.
+const FORMER_RECEIVE_DIRS: usize = 4;
+
 /// The longest device name, in characters.
 pub const MAX_NAME_CHARS: usize = 63;
 
@@ -44,6 +47,10 @@ pub struct LinkSettings {
     /// Where received files go; the Downloads folder when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receive_dir: Option<PathBuf>,
+    /// Folders that took received files before, latest first: where the
+    /// next start still looks for partial files nothing came back to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former_receive_dirs: Vec<PathBuf>,
     /// Whether to share the clipboard with paired devices; on when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clipboard: Option<bool>,
@@ -57,6 +64,16 @@ impl LinkSettings {
     /// turned off.
     pub fn shares_clipboard(&self) -> bool {
         self.clipboard.unwrap_or(true)
+    }
+
+    /// Notes that received files go to `now` rather than `before`.
+    pub fn leave_receive_dir(&mut self, before: PathBuf, now: &Path) {
+        self.former_receive_dirs
+            .retain(|dir| dir != now && *dir != before);
+        if before != now {
+            self.former_receive_dirs.insert(0, before);
+        }
+        self.former_receive_dirs.truncate(FORMER_RECEIVE_DIRS);
     }
 }
 
@@ -192,6 +209,25 @@ mod tests {
         let written = serde_json::to_value(&file).unwrap();
         assert_eq!(written["v"], 2);
         assert_eq!(written["peers"][0]["trusted"], "a later field");
+    }
+
+    /// Every folder that may still hold partial files is remembered once,
+    /// latest first, without the one in use, and only so many.
+    #[test]
+    fn former_receive_folders_are_remembered_once() {
+        let mut settings = LinkSettings::default();
+        let mut last = "a";
+        for next in ["b", "a", "a", "c"] {
+            settings.leave_receive_dir(last.into(), Path::new(next));
+            last = next;
+        }
+        assert_eq!(settings.former_receive_dirs, ["a", "b"].map(PathBuf::from));
+        for next in ["d", "e", "f", "g"] {
+            settings.leave_receive_dir(last.into(), Path::new(next));
+            last = next;
+        }
+        let kept = ["f", "e", "d", "c"].map(PathBuf::from);
+        assert_eq!(settings.former_receive_dirs, kept);
     }
 
     /// Remembering an address puts it first, once, keeps at most the limit

@@ -169,14 +169,14 @@ written atomically.
 
 | File | Holds |
 | --- | --- |
-| `link.json` | the device name (`name`, the computer's name when unset), the receive folder (`receiveDir`, Downloads when unset), and whether the clipboard is shared (`clipboard`, on when unset) |
+| `link.json` | the device name (`name`, the computer's name when unset), the receive folder (`receiveDir`, Downloads when unset) and the ones before it (`formerReceiveDirs`), and whether the clipboard is shared (`clipboard`, on when unset) |
 | `peers.json` | each paired device: its id, pinned key, name, system and the addresses it was last reached at |
 | `link-identity.json` | this device's key pair, readable by the user alone; deleting it unpairs every device |
 | `link.lock` | one process per computer announces this device; a second copy of the app says another Isthmus is sharing |
 
 A transfer cut off for good leaves a hidden `.isthmus-<id>` folder in the
 receive folder; one untouched for three days is removed at the next start,
-and choosing another receive folder clears those left in the old one.
+also from the last four receive folders used before.
 
 ## Limits
 

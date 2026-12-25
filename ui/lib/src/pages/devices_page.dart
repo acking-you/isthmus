@@ -176,10 +176,11 @@ Future<void> _addByAddress(BuildContext context, LinkStore link) async {
 String? parseDeviceAddress(String text) {
   final address = text.trim().replaceAll('。', '.').replaceAll('：', ':');
   final [host, ...rest] = address.split(':');
-  if (InternetAddress.tryParse(host)?.type != InternetAddressType.IPv4 ||
-      rest.length > 1) {
-    return null;
-  }
+  final ip = InternetAddress.tryParse(host);
+  if (ip?.type != InternetAddressType.IPv4 || rest.length > 1) return null;
+  // This computer itself, and what no single device answers at.
+  final first = ip!.rawAddress.first;
+  if (first == 0 || first == 127 || first >= 224) return null;
   if (rest.isEmpty) return address;
   final port = RegExp(r'^\d{1,5}$').hasMatch(rest.single)
       ? int.parse(rest.single)
