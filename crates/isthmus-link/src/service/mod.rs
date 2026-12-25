@@ -1175,11 +1175,12 @@ impl Core {
     /// Forgets `peer`, which refused this device as not paired, unless the
     /// two paired just now: it may still be about to hear that they did.
     fn refused_by(&self, peer: &DeviceId) {
-        let since = |paired: &PairedPeer| now_seconds().saturating_sub(paired.paired_at);
+        // None for a time to come: the clock was set back since.
+        let since = |paired: &PairedPeer| now_seconds().checked_sub(paired.paired_at);
         let state = self.state.lock();
         let settled = state
             .paired(peer)
-            .is_some_and(|it| since(it) > PAIRING_SETTLES);
+            .is_some_and(|it| since(it).is_none_or(|it| it > PAIRING_SETTLES));
         drop(state);
         if settled {
             self.forget(peer);
