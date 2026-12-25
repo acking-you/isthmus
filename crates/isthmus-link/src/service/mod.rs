@@ -181,6 +181,9 @@ struct State {
     /// The latest copy that crossed, either way.
     clipboard: Option<ClipboardEvent>,
     transfers: Vec<Transfer>,
+    /// Receives the user canceled, refused when their sender tries again
+    /// even once they are cleared from the list.
+    canceled: HashSet<String>,
     /// Transfers with partial files at the start, and their receive folder:
     /// a sender still trying carries on there, whichever is in use now.
     resumable: HashMap<String, PathBuf>,
@@ -616,18 +619,20 @@ impl LinkService {
 
     /// Stops a transfer; the other side is told.
     pub fn cancel_transfer(&self, id: &str) -> Result<(), Error> {
-        let state = self.core.state.lock();
+        let mut state = self.core.state.lock();
         let transfer = state
             .transfers
             .iter()
             .find(|transfer| transfer.id == id)
             .ok_or_else(|| Error::UnknownTransfer { id: id.to_owned() })?;
-        // Kept even with no task to hear it: a retry may be preparing.
-        transfer.cancel.send_replace(true);
+        let _ = transfer.cancel.send(true);
+        let receiving = transfer.direction == Direction::Receive && !transfer.state.is_finished();
         // A receive waiting for its sender to come back has no task to hear
         // the cancel: it ends here, and its partial files go.
-        let waiting =
-            transfer.direction == Direction::Receive && transfer.state == TransferState::Retrying;
+        let waiting = receiving && transfer.state == TransferState::Retrying;
+        if receiving {
+            state.canceled.insert(id.to_owned());
+        }
         drop(state);
         if waiting {
             let staging = files::staging_dir(&self.core.receive_dir_of(id), id);
@@ -1326,6 +1331,10 @@ impl Core {
         let mut state = self.state.lock();
         if let Some(pairing) = state.pairing.as_mut().filter(|p| p.serial == serial) {
             pairing.stage = stage;
+            if stage == PairStage::Verifying {
+                // Typed, or not made yet: nothing to compare any more.
+                pairing.code = None;
+            }
             drop(state);
             self.changed();
         }
@@ -1375,11 +1384,22 @@ impl Core {
     ) -> Option<(u64, Option<PairCode>, watch::Receiver<bool>)> {
         let mut state = self.state.lock();
         let now = Instant::now();
-        let busy = state.pairing.as_ref().is_some_and(Pairing::is_active)
-            || state
-                .last_incoming_pair
-                .is_some_and(|last| now.duration_since(last) < Duration::from_secs(2));
-        if busy {
+        if state
+            .last_incoming_pair
+            .is_some_and(|last| now.duration_since(last) < Duration::from_secs(2))
+        {
+            return None;
+        }
+        // A device that asks again has given up on the pairing accepted here
+        // that still waits for it.
+        if let Some(stuck) = state.pairing.take_if(|pairing| {
+            pairing.role == PairRole::Incoming
+                && pairing.stage == PairStage::Verifying
+                && pairing.peer.as_ref() == Some(peer)
+        }) {
+            let _ = stuck.cancel.send(true);
+        }
+        if state.pairing.as_ref().is_some_and(Pairing::is_active) {
             return None;
         }
         let code = if by_code {
@@ -1542,9 +1562,9 @@ impl Core {
                 .code
                 .as_ref()
                 .filter(|_| match pairing.stage {
-                    PairStage::Code | PairStage::Confirm => true,
-                    // The user who asked may still be comparing.
-                    PairStage::Verifying => pairing.role == PairRole::Incoming,
+                    // While verifying one accepted here, the user who asked
+                    // may still be comparing.
+                    PairStage::Code | PairStage::Confirm | PairStage::Verifying => true,
                     PairStage::Connecting | PairStage::Paired | PairStage::Failed => false,
                 })
                 .map(|code| code.as_str().to_owned()),

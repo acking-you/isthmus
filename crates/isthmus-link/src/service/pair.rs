@@ -177,6 +177,7 @@ async fn ask_by_confirmation(
             biased;
             message = reader.message_within(CODE_WAIT) => {
                 return Err(match message {
+                    Err(WireError::Closed) => PairFailure::Declined,
                     Err(WireError::Timeout) => PairFailure::TimedOut,
                     _ => PairFailure::Lost,
                 });

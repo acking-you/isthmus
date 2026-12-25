@@ -307,7 +307,9 @@ fn an_acceptance_taken_back_pairs_nothing() {
     b.wait("the request", stage(PairStage::Confirm));
     b.service.accept_pairing().unwrap();
     b.service.cancel_pairing();
-    a.wait("the pairing to fail", stage(PairStage::Failed));
+    let failed = a.wait("the pairing to fail", stage(PairStage::Failed));
+    let failure = failed.pairing.unwrap().failure;
+    assert_eq!(failure, Some(PairFailure::Declined));
     assert!(a.service.accept_pairing().is_err());
     for node in [&a, &b] {
         assert!(node.service.status().peers.iter().all(|peer| !peer.paired));

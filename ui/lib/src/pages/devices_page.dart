@@ -639,7 +639,7 @@ class _PairingCardState extends State<PairingCard> {
         l10n.pairWaitingBody(name),
         [cancel],
       ),
-      (PairRole.incoming, PairStage.verifying) => (
+      (PairRole.incoming, PairStage.verifying) when pairing.code != null => (
         l10n.pairFinishTitle(name),
         l10n.pairFinishBody,
         [cancel],

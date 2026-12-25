@@ -456,6 +456,13 @@ impl Core {
     /// has taken it over within [`RESUME_WAIT`].
     fn await_resume(self: &Arc<Self>, id: &str, attempt: u64, mut problem: RetryView) {
         problem.attempt = u32::try_from(attempt).unwrap_or(u32::MAX);
+        if self.state.lock().canceled.contains(id) {
+            // Clicked just as the connection broke, with nobody to hear it.
+            let staging = files::staging_dir(&self.receive_dir_of(id), id);
+            self.handle.spawn(discard(staging));
+            self.finish_transfer(id, Outcome::Canceled, None);
+            return;
+        }
         self.update_transfer(id, |transfer| {
             if transfer.attempt.load(Ordering::Relaxed) == attempt {
                 transfer.state = TransferState::Retrying;
@@ -481,6 +488,9 @@ impl Core {
 
     fn prior_receive(&self, id: &str, peer: &DeviceId) -> Prior {
         let state = self.state.lock();
+        if state.canceled.contains(id) {
+            return Prior::Refuse(Refusal::Canceled);
+        }
         let known = state.transfers.iter().find(|transfer| {
             transfer.id == id && transfer.direction == Direction::Receive && &transfer.peer == peer
         });
@@ -514,10 +524,10 @@ impl Core {
     ) -> Option<Receiving> {
         let mut state = self.state.lock();
         let now = Instant::now();
+        if state.canceled.contains(id) {
+            return None;
+        }
         if let Some(transfer) = state.transfer_mut(id) {
-            if *transfer.cancel.borrow() {
-                return None;
-            }
             transfer.state = TransferState::Running;
             transfer.path = Some(kind);
             transfer.interface = interface;
