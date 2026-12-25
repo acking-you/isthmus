@@ -187,6 +187,9 @@ struct State {
     /// Receives the user canceled, refused when their sender tries again
     /// even once they are cleared from the list.
     canceled: HashSet<String>,
+    /// Receives that arrived whole, so a sender that missed the news and
+    /// tries again is told, also once they are cleared from the list.
+    received: HashSet<String>,
     /// Transfers with partial files at the start, and their receive folder:
     /// a sender still trying carries on there, whichever is in use now.
     resumable: HashMap<String, PathBuf>,
@@ -1496,10 +1499,11 @@ impl Core {
             Outcome::Failed(_) if state.canceled.contains(id) => Outcome::Canceled,
             outcome => outcome,
         };
-        if matches!(outcome, Outcome::Done) {
+        if outcome == Outcome::Done {
             state.canceled.remove(id);
         }
         let transfer = state.transfer_mut(id)?;
+        let received = outcome == Outcome::Done && transfer.direction == Direction::Receive;
         if let (Outcome::Canceled, Some(dir)) = (outcome, &transfer.receive_dir) {
             let staging = files::staging_dir(dir, id);
             self.handle
@@ -1519,6 +1523,9 @@ impl Core {
         }
         if saved_to.is_some() {
             transfer.saved_to = saved_to;
+        }
+        if received {
+            state.received.insert(id.to_owned());
         }
         drop(state);
         self.changed();

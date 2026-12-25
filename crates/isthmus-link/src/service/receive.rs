@@ -114,6 +114,16 @@ pub(super) async fn run(
     match core.prior_receive(&id, &peer) {
         Prior::Fresh => {}
         Prior::Refuse(reason) => {
+            if reason == Refusal::Canceled {
+                // Clicked between the last connection and this one, neither
+                // of which would hear it.
+                core.finish_if(
+                    &id,
+                    |transfer| !transfer.state.is_finished(),
+                    Outcome::Canceled,
+                    None,
+                );
+            }
             refuse(&mut writer, reason).await;
             return;
         }
@@ -183,10 +193,20 @@ pub(super) async fn run(
         disk_full(&core, &id, &mut writer, None, staging).await;
         return;
     };
+    let mut shutdown = core.shutdown_signal();
     let accepted = tokio::select! {
         biased;
+        _ = cancel.changed() => {
+            // The sender hears it when it tries again: this path may be dead.
+            discard(staging).await;
+            core.finish_transfer(&id, Outcome::Canceled, None);
+            return;
+        }
         () = overtaken(&mut latest, arrived) => return,
-        accepted = accept(&mut writer, &offsets) => accepted,
+        _ = shutdown.changed() => return,
+        accepted = tokio::time::timeout(IDLE, accept(&mut writer, &offsets)) => {
+            accepted.unwrap_or(Err(WireError::Timeout))
+        }
     };
     if let Err(error) = accepted {
         let problem = RetryView {
@@ -200,7 +220,6 @@ pub(super) async fn run(
         return;
     }
 
-    let mut shutdown = core.shutdown_signal();
     let mut current: Option<Current> = None;
     loop {
         let frame = tokio::select! {
@@ -564,6 +583,9 @@ impl Core {
         if state.canceled.contains(id) {
             return Prior::Refuse(Refusal::Canceled);
         }
+        if state.received.contains(id) {
+            return Prior::AlreadyDone;
+        }
         let known = state.transfers.iter().find(|transfer| {
             transfer.id == id && transfer.direction == Direction::Receive && &transfer.peer == peer
         });
@@ -573,7 +595,6 @@ impl Core {
             Some((TransferState::Failed, Some(TransferFailure::Disk))) => {
                 Prior::Refuse(Refusal::Disk)
             }
-            Some((TransferState::Done, _)) => Prior::AlreadyDone,
             Some(_) => Prior::Fresh,
         }
     }
