@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'dart:io' show InternetAddress, InternetAddressType, Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart'
@@ -132,7 +132,18 @@ class DevicesPage extends StatelessWidget {
         const SizedBox(height: 12),
         if (choosing || latest != null) ...[me, const SizedBox(height: 16)],
         _ClipboardCard(link: link, info: status.clipboard),
-        SectionHeader(title: l10n.devicesNearbySection, count: nearby.length),
+        SectionHeader(
+          title: l10n.devicesNearbySection,
+          count: nearby.length,
+          action: TextButton.icon(
+            key: const Key('devices-add-address'),
+            onPressed: pairing?.stage.finished == false
+                ? null
+                : () => _addByAddress(context, link),
+            icon: const Icon(AppIcons.add, size: AppIconSize.inline),
+            label: Text(l10n.addressAdd),
+          ),
+        ),
         if (nearby.isEmpty)
           EmptyNote(icon: AppIcons.searching, text: l10n.devicesNearbyNone)
         else
@@ -146,6 +157,93 @@ class DevicesPage extends StatelessWidget {
           for (final transfer in history)
             _TransferCard(link: link, transfer: transfer),
         ],
+      ],
+    );
+  }
+}
+
+/// Asks for another computer's address and starts pairing with it.
+Future<void> _addByAddress(BuildContext context, LinkStore link) async {
+  final address = await showDialog<String>(
+    context: context,
+    builder: (context) => const _AddressDialog(),
+  );
+  if (address != null) await link.pairAddress(address);
+}
+
+/// What the user typed as an IPv4 address with an optional port, or null
+/// while it is not one. A Chinese input method types its own dot and colon.
+String? parseDeviceAddress(String text) {
+  final address = text.trim().replaceAll('。', '.').replaceAll('：', ':');
+  final [host, ...rest] = address.split(':');
+  if (InternetAddress.tryParse(host)?.type != InternetAddressType.IPv4 ||
+      rest.length > 1) {
+    return null;
+  }
+  if (rest.isEmpty) return address;
+  final port = RegExp(r'^\d{1,5}$').hasMatch(rest.single)
+      ? int.parse(rest.single)
+      : 0;
+  return port > 0 && port < 65536 ? address : null;
+}
+
+class _AddressDialog extends StatefulWidget {
+  const _AddressDialog();
+
+  @override
+  State<_AddressDialog> createState() => _AddressDialogState();
+}
+
+class _AddressDialogState extends State<_AddressDialog> {
+  final _address = TextEditingController();
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final address = parseDeviceAddress(_address.text);
+    if (address != null) Navigator.of(context).pop(address);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.addressTitle),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const Key('address-field'),
+              controller: _address,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: '192.168.1.20'),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 10),
+            _Quiet(l10n.addressHint),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        ValueListenableBuilder(
+          valueListenable: _address,
+          builder: (context, value, _) => FilledButton(
+            key: const Key('address-pair'),
+            onPressed: parseDeviceAddress(value.text) == null ? null : _submit,
+            child: Text(l10n.peerPair),
+          ),
+        ),
       ],
     );
   }
@@ -292,6 +390,9 @@ class _Quiet extends StatelessWidget {
   }
 }
 
+/// The port every Isthmus listens on unless it is taken (`DEFAULT_PORT`).
+const _usualPort = 47821;
+
 /// This device: its name (renameable), where others reach it, and where
 /// received files go.
 class _MeCard extends StatelessWidget {
@@ -330,7 +431,8 @@ class _MeCard extends StatelessWidget {
                   icon: _pathIcon(path.kind),
                   label:
                       '${pathLabel(l10n, path.kind)} · ${path.interface} · '
-                      '${path.address}',
+                      // The port only where another computer has to type it.
+                      '${path.address}${me.port == _usualPort ? '' : ':${me.port}'}',
                 ),
             ],
           ),
@@ -546,7 +648,7 @@ class _PairingCardState extends State<PairingCard> {
       ),
       (_, PairStage.failed) => (
         l10n.pairFailedTitle(name),
-        _failure(l10n, pairing.failure),
+        _failure(l10n, pairing),
         [
           TextButton(
             key: const Key('pairing-close'),
@@ -556,7 +658,10 @@ class _PairingCardState extends State<PairingCard> {
           if (pairing.role == PairRole.outgoing)
             FilledButton(
               key: const Key('pairing-retry'),
-              onPressed: () => widget.link.pair(pairing.peerId),
+              onPressed: () => switch (pairing.address) {
+                final address? => widget.link.pairAddress(address),
+                null => widget.link.pair(pairing.peerId),
+              },
               child: Text(l10n.pairRetry),
             ),
         ],
@@ -634,8 +739,11 @@ class _PairingCardState extends State<PairingCard> {
     );
   }
 
-  static String _failure(AppLocalizations l10n, PairFailure? failure) =>
-      switch (failure) {
+  static String _failure(AppLocalizations l10n, PairingInfo pairing) =>
+      switch (pairing.failure) {
+        PairFailure.unreachable when pairing.address != null =>
+          l10n.pairFailNoAnswer,
+        PairFailure.thisDevice => l10n.pairFailThisDevice,
         PairFailure.wrongCode => l10n.pairFailWrongCode,
         PairFailure.declined => l10n.pairFailDeclined,
         PairFailure.unreachable => l10n.pairFailUnreachable,

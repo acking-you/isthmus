@@ -15,7 +15,7 @@ use tokio::net::{TcpSocket, TcpStream};
 use tokio::task::JoinSet;
 
 use super::Core;
-use crate::identity::DeviceId;
+use crate::identity::{DeviceId, PublicKey};
 use crate::path::{Candidate, LocalInterface, PathKind};
 use crate::platform;
 use crate::store::PeerOs;
@@ -92,6 +92,33 @@ pub(super) async fn open(
         // A stable sort keeps the rank within each group.
         Paths::AvoidFirst(avoid) => candidates.sort_by_key(|candidate| candidate.kind == avoid),
     }
+    let expected = |key: &PublicKey| match purpose {
+        Purpose::Pair => DeviceId::of(key) == *peer,
+        Purpose::Session | Purpose::Transfer | Purpose::Unknown => {
+            core.pinned_key(peer).as_ref() == Some(key)
+        }
+    };
+    open_among(core, candidates, purpose, expected).await
+}
+
+/// Opens a connection for pairing with whichever device answers at `addr`.
+/// Nothing says yet which key to expect there (the digits the two users
+/// compare do), except that this device's own is a [`OpenError::Mismatch`].
+pub(super) async fn open_at(core: &Arc<Core>, addr: SocketAddr) -> Result<Opened, OpenError> {
+    let candidate = core.candidate(addr, None, &core.locals());
+    let candidates = candidate.into_iter().collect();
+    let another = |key: &PublicKey| DeviceId::of(key) != *core.identity.id();
+    open_among(core, candidates, Purpose::Pair, another).await
+}
+
+/// Opens a connection for `purpose` to the first of `candidates` that
+/// answers, provided `expected` holds for the key it proves.
+async fn open_among(
+    core: &Arc<Core>,
+    candidates: Vec<Candidate>,
+    purpose: Purpose,
+    expected: impl Fn(&PublicKey) -> bool,
+) -> Result<Opened, OpenError> {
     let locals = core.locals();
     let (stream, won) = race(candidates, locals)
         .await
@@ -103,13 +130,7 @@ pub(super) async fn open(
     let (mut reader, mut writer, remote) = wire::initiate(stream, &core.identity)
         .await
         .map_err(OpenError::Lost)?;
-    let expected = match purpose {
-        Purpose::Pair => DeviceId::of(&remote.public_key) == *peer,
-        Purpose::Session | Purpose::Transfer | Purpose::Unknown => {
-            core.pinned_key(peer) == Some(remote.public_key)
-        }
-    };
-    if !expected {
+    if !expected(&remote.public_key) {
         writer.close().await;
         return Err(OpenError::Mismatch);
     }

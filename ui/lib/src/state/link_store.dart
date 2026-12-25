@@ -229,6 +229,10 @@ class LinkStore extends ChangeNotifier {
   Future<bool> pair(String peerId) =>
       _run(StoreAction.linkPair, () => api.linkPair(peerId));
 
+  /// Asks the device at [address] to pair, where neither sees the other.
+  Future<bool> pairAddress(String address) =>
+      _run(StoreAction.linkPair, () => api.linkPairAddress(address));
+
   /// The code the user read off the other device.
   Future<bool> enterCode(String code) =>
       _run(StoreAction.linkPair, () => api.linkPairCode(code));

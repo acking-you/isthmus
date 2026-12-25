@@ -63,8 +63,8 @@ was last reached at, so it reconnects on networks that block multicast. The
 first Windows peer came with this step rather than later: the Windows build
 of the app has the Devices and Settings pages.
 
-**Open.** Adding a device by address by hand, for a network that blocks
-multicast before the first pairing.
+On such a network the first pairing starts from an address typed by hand;
+only IPv4, since that is what a paired device is remembered by.
 
 ## 2. Pairing with a short code
 

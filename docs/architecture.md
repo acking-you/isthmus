@@ -192,6 +192,7 @@ client interface, its implementation and the test fake.
 | `shutdown` | – | message |
 | `link_status` | – | `LinkStatus`, with `clipboardAccess` (`supported`, `access`: `allowed`/`ask`/`denied`, `blocked`) |
 | `link_pair` | `peerId` | message (both devices show a code; the other accepts) |
+| `link_pair_address` | `address`: IPv4, optional port | message (asks whichever device answers there to pair) |
 | `link_pair_code` | `code` | message (pairing with a version 1 device) |
 | `link_pair_accept` | – | message (accepts the pairing another device asked for) |
 | `link_pair_cancel` | – | message (cancels, or closes a finished pairing) |

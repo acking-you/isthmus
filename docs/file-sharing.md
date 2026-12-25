@@ -13,7 +13,8 @@ in [AGENTS.md](../AGENTS.md).
    whether to pair, and both computers show the same six digits; click
    **Accept** there. With a KVM switch: click Pair, switch over, check the
    digits match, accept. (A computer still on Isthmus 0.1 shows a code to
-   type instead.)
+   type instead.) If the other computer does not appear, click **Add by
+   address** and type an address it shows under **Devices › This device**.
 3. From then on the two connect by themselves whenever both are running;
    a paired device shows **Connected** and the path it uses.
 4. Drag files or folders to the **top-right corner of any display**, even when
@@ -120,7 +121,8 @@ transfer took.
 - **Discovery finds, pairing trusts.** mDNS (`_isthmus._tcp`) says where an
   id answers and what the device calls itself; that grants nothing. Only a
   key pinned by pairing makes a device a peer, and every later connection
-  must prove that key, both ways.
+  must prove that key, both ways. Adding by address skips discovery and
+  nothing else: whoever answers there still has to show the same digits.
 - **Pairing.** Between two current versions, the device being added
   commits to a random nonce (sends its SHA-256), the other sends its own
   nonce, the first reveals its nonce, and both show six digits derived from
@@ -179,8 +181,10 @@ and choosing another receive folder clears those left in the old one.
 ## Limits
 
 - The two computers must share a network or a cable. A network that blocks
-  multicast (some guest Wi-Fi) finds nothing, though a paired device still
-  reconnects from the address it was last reached at.
+  multicast (some guest Wi-Fi) finds nothing. Add the device by its address
+  there; a paired one reconnects at the address it was last reached at. A
+  network that also keeps its computers from connecting to each other needs
+  a cable.
 - Paired devices send without asking; there is no accept prompt per
   transfer.
 - The clipboard shares text, not images or files (send files with Send).
@@ -198,7 +202,7 @@ cargo run -p isthmus-link --example peer -- "Test peer"
 ```
 
 It announces itself like the app, prints the digits both devices show when
-asked to pair, and takes `list`, `pair <n>`, `accept`, `code <digits>` (a
+asked to pair, and takes `list`, `pair <n or address>`, `accept`, `code <digits>` (a
 version 1 device), `send <n> <path>…` on stdin; clipboard text from a
 paired device is printed. Run
 it from Terminal or iTerm, which have their own Local Network permission.

@@ -64,7 +64,7 @@ fn main() {
     }
     println!("received files go to {}", receive_dir.display());
     println!(
-        "commands: list | pair <n> | accept | code <digits> | send <n> <path>... | cancel | quit"
+        "commands: list | pair <n or address> | accept | code <digits> | send <n> <path>... | cancel | quit"
     );
 
     let watcher = service.clone();
@@ -99,6 +99,9 @@ fn main() {
                 }
                 Ok(())
             }
+            ["pair", address] if address.contains('.') => {
+                service.pair_address(address).map_err(|e| e.to_string())
+            }
             ["pair", index] => match peer(Some(index)) {
                 Some(id) => service.pair(&id).map_err(|e| e.to_string()),
                 None => Err("no such device; try `list`".into()),
@@ -121,7 +124,7 @@ fn main() {
             ["quit"] | ["exit"] => break,
             [] => Ok(()),
             _ => Err(
-                "commands: list | pair <n> | accept | code <digits> | send <n> <path>... | cancel | quit"
+                "commands: list | pair <n or address> | accept | code <digits> | send <n> <path>... | cancel | quit"
                     .into(),
             ),
         };

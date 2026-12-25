@@ -1174,6 +1174,7 @@ enum PairFailure {
   timedOut,
   lost,
   mismatch,
+  thisDevice,
   other;
 
   static PairFailure parse(Object? raw) => switch (raw) {
@@ -1185,6 +1186,7 @@ enum PairFailure {
     'timedOut' => PairFailure.timedOut,
     'lost' => PairFailure.lost,
     'mismatch' => PairFailure.mismatch,
+    'thisDevice' => PairFailure.thisDevice,
     _ => PairFailure.other,
   };
 }
@@ -1357,6 +1359,7 @@ class PairingInfo {
     required this.peerId,
     required this.peerName,
     required this.peerOs,
+    this.address,
     this.code,
     required this.stage,
     this.failure,
@@ -1367,6 +1370,7 @@ class PairingInfo {
     peerId: _string(json['peerId']),
     peerName: _string(json['peerName']),
     peerOs: PeerOs.parse(json['peerOs']),
+    address: json['address'] is String ? json['address'] as String : null,
     code: json['code'] is String ? json['code'] as String : null,
     stage: PairStage.parse(json['stage']),
     failure: json['failure'] == null
@@ -1375,9 +1379,16 @@ class PairingInfo {
   );
 
   final PairRole role;
+
+  /// Empty until a device asked by its address answers.
   final String peerId;
+
+  /// The device's name, or the address until it answers.
   final String peerName;
   final PeerOs peerOs;
+
+  /// The address the user typed, when the device was asked by one.
+  final String? address;
 
   /// Incoming, while the code shows: the six digits.
   final String? code;

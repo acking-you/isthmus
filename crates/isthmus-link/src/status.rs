@@ -120,6 +120,8 @@ pub enum PairFailure {
     TimedOut,
     /// The connection dropped part way.
     Lost,
+    /// The address typed is this device's own.
+    ThisDevice,
     /// The other device answered with a different key than it announced.
     Mismatch,
 }
@@ -129,9 +131,13 @@ pub enum PairFailure {
 #[serde(rename_all = "camelCase")]
 pub struct PairingView {
     pub role: PairRole,
-    pub peer_id: DeviceId,
+    /// `None` until a device asked by its address answers.
+    pub peer_id: Option<DeviceId>,
+    /// The device's name, or the address until it answers.
     pub peer_name: String,
     pub peer_os: PeerOs,
+    /// The address it was asked by, when the user typed one.
+    pub address: Option<String>,
     /// The code to show: in a confirmation pairing on both devices, in a
     /// pairing by code on the incoming one.
     pub code: Option<String>,

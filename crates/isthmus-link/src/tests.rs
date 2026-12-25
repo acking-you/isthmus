@@ -253,6 +253,65 @@ fn accepting_on_the_other_device_pairs_both_and_a_session_follows() {
     b.wait("a session with a", |s| online_with(s, &a_id));
 }
 
+/// Two devices that never see each other pair by address: the name and id
+/// come from whoever answers, both show the same digits, and the session
+/// that follows survives a restart, still without discovery.
+#[test]
+fn a_device_is_added_by_its_address_without_discovery() {
+    let a = Node::new("address-a");
+    let b = Node::new("address-b");
+    let b_id = b.id();
+    let at = |port: u16| format!("127.0.0.1:{port}");
+    let address = at(b.service.status().me.port);
+    a.service.pair_address(&address).unwrap();
+    let confirming = |s: &LinkStatus| {
+        s.pairing
+            .as_ref()
+            .is_some_and(|p| p.stage == PairStage::Confirm)
+    };
+    let asked = b.wait("the request to show", confirming).pairing.unwrap();
+    let asking = a.wait("the digits here too", confirming).pairing.unwrap();
+    assert_eq!(asking.code, asked.code);
+    assert_eq!(asking.peer_id, Some(b_id.clone()));
+    assert_eq!(asking.address, Some(address));
+    b.service.accept_pairing().unwrap();
+    finish_pairing(&a, &b);
+    a.wait("a session with b", |s| online_with(s, &b_id));
+    let _b = b.restart();
+    a.wait("the session to come back", |s| online_with(s, &b_id));
+}
+
+/// An address nothing answers at, this device's own and one that is no
+/// address each fail in their own words and pair nothing.
+#[test]
+fn a_wrong_address_says_what_is_wrong_with_it() {
+    let a = Node::new("wrong-address");
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let nobody = closed.local_addr().unwrap().port();
+    drop(closed);
+    let own = a.service.status().me.port;
+    for (port, expected) in [
+        (nobody, PairFailure::Unreachable),
+        (own, PairFailure::ThisDevice),
+    ] {
+        a.service
+            .pair_address(&format!("127.0.0.1:{port}"))
+            .unwrap();
+        a.wait("the pairing to fail", |s| {
+            s.pairing
+                .as_ref()
+                .is_some_and(|p| p.failure == Some(expected))
+        });
+    }
+    for refused in ["desk", "0.0.0.0", "224.0.0.251"] {
+        assert!(matches!(
+            a.service.pair_address(refused),
+            Err(crate::Error::InvalidAddress)
+        ));
+    }
+    assert!(a.service.status().peers.is_empty());
+}
+
 /// Declining on the device being added fails the pairing on both sides as
 /// declined, and pins nothing anywhere.
 #[test]

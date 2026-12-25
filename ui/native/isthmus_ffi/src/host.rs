@@ -124,6 +124,7 @@ impl Service for InputService {
 pub(crate) trait Link: Send + Sync {
     fn status(&self) -> LinkStatus;
     fn pair(&self, peer: &DeviceId) -> Result<(), LinkError>;
+    fn pair_address(&self, address: &str) -> Result<(), LinkError>;
     fn enter_code(&self, code: &str) -> Result<(), LinkError>;
     fn accept_pairing(&self) -> Result<(), LinkError>;
     fn cancel_pairing(&self);
@@ -190,6 +191,10 @@ impl Link for SharedLink {
 
     fn pair(&self, peer: &DeviceId) -> Result<(), LinkError> {
         self.service.pair(peer)
+    }
+
+    fn pair_address(&self, address: &str) -> Result<(), LinkError> {
+        self.service.pair_address(address)
     }
 
     fn enter_code(&self, code: &str) -> Result<(), LinkError> {

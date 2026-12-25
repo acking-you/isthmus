@@ -242,9 +242,12 @@ impl Default for Retry {
 struct Pairing {
     serial: u64,
     role: PairRole,
-    peer: DeviceId,
+    /// Not known yet while reaching a device by its address.
+    peer: Option<DeviceId>,
     peer_name: String,
     peer_os: PeerOs,
+    /// The address the user typed, to try again with.
+    address: Option<String>,
     /// The code shown: by confirmation on both sides, by code on the
     /// incoming one.
     code: Option<PairCode>,
@@ -398,13 +401,9 @@ impl LinkService {
     /// other device's user accepts there; a version 1 device shows a code
     /// instead, which the user enters here with [`Self::enter_code`].
     pub fn pair(&self, peer: &DeviceId) -> Result<(), Error> {
-        let core = &self.core;
-        let (serial, code_rx, cancel) = {
-            let mut state = core.state.lock();
-            if state.pairing.as_ref().is_some_and(Pairing::is_active) {
-                return Err(Error::PairingBusy);
-            }
-            let (peer_name, peer_os) = match (state.seen.get(peer), state.paired(peer)) {
+        let (name, os) = {
+            let state = self.core.state.lock();
+            match (state.seen.get(peer), state.paired(peer)) {
                 (Some(seen), _) => (seen.name.clone(), seen.os),
                 (None, Some(paired)) => (paired.name.clone(), paired.os),
                 (None, None) => {
@@ -412,16 +411,55 @@ impl LinkService {
                         id: peer.to_string(),
                     });
                 }
-            };
+            }
+        };
+        self.ask_to_pair(pair::Target::Known(peer.clone()), name, os)
+    }
+
+    /// Asks whichever device answers at `address` (IPv4, the usual port
+    /// unless it names one) to pair, as [`Self::pair`] does: for a network
+    /// that keeps the two from finding each other. The digits both show are
+    /// what tells the user it is the right device.
+    pub fn pair_address(&self, address: &str) -> Result<(), Error> {
+        let addr = path::parse_address(address, DEFAULT_PORT)
+            .filter(|addr| {
+                self.core
+                    .candidate(*addr, None, &self.core.locals())
+                    .is_some()
+            })
+            .ok_or(Error::InvalidAddress)?;
+        let name = path::show_address(addr, DEFAULT_PORT);
+        self.ask_to_pair(pair::Target::At(addr), name, PeerOs::Other)
+    }
+
+    /// Starts an outgoing pairing with `target`, shown as `peer_name`,
+    /// unless one is already running.
+    fn ask_to_pair(
+        &self,
+        target: pair::Target,
+        peer_name: String,
+        peer_os: PeerOs,
+    ) -> Result<(), Error> {
+        let core = &self.core;
+        let (peer, address) = match &target {
+            pair::Target::Known(peer) => (Some(peer.clone()), None),
+            pair::Target::At(_) => (None, Some(peer_name.clone())),
+        };
+        let (serial, code_rx, cancel) = {
+            let mut state = core.state.lock();
+            if state.pairing.as_ref().is_some_and(Pairing::is_active) {
+                return Err(Error::PairingBusy);
+            }
             let serial = core.next_serial();
             let (code_tx, code_rx) = oneshot::channel();
             let (cancel, cancel_rx) = watch::channel(false);
             state.pairing = Some(Pairing {
                 serial,
                 role: PairRole::Outgoing,
-                peer: peer.clone(),
+                peer,
                 peer_name,
                 peer_os,
+                address,
                 code: None,
                 stage: PairStage::Connecting,
                 failure: None,
@@ -432,13 +470,8 @@ impl LinkService {
             (serial, code_rx, cancel_rx)
         };
         core.changed();
-        core.handle.spawn(pair::ask(
-            core.clone(),
-            serial,
-            peer.clone(),
-            code_rx,
-            cancel,
-        ));
+        core.handle
+            .spawn(pair::ask(core.clone(), serial, target, code_rx, cancel));
         Ok(())
     }
 
@@ -939,31 +972,35 @@ impl Core {
     }
 
     fn candidates_in(&self, state: &State, peer: &DeviceId) -> Vec<Candidate> {
-        let mut found = Vec::new();
-        let mut consider = |addr: SocketAddr, via: Option<u32>| {
-            if self.loopback && addr.ip().is_loopback() {
-                found.push(Candidate {
-                    addr,
-                    kind: PathKind::Lan,
-                    interface: None,
-                    interface_index: None,
-                });
-            } else if let Some(candidate) = path::classify(addr, via, &state.locals) {
-                found.push(candidate);
-            }
-        };
-        if let Some(seen) = state.seen.get(peer) {
-            for (addr, via) in &seen.addrs {
-                consider(*addr, *via);
-            }
-        }
-        if let Some(paired) = state.paired(peer) {
-            for addr in paired.remembered() {
-                consider(addr, None);
-            }
-        }
+        let seen = state.seen.get(peer).into_iter();
+        let seen = seen.flat_map(|seen| seen.addrs.iter().copied());
+        let paired = state.paired(peer).into_iter();
+        let remembered = paired.flat_map(PairedPeer::remembered);
+        let mut found: Vec<Candidate> = seen
+            .chain(remembered.map(|addr| (addr, None)))
+            .filter_map(|(addr, via)| self.candidate(addr, via, &state.locals))
+            .collect();
         path::rank(&mut found);
         found
+    }
+
+    /// `addr` as a way to reach a device, seen through the interface `via`
+    /// if mDNS said which, or `None` for one that cannot be dialled.
+    fn candidate(
+        &self,
+        addr: SocketAddr,
+        via: Option<u32>,
+        locals: &[LocalInterface],
+    ) -> Option<Candidate> {
+        if self.loopback && addr.ip().is_loopback() {
+            return Some(Candidate {
+                addr,
+                kind: PathKind::Lan,
+                interface: None,
+                interface_index: None,
+            });
+        }
+        path::classify(addr, via, locals)
     }
 
     /// The kind of an established connection, by its local address.
@@ -1212,6 +1249,19 @@ impl Core {
         }
     }
 
+    /// The device pairing `serial` reached by its address, once it said who
+    /// it is.
+    fn pairing_reached(&self, serial: u64, peer: &DeviceId, name: &str, os: PeerOs) {
+        let mut state = self.state.lock();
+        if let Some(pairing) = state.pairing.as_mut().filter(|p| p.serial == serial) {
+            pairing.peer = Some(peer.clone());
+            pairing.peer_name = store::valid_name(name).unwrap_or_else(|| peer.to_string());
+            pairing.peer_os = os;
+            drop(state);
+            self.changed();
+        }
+    }
+
     fn set_pair_stage(&self, serial: u64, stage: PairStage) {
         let mut state = self.state.lock();
         if let Some(pairing) = state.pairing.as_mut().filter(|p| p.serial == serial) {
@@ -1283,7 +1333,8 @@ impl Core {
         state.pairing = Some(Pairing {
             serial,
             role: PairRole::Incoming,
-            peer: peer.clone(),
+            peer: Some(peer.clone()),
+            address: None,
             peer_name: store::valid_name(name).unwrap_or_else(|| peer.to_string()),
             peer_os: os,
             code: code.clone(),
@@ -1426,6 +1477,7 @@ impl Core {
             peer_id: pairing.peer.clone(),
             peer_name: pairing.peer_name.clone(),
             peer_os: pairing.peer_os,
+            address: pairing.address.clone(),
             code: pairing
                 .code
                 .as_ref()

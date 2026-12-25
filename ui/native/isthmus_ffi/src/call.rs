@@ -52,6 +52,8 @@ enum Op {
     LinkStatus,
     /// Ask a device to pair; it shows a code.
     LinkPair(DeviceId),
+    /// Ask the device at an address to pair, for a network that hides it.
+    LinkPairAddress(String),
     /// The code read off the other device.
     LinkPairCode(String),
     /// Accept the pairing another device asked for.
@@ -120,6 +122,7 @@ impl Op {
             "shutdown" => Op::Shutdown,
             "link_status" => Op::LinkStatus,
             "link_pair" => Op::LinkPair(arg(&request, name, "peerId")?),
+            "link_pair_address" => Op::LinkPairAddress(arg(&request, name, "address")?),
             "link_pair_code" => Op::LinkPairCode(arg(&request, name, "code")?),
             "link_pair_accept" => Op::LinkPairAccept,
             "link_pair_cancel" => Op::LinkPairCancel,
@@ -221,6 +224,12 @@ fn run(host: &Host, op: Op) -> Result<Reply, CtlError> {
         Op::LinkPair(peer) => {
             host.link()?.pair(&peer).map_err(CtlError::from_link)?;
             Ok(Reply::Message("the other device shows a code".into()))
+        }
+        Op::LinkPairAddress(address) => {
+            host.link()?
+                .pair_address(&address)
+                .map_err(CtlError::from_link)?;
+            Ok(Reply::Message("reaching the address".into()))
         }
         Op::LinkPairCode(code) => {
             host.link()?
@@ -394,6 +403,7 @@ mod tests {
             r#"{"op": "link_send", "peerId": "0123456789abcdef"}"#,
             r#"{"op": "link_send", "peerId": "0123456789abcdef", "paths": "a"}"#,
             r#"{"op": "link_pair_code", "code": 123456}"#,
+            r#"{"op": "link_pair_address"}"#,
             r#"{"op": "link_reveal", "id": 5}"#,
             r#"{"op": "link_receive_dir_set", "path": 5}"#,
             r#"{"op": "awake_set"}"#,
@@ -564,6 +574,10 @@ mod tests {
             handle,
             r#"{"op": "link_pair_code", "code": "123 456"}"#,
         ));
+        ok(call(
+            handle,
+            r#"{"op": "link_pair_address", "address": "192.168.1.20"}"#,
+        ));
         ok(call(handle, r#"{"op": "link_pair_accept"}"#));
         ok(call(
             handle,
@@ -611,6 +625,7 @@ mod tests {
             vec![
                 format!("pair {peer}"),
                 "code 123 456".to_owned(),
+                "pair at 192.168.1.20".to_owned(),
                 "accept pairing".to_owned(),
                 "clipboard false".to_owned(),
                 "clipboard access".to_owned(),

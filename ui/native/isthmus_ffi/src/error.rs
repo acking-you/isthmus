@@ -138,6 +138,7 @@ pub fn link_code(error: &LinkError) -> ErrorCode {
         }
         LinkError::UnknownPeer { .. }
         | LinkError::NotPaired { .. }
+        | LinkError::InvalidAddress
         | LinkError::InvalidCode
         | LinkError::NoPairing
         | LinkError::NothingToSend

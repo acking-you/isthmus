@@ -339,6 +339,10 @@ class FakeIsthmusApi implements IsthmusApiClient {
   Future<void> linkPair(String peerId) async => _check('link_pair $peerId');
 
   @override
+  Future<void> linkPairAddress(String address) async =>
+      _check('link_pair_address $address');
+
+  @override
   Future<void> linkPairCode(String code) async =>
       _check('link_pair_code $code');
 

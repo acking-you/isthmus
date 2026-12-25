@@ -188,6 +188,11 @@ impl Link for FakeLink {
         Ok(())
     }
 
+    fn pair_address(&self, address: &str) -> Result<(), LinkError> {
+        self.record(format!("pair at {address}"));
+        Ok(())
+    }
+
     fn enter_code(&self, code: &str) -> Result<(), LinkError> {
         self.record(format!("code {code}"));
         Ok(())

@@ -44,16 +44,24 @@ const CODE_WAIT: Duration = Duration::from_secs(120);
 /// How long each step after the code may take.
 const STEP: Duration = Duration::from_secs(10);
 
-/// Asks `peer` to pair and runs this side to the end.
+/// Which device to ask.
+pub(super) enum Target {
+    /// One seen on the network, whose key must match its id.
+    Known(DeviceId),
+    /// Whichever answers there.
+    At(SocketAddr),
+}
+
+/// Asks `target` to pair and runs this side to the end.
 pub(super) async fn ask(
     core: Arc<Core>,
     serial: u64,
-    peer: DeviceId,
+    target: Target,
     code: oneshot::Receiver<PairCode>,
     mut cancel: watch::Receiver<bool>,
 ) {
     let outcome = tokio::select! {
-        outcome = ask_steps(&core, serial, &peer, code) => outcome,
+        outcome = ask_steps(&core, serial, target, code) => outcome,
         _ = cancel.changed() => Err(PairFailure::Canceled),
     };
     core.pairing_finished(serial, outcome);
@@ -62,21 +70,30 @@ pub(super) async fn ask(
 async fn ask_steps(
     core: &Arc<Core>,
     serial: u64,
-    peer: &DeviceId,
+    target: Target,
     code: oneshot::Receiver<PairCode>,
 ) -> Result<(), PairFailure> {
-    let opened = connect::open(core, peer, Purpose::Pair, connect::Paths::Any)
-        .await
-        .map_err(|error| match error {
-            OpenError::Unreachable => PairFailure::Unreachable,
-            OpenError::Mismatch => PairFailure::Mismatch,
-            OpenError::Refused(Refusal::Busy) => PairFailure::Busy,
-            OpenError::Refused(_) => PairFailure::Unreachable,
-            OpenError::Lost(error) => {
-                debug!(%error, "the pairing connection failed");
-                PairFailure::Lost
-            }
-        })?;
+    let opened = match &target {
+        Target::Known(peer) => connect::open(core, peer, Purpose::Pair, connect::Paths::Any).await,
+        Target::At(addr) => connect::open_at(core, *addr).await,
+    };
+    let opened = opened.map_err(|error| match error {
+        OpenError::Unreachable => PairFailure::Unreachable,
+        OpenError::Mismatch => match target {
+            Target::Known(_) => PairFailure::Mismatch,
+            Target::At(_) => PairFailure::ThisDevice,
+        },
+        OpenError::Refused(Refusal::Busy) => PairFailure::Busy,
+        OpenError::Refused(_) => PairFailure::Unreachable,
+        OpenError::Lost(error) => {
+            debug!(%error, "the pairing connection failed");
+            PairFailure::Lost
+        }
+    })?;
+    let peer = &DeviceId::of(&opened.remote.public_key);
+    if let Target::At(_) = target {
+        core.pairing_reached(serial, peer, &opened.name, opened.os);
+    }
     let mut reader = opened.reader;
     let mut writer = opened.writer;
     let found = Found {

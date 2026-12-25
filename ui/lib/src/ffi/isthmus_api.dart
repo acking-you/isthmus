@@ -110,6 +110,10 @@ abstract interface class IsthmusApiClient {
   /// `link_pair`: asks [peerId] to pair; it shows a code.
   Future<void> linkPair(String peerId);
 
+  /// `link_pair_address`: asks the device at [address], an IPv4 address with
+  /// an optional port, to pair.
+  Future<void> linkPairAddress(String address);
+
   /// `link_pair_code`: the code read off the other device.
   Future<void> linkPairCode(String code);
 
@@ -279,6 +283,10 @@ class IsthmusApi implements IsthmusApiClient {
   @override
   Future<void> linkPair(String peerId) =>
       _call('link_pair', {'peerId': peerId});
+
+  @override
+  Future<void> linkPairAddress(String address) =>
+      _call('link_pair_address', {'address': address});
 
   @override
   Future<void> linkPairCode(String code) =>

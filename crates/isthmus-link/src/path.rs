@@ -12,7 +12,7 @@
 //! The ranking is plain data so it is tested on any host; reading the
 //! interfaces is the one call into the system.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 
 use serde::{Deserialize, Serialize};
 
@@ -157,6 +157,28 @@ pub fn classify(
     })
 }
 
+/// An address the user typed for another device: IPv4, with `port` unless it
+/// names one. Only IPv4, as that is what [`crate::store::PairedPeer`]
+/// remembers to reconnect without mDNS.
+pub fn parse_address(text: &str, port: u16) -> Option<SocketAddr> {
+    let text = text.trim();
+    let addr = text
+        .parse::<SocketAddrV4>()
+        .or_else(|_| text.parse().map(|ip| SocketAddrV4::new(ip, port)))
+        .ok()?;
+    let dialable = addr.port() != 0 && !addr.ip().is_broadcast();
+    dialable.then_some(SocketAddr::V4(addr))
+}
+
+/// `addr` as a user types it: the port only when it is not `usual`.
+pub fn show_address(addr: SocketAddr, usual: u16) -> String {
+    if addr.port() == usual {
+        addr.ip().to_string()
+    } else {
+        addr.to_string()
+    }
+}
+
 /// Sorts candidates best first (direct before LAN, IPv4 before IPv6) and
 /// drops repeats of an address, keeping its best entry.
 pub fn rank(candidates: &mut Vec<Candidate>) {
@@ -253,6 +275,28 @@ mod tests {
 
     fn addr(text: &str) -> SocketAddr {
         text.parse().unwrap()
+    }
+
+    /// What a user types for another device: an IPv4 address, the port only
+    /// when it is not the usual one. Anything the paired device could not be
+    /// found at again is refused rather than dialled once.
+    #[test]
+    fn typed_addresses_are_ipv4_with_an_optional_port() {
+        let usual = 47821;
+        let parsed = |text: &str| parse_address(text, usual).map(|a| show_address(a, usual));
+        assert_eq!(parsed(" 192.168.1.20 ").as_deref(), Some("192.168.1.20"));
+        assert_eq!(parsed("10.0.0.2:47821").as_deref(), Some("10.0.0.2"));
+        assert_eq!(parsed("10.0.0.2:5000").as_deref(), Some("10.0.0.2:5000"));
+        for refused in [
+            "",
+            "192.168.1",
+            "desk.local",
+            "fe80::1",
+            "10.0.0.2:0",
+            "255.255.255.255",
+        ] {
+            assert_eq!(parsed(refused), None, "{refused}");
+        }
     }
 
     /// The cable is direct and the home network is the LAN, whether mDNS

@@ -77,6 +77,10 @@ pub enum Error {
     #[snafu(display("no pairing is waiting for a code"))]
     NoPairing,
 
+    /// Not an address a device on the network can have.
+    #[snafu(display("enter an IPv4 address such as 192.168.1.20"))]
+    InvalidAddress,
+
     /// A pairing code is six digits.
     #[snafu(display("the code must be six digits"))]
     InvalidCode,
