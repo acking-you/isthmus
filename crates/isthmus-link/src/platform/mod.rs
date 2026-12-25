@@ -17,6 +17,7 @@ use other as imp;
 #[cfg(windows)]
 use windows as imp;
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use crate::path::LocalInterface;
@@ -47,13 +48,13 @@ pub(crate) fn open_folder(path: &Path) -> std::io::Result<()> {
     imp::open_folder(path)
 }
 
-/// Makes `socket` leave through `interface`, so a self-assigned address
+/// Makes `socket` leave for `remote` through `interface`, so a self-assigned address
 /// (which every cable has in the same 169.254/16) goes down the cable it
 /// was seen on rather than whichever the routing table names first.
 pub(crate) fn bind_to_interface(
     socket: &socket2::Socket,
     interface: &LocalInterface,
-    ipv6: bool,
+    remote: IpAddr,
 ) -> std::io::Result<()> {
-    imp::bind_to_interface(socket, interface, ipv6)
+    imp::bind_to_interface(socket, interface, remote)
 }

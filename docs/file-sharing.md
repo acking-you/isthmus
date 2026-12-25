@@ -13,7 +13,9 @@ in [AGENTS.md](../AGENTS.md).
    whether to pair, and both computers show the same six digits; click
    **Accept** there. With a KVM switch: click Pair, switch over, check the
    digits match, accept. (A computer still on Isthmus 0.1 shows a code to
-   type instead.)
+   type instead.) If the other computer does not appear, click **Add by
+   address** and type an address it shows under **Devices › This device**;
+   then confirm on both computers that the digits match.
 3. From then on the two connect by themselves whenever both are running;
    a paired device shows **Connected** and the path it uses.
 4. Drag files or folders to the **top-right corner of any display**, even when
@@ -28,7 +30,9 @@ in [AGENTS.md](../AGENTS.md).
 6. Files arrive in the receiver's Downloads folder, under their own names
    (`name (1).ext` when the name is taken). **Show in Finder** (**Show in
    Explorer** on a PC) opens them; the folder button at the top opens the
-   folder.
+   folder. **Change folder…** under **This device** picks another one,
+   checked at once for write access. A transfer already coming in finishes
+   where it started. **Use Downloads** goes back to the default.
 
 The grid shows thumbnails for supported local photos and videos. Switch to
 list view to compare paths, or click an item for a larger preview and its
@@ -44,6 +48,10 @@ While Isthmus prepares a transfer, new drops wait for the next send. If
 preparation fails, the original selection stays available for a retry.
 Once the draft is empty, the latest send appears at the top of **Devices**
 with its progress or result.
+
+With the window closed, the menu bar menu (the tray menu on a PC) has a line
+with the progress of what is being sent or received, and so does the icon's
+tooltip.
 
 The corner is on by default while Isthmus is running and file sharing is
 available. Turn it off under **Settings › General › Send files from the
@@ -114,7 +122,9 @@ transfer took.
 - **Discovery finds, pairing trusts.** mDNS (`_isthmus._tcp`) says where an
   id answers and what the device calls itself; that grants nothing. Only a
   key pinned by pairing makes a device a peer, and every later connection
-  must prove that key, both ways.
+  must prove that key, both ways. Adding by address skips discovery and
+  nothing else. Whoever holds that address answers, so the computer that
+  asked also waits for its own user to confirm that the digits match.
 - **Pairing.** Between two current versions, the device being added
   commits to a random nonce (sends its SHA-256), the other sends its own
   nonce, the first reveals its nonce, and both show six digits derived from
@@ -161,19 +171,22 @@ written atomically.
 
 | File | Holds |
 | --- | --- |
-| `link.json` | the device name (`name`, the computer's name when unset), the receive folder (`receiveDir`, Downloads when unset), and whether the clipboard is shared (`clipboard`, on when unset) |
+| `link.json` | the device name (`name`, the computer's name when unset), the receive folder (`receiveDir`, Downloads when unset) and the ones before it (`formerReceiveDirs`), and whether the clipboard is shared (`clipboard`, on when unset) |
 | `peers.json` | each paired device: its id, pinned key, name, system and the addresses it was last reached at |
 | `link-identity.json` | this device's key pair, readable by the user alone; deleting it unpairs every device |
 | `link.lock` | one process per computer announces this device; a second copy of the app says another Isthmus is sharing |
 
 A transfer cut off for good leaves a hidden `.isthmus-<id>` folder in the
-receive folder; one untouched for three days is removed at the next start.
+receive folder; one untouched for three days is removed at the next start,
+also from the last four receive folders used before.
 
 ## Limits
 
 - The two computers must share a network or a cable. A network that blocks
-  multicast (some guest Wi-Fi) finds nothing, though a paired device still
-  reconnects from the address it was last reached at.
+  multicast (some guest Wi-Fi) finds nothing. Add the device by its address
+  there; a paired one reconnects at the address it was last reached at. A
+  network that also keeps its computers from connecting to each other needs
+  a cable.
 - Paired devices send without asking; there is no accept prompt per
   transfer.
 - The clipboard shares text, not images or files (send files with Send).
@@ -191,7 +204,7 @@ cargo run -p isthmus-link --example peer -- "Test peer"
 ```
 
 It announces itself like the app, prints the digits both devices show when
-asked to pair, and takes `list`, `pair <n>`, `accept`, `code <digits>` (a
+asked to pair, and takes `list`, `pair <n or address>`, `accept`, `code <digits>` (a
 version 1 device), `send <n> <path>…` on stdin; clipboard text from a
 paired device is printed. Run
 it from Terminal or iTerm, which have their own Local Network permission.

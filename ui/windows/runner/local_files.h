@@ -15,8 +15,10 @@ struct FilePreview {
   std::vector<uint8_t> thumbnail;
 };
 
+enum class Pick { kFiles, kFolders, kOneFolder };
+
 // Empty when cancelled, nullopt when Windows could not open the picker.
-std::optional<std::vector<std::wstring>> PickPaths(HWND owner, bool folders);
+std::optional<std::vector<std::wstring>> PickPaths(HWND owner, Pick pick);
 
 // Runs on a worker. The callback may only reply to the original method call.
 using OnPreview = std::function<void(std::optional<FilePreview>)>;

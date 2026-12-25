@@ -1181,6 +1181,7 @@ enum PairFailure {
   timedOut,
   lost,
   mismatch,
+  thisDevice,
   other;
 
   static PairFailure parse(Object? raw) => switch (raw) {
@@ -1192,6 +1193,7 @@ enum PairFailure {
     'timedOut' => PairFailure.timedOut,
     'lost' => PairFailure.lost,
     'mismatch' => PairFailure.mismatch,
+    'thisDevice' => PairFailure.thisDevice,
     _ => PairFailure.other,
   };
 }
@@ -1364,7 +1366,9 @@ class PairingInfo {
     required this.peerId,
     required this.peerName,
     required this.peerOs,
+    this.address,
     this.code,
+    this.needsAccept = false,
     required this.stage,
     this.failure,
   });
@@ -1374,6 +1378,8 @@ class PairingInfo {
     peerId: _string(json['peerId']),
     peerName: _string(json['peerName']),
     peerOs: PeerOs.parse(json['peerOs']),
+    address: json['address'] is String ? json['address'] as String : null,
+    needsAccept: json['needsAccept'] == true,
     code: json['code'] is String ? json['code'] as String : null,
     stage: PairStage.parse(json['stage']),
     failure: json['failure'] == null
@@ -1382,12 +1388,23 @@ class PairingInfo {
   );
 
   final PairRole role;
+
+  /// Empty until a device asked by its address answers.
   final String peerId;
+
+  /// The device's name, or the address until it answers.
   final String peerName;
   final PeerOs peerOs;
 
-  /// Incoming, while the code shows: the six digits.
+  /// The address the user typed, when the device was asked by one.
+  final String? address;
+
+  /// The six digits, while this computer shows them.
   final String? code;
+
+  /// Whether this computer's user has yet to say that the codes match: also
+  /// when asking a device by its address.
+  final bool needsAccept;
   final PairStage stage;
   final PairFailure? failure;
 }
@@ -1629,6 +1646,7 @@ class LinkStatus {
   LinkStatus._(this._json)
     : me = LinkMe.fromJson(_map(_json['me'])),
       receiveDir = _string(_json['receiveDir']),
+      receiveDirChosen = _json['receiveDirChosen'] == true,
       peers = [
         for (final peer in _list(_json['peers']))
           PeerEntry.fromJson(_map(peer)),
@@ -1652,6 +1670,9 @@ class LinkStatus {
 
   /// Where received files go.
   final String receiveDir;
+
+  /// Whether the user chose that folder; Downloads otherwise.
+  final bool receiveDirChosen;
 
   /// Paired first, then online, then by name.
   final List<PeerEntry> peers;

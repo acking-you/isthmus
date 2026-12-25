@@ -12,7 +12,7 @@
 //! The ranking is plain data so it is tested on any host; reading the
 //! interfaces is the one call into the system.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 
 use serde::{Deserialize, Serialize};
 
@@ -76,10 +76,26 @@ impl LocalInterface {
         }
     }
 
-    /// The first IPv4 address, for binding a socket on systems that pick
-    /// the interface by source address.
-    pub fn first_v4(&self) -> Option<Ipv4Addr> {
-        self.v4.first().map(|(ip, _)| *ip)
+    /// The own address to reach `ip` from, on its subnet if there is one,
+    /// for binding a socket on systems that pick the interface by source
+    /// address.
+    pub fn source_for(&self, ip: IpAddr) -> Option<IpAddr> {
+        match ip {
+            IpAddr::V4(ip) => {
+                let near = |(own, prefix): &&(Ipv4Addr, u8)| {
+                    same_prefix(own.to_bits(), ip.to_bits(), *prefix, 32)
+                };
+                let own = self.v4.iter().find(near).or_else(|| self.v4.first());
+                own.map(|(own, _)| IpAddr::V4(*own))
+            }
+            IpAddr::V6(ip) => {
+                let near = |(own, prefix): &&(Ipv6Addr, u8)| {
+                    same_prefix(own.to_bits(), ip.to_bits(), *prefix, 128)
+                };
+                let own = self.v6.iter().find(near).or_else(|| self.v6.first());
+                own.map(|(own, _)| IpAddr::V6(*own))
+            }
+        }
     }
 }
 
@@ -115,6 +131,15 @@ pub struct Candidate {
     pub interface: Option<String>,
     /// That interface's index, for binding the socket to it.
     pub interface_index: Option<u32>,
+}
+
+impl Candidate {
+    /// Whether only the interface it was seen on leads there: a cable, or a
+    /// self-assigned address, which any interface may have beside another.
+    pub fn is_tied(&self) -> bool {
+        self.kind == PathKind::Direct
+            || matches!(self.addr.ip(), IpAddr::V4(v4) if is_self_assigned(v4))
+    }
 }
 
 /// Classifies `addr`, which the peer answers on, seen through the local
@@ -157,15 +182,57 @@ pub fn classify(
     })
 }
 
+/// An address the user typed for another device: IPv4, with `port` unless it
+/// names one. Only IPv4, as that is what [`crate::store::PairedPeer`]
+/// remembers to reconnect without mDNS.
+pub fn parse_address(text: &str, port: u16) -> Option<SocketAddr> {
+    let text = text.trim();
+    let addr = text
+        .parse::<SocketAddrV4>()
+        .or_else(|_| text.parse().map(|ip| SocketAddrV4::new(ip, port)))
+        .ok()?;
+    let dialable = addr.port() != 0 && !addr.ip().is_broadcast();
+    dialable.then_some(SocketAddr::V4(addr))
+}
+
+/// The interfaces, by index, to try a typed or remembered `addr` through;
+/// `None` leaves the choice to [`classify`]. Every bare cable shares
+/// 169.254/16, so only trying each tells which one leads there.
+pub fn through_each(addr: SocketAddr, locals: &[LocalInterface]) -> Vec<Option<u32>> {
+    let ip = addr.ip();
+    let cables: Vec<_> = locals
+        .iter()
+        .filter(|local| matches!(ip, IpAddr::V4(v4) if is_self_assigned(v4)) && local.reaches(ip))
+        .map(|local| Some(local.index))
+        .collect();
+    if cables.is_empty() {
+        vec![None]
+    } else {
+        cables
+    }
+}
+
+/// `addr` as a user types it: the port only when it is not `usual`.
+pub fn show_address(addr: SocketAddr, usual: u16) -> String {
+    if addr.port() == usual {
+        addr.ip().to_string()
+    } else {
+        addr.to_string()
+    }
+}
+
 /// Sorts candidates best first (direct before LAN, IPv4 before IPv6) and
-/// drops repeats of an address, keeping its best entry.
+/// drops repeats of an address, keeping its best entry. A cable address stays
+/// once per interface, since its socket is bound to one.
 pub fn rank(candidates: &mut Vec<Candidate>) {
     candidates.sort_by_key(|candidate| (candidate.kind, !candidate.addr.is_ipv4()));
     let mut seen = Vec::with_capacity(candidates.len());
     candidates.retain(|candidate| {
-        let fresh = !seen.contains(&candidate.addr);
+        let tied = candidate.is_tied();
+        let way = (candidate.addr, candidate.interface_index.filter(|_| tied));
+        let fresh = !seen.contains(&way);
         if fresh {
-            seen.push(candidate.addr);
+            seen.push(way);
         }
         fresh
     });
@@ -255,6 +322,42 @@ mod tests {
         text.parse().unwrap()
     }
 
+    /// What a user types for another device: an IPv4 address, the port only
+    /// when it is not the usual one. Anything the paired device could not be
+    /// found at again is refused rather than dialled once.
+    #[test]
+    fn typed_addresses_are_ipv4_with_an_optional_port() {
+        let usual = 47821;
+        let parsed = |text: &str| parse_address(text, usual).map(|a| show_address(a, usual));
+        assert_eq!(parsed(" 192.168.1.20 ").as_deref(), Some("192.168.1.20"));
+        assert_eq!(parsed("10.0.0.2:47821").as_deref(), Some("10.0.0.2"));
+        assert_eq!(parsed("10.0.0.2:5000").as_deref(), Some("10.0.0.2:5000"));
+        for refused in [
+            "",
+            "192.168.1",
+            "desk.local",
+            "fe80::1",
+            "10.0.0.2:0",
+            "255.255.255.255",
+        ] {
+            assert_eq!(parsed(refused), None, "{refused}");
+        }
+    }
+
+    /// A typed cable address is tried through every cable, as they all share
+    /// one subnet; an address on the network goes where its subnet is.
+    #[test]
+    fn a_typed_cable_address_is_tried_through_every_cable() {
+        let mut locals = desk();
+        let mut second = locals[1].clone();
+        second.index = 24;
+        locals.push(second);
+        let cable = through_each(addr("169.254.7.7:47821"), &locals);
+        assert_eq!(cable, [Some(23), Some(24)]);
+        let network = through_each(addr("192.168.21.40:47821"), &locals);
+        assert_eq!(network, [None]);
+    }
+
     /// The cable is direct and the home network is the LAN, whether mDNS
     /// said which interface saw the address or the subnet has to tell.
     #[test]
@@ -341,6 +444,24 @@ mod tests {
             v6: vec![("fe80::9".parse().unwrap(), 64)],
         };
         assert!(!tunnel.is_direct());
+    }
+
+    /// An adapter with a routable and a self-assigned address is left from
+    /// the one on the destination's subnet.
+    #[test]
+    fn a_socket_leaves_from_the_address_near_its_destination() {
+        let adapter = LocalInterface {
+            name: "Ethernet".to_owned(),
+            index: 1,
+            v4: vec![
+                (Ipv4Addr::new(192, 168, 1, 5), 24),
+                (Ipv4Addr::new(169, 254, 10, 1), 16),
+            ],
+            v6: Vec::new(),
+        };
+        let source = |ip: [u8; 4]| adapter.source_for(IpAddr::from(ip));
+        assert_eq!(source([169, 254, 20, 2]), Some([169, 254, 10, 1].into()));
+        assert_eq!(source([10, 0, 0, 1]), Some([192, 168, 1, 5].into()));
     }
 
     /// A connection's kind follows the interface owning its local address.

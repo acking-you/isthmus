@@ -63,8 +63,8 @@ was last reached at, so it reconnects on networks that block multicast. The
 first Windows peer came with this step rather than later: the Windows build
 of the app has the Devices and Settings pages.
 
-**Open.** Adding a device by address by hand, for a network that blocks
-multicast before the first pairing.
+On such a network the first pairing starts from an address typed by hand;
+only IPv4, since that is what a paired device is remembered by.
 
 ## 2. Pairing with a short code
 
@@ -97,9 +97,9 @@ authenticated encryption of every frame; there is no hash of the whole file
 at the end. A file whose length changes while it is sent fails the
 transfer instead.
 
-**Open.** The clipboard (copy on one computer, paste on the other); a
-progress line in the menu bar; choosing the receive folder in the app
-(today it is `receiveDir` in `link.json`).
+Copied text crosses between paired devices too, and the receive folder is
+chosen in the app. The menu bar and the tray show progress while the window
+is closed.
 
 ## 4. Display alignment
 

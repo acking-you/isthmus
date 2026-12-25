@@ -9,7 +9,9 @@
 //! and both show the same six digits. The answerer's user accepts (a
 //! `PairResult { ok: true }` to the dialler) or declines (the connection
 //! closes); the dialler pins the answerer and acknowledges, and the
-//! answerer pins the dialler on that acknowledgement.
+//! answerer pins the dialler on that acknowledgement. A dialler that reached
+//! the answerer by a typed address first waits for its own user to say that
+//! the digits match.
 //!
 //! **By code** (a version 1 dialler): the answerer says its code is up, the
 //! dialler sends its SPAKE2 message once the user has typed the code, the
@@ -44,17 +46,26 @@ const CODE_WAIT: Duration = Duration::from_secs(120);
 /// How long each step after the code may take.
 const STEP: Duration = Duration::from_secs(10);
 
-/// Asks `peer` to pair and runs this side to the end.
+/// Which device to ask.
+pub(super) enum Target {
+    /// One seen on the network, whose key must match its id.
+    Known(DeviceId),
+    /// Whichever answers there.
+    At(SocketAddr),
+}
+
+/// Asks `target` to pair and runs this side to the end.
 pub(super) async fn ask(
     core: Arc<Core>,
     serial: u64,
-    peer: DeviceId,
+    target: Target,
     code: oneshot::Receiver<PairCode>,
     mut cancel: watch::Receiver<bool>,
 ) {
     let outcome = tokio::select! {
-        outcome = ask_steps(&core, serial, &peer, code) => outcome,
+        biased;
         _ = cancel.changed() => Err(PairFailure::Canceled),
+        outcome = ask_steps(&core, serial, target, code) => outcome,
     };
     core.pairing_finished(serial, outcome);
 }
@@ -62,21 +73,40 @@ pub(super) async fn ask(
 async fn ask_steps(
     core: &Arc<Core>,
     serial: u64,
-    peer: &DeviceId,
+    target: Target,
     code: oneshot::Receiver<PairCode>,
 ) -> Result<(), PairFailure> {
-    let opened = connect::open(core, peer, Purpose::Pair, connect::Paths::Any)
-        .await
-        .map_err(|error| match error {
-            OpenError::Unreachable => PairFailure::Unreachable,
-            OpenError::Mismatch => PairFailure::Mismatch,
-            OpenError::Refused(Refusal::Busy) => PairFailure::Busy,
-            OpenError::Refused(_) => PairFailure::Unreachable,
-            OpenError::Lost(error) => {
-                debug!(%error, "the pairing connection failed");
-                PairFailure::Lost
-            }
-        })?;
+    let opened = match &target {
+        Target::Known(peer) => connect::open(core, peer, Purpose::Pair, connect::Paths::Any).await,
+        Target::At(addr) => connect::open_at(core, *addr).await,
+    };
+    let known = matches!(target, Target::Known(_));
+    let opened = opened.map_err(|error| match error {
+        OpenError::Unreachable => PairFailure::Unreachable,
+        OpenError::Mismatch => match target {
+            Target::Known(_) => PairFailure::Mismatch,
+            Target::At(_) => PairFailure::ThisDevice,
+        },
+        OpenError::Refused(Refusal::Busy) => PairFailure::Busy,
+        OpenError::Refused(_) => PairFailure::Unreachable,
+        OpenError::Handshake(error) | OpenError::Lost(error) if known => {
+            debug!(%error, "the pairing connection failed");
+            PairFailure::Lost
+        }
+        OpenError::Handshake(error) => {
+            debug!(%error, "something else answered at the address");
+            PairFailure::Unreachable
+        }
+        OpenError::Lost(error) => {
+            debug!(%error, "the pairing connection failed");
+            PairFailure::Lost
+        }
+    })?;
+    let peer = &DeviceId::of(&opened.remote.public_key);
+    let by_address = matches!(target, Target::At(_));
+    if by_address {
+        core.pairing_reached(serial, peer, &opened.name, opened.os);
+    }
     let mut reader = opened.reader;
     let mut writer = opened.writer;
     let found = Found {
@@ -88,7 +118,7 @@ async fn ask_steps(
     match reader.message_within(STEP).await {
         Ok(Message::PairCommit { commit }) => {
             let commit = hex::decode(&commit).ok_or(PairFailure::Lost)?;
-            ask_by_confirmation(core, serial, peer, reader, writer, found, &commit).await
+            ask_by_confirmation(core, serial, by_address, reader, writer, found, &commit).await
         }
         Ok(Message::PairCodeShown) => {
             ask_by_code(core, serial, peer, &mut reader, &mut writer, found, code).await
@@ -111,7 +141,7 @@ struct Found {
 async fn ask_by_confirmation(
     core: &Arc<Core>,
     serial: u64,
-    peer: &DeviceId,
+    by_address: bool,
     mut reader: Reader,
     mut writer: Writer,
     found: Found,
@@ -138,7 +168,10 @@ async fn ask_by_confirmation(
         return Err(PairFailure::Mismatch);
     }
     let code = pairing::comparison_code(&found.remote.handshake_hash, &mine, &theirs);
-    core.show_comparison(serial, code, None);
+    // At an address nothing but the digits says who answered, so this user
+    // has to have compared them too: an impostor would simply say yes.
+    let (accept_tx, accept_rx) = oneshot::channel();
+    core.show_comparison(serial, code, by_address.then_some(accept_tx));
     match reader.message_within(CODE_WAIT + STEP).await {
         Ok(Message::PairResult { ok: true }) => {}
         Ok(Message::PairResult { ok: false }) | Err(WireError::Closed) => {
@@ -147,17 +180,33 @@ async fn ask_by_confirmation(
         Err(WireError::Timeout) => return Err(PairFailure::TimedOut),
         _ => return Err(PairFailure::Lost),
     }
+    if by_address {
+        // The answerer says nothing more, so any end of the wait but the
+        // user's is it giving up (0.1.8 does after ten seconds).
+        tokio::select! {
+            biased;
+            message = reader.message_within(CODE_WAIT) => {
+                return Err(match message {
+                    Err(WireError::Closed) => PairFailure::Declined,
+                    Err(WireError::Timeout) => PairFailure::TimedOut,
+                    _ => PairFailure::Lost,
+                });
+            }
+            accepted = accept_rx => accepted.map_err(|_| PairFailure::Canceled)?,
+        }
+    }
+    // The answerer pins this device when it reads this; if it never does,
+    // its refusal of a later session unpairs this side again. Nothing is
+    // waited for after pinning, so a cancel comes before it or not at all.
+    send(&mut writer, Message::PairResult { ok: true }).await?;
+    writer.close().await;
     core.pin(
-        peer,
+        &DeviceId::of(&found.remote.public_key),
         found.remote.public_key,
         &found.name,
         found.os,
         Some(found.addr),
     );
-    // The answerer pins this device when it reads this; if it never does,
-    // its refusal of the next session unpairs this side again.
-    let _ = writer.send(&Message::PairResult { ok: true }).await;
-    writer.close().await;
     Ok(())
 }
 
@@ -209,6 +258,8 @@ async fn ask_by_code(
         let _ = writer.send(&Message::PairResult { ok: false }).await;
         return Err(PairFailure::WrongCode);
     }
+    send(writer, Message::PairResult { ok: true }).await?;
+    writer.close().await;
     core.pin(
         peer,
         found.remote.public_key,
@@ -216,10 +267,6 @@ async fn ask_by_code(
         found.os,
         Some(found.addr),
     );
-    // The answerer pins this device when it reads this; if it never does,
-    // its refusal of the next session unpairs this side again.
-    let _ = writer.send(&Message::PairResult { ok: true }).await;
-    writer.close().await;
     Ok(())
 }
 
@@ -271,8 +318,9 @@ pub(super) async fn answer(
         }
     };
     let outcome = tokio::select! {
-        outcome = steps => outcome,
+        biased;
         _ = cancel.changed() => Err(PairFailure::Canceled),
+        outcome = steps => outcome,
     };
     match outcome {
         Ok(()) => core.pin(
@@ -336,9 +384,13 @@ async fn answer_by_confirmation(
         }
     }
     send(writer, Message::PairResult { ok: true }).await?;
-    match reader.message_within(STEP).await {
+    // A dialler that came by address may still be waiting for its user.
+    match reader.message_within(CODE_WAIT + STEP).await {
         Ok(Message::PairResult { ok: true }) => Ok(()),
-        Ok(Message::PairResult { ok: false }) => Err(PairFailure::Canceled),
+        Ok(Message::PairResult { ok: false }) | Err(WireError::Closed) => {
+            Err(PairFailure::Canceled)
+        }
+        Err(WireError::Timeout) => Err(PairFailure::TimedOut),
         _ => Err(PairFailure::Lost),
     }
 }

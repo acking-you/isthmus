@@ -209,8 +209,9 @@ client interface, its implementation and the test fake.
 | `shutdown` | – | message |
 | `link_status` | – | `LinkStatus`, with `clipboardAccess` (`supported`, `access`: `allowed`/`ask`/`denied`, `blocked`) |
 | `link_pair` | `peerId` | message (both devices show a code; the other accepts) |
+| `link_pair_address` | `address`: IPv4, optional port | message (asks whichever device answers there to pair) |
 | `link_pair_code` | `code` | message (pairing with a version 1 device) |
-| `link_pair_accept` | – | message (accepts the pairing another device asked for) |
+| `link_pair_accept` | – | message (accepts the pairing another device asked for, or confirms the digits of one asked by address) |
 | `link_pair_cancel` | – | message (cancels, or closes a finished pairing) |
 | `link_unpair` | `peerId` | message |
 | `link_send` | `peerId`, `paths` | `{"id": transfer id}` |
@@ -218,6 +219,7 @@ client interface, its implementation and the test fake.
 | `link_transfers_clear` | – | message (finished transfers dropped) |
 | `link_rename` | `name` | `LinkStatus`, as `link_status` |
 | `link_reveal` | `id`? | message (the transfer's files, or the receive folder, in Finder or Explorer) |
+| `link_receive_dir_set` | `path`? | `LinkStatus` (received files go to that folder, or without `path` back to Downloads; `IO` when it cannot be written) |
 | `link_clipboard_set` | `enabled` | `LinkStatus` (sharing the clipboard with paired devices on or off) |
 | `clipboard_request_access` | – | message (raises macOS's "Paste from Other Apps" prompt once) |
 | `awake_status` | – | `AwakeStatus` (`enabled`, `active`, `supported`, `error`?) |

@@ -66,6 +66,15 @@ class MainFlutterWindow: NSWindow {
         picker.beginSheetModal(for: self) { response in
           result(response == .OK ? picker.urls.filter(\.isFileURL).map(\.path) : [])
         }
+      case "pickFolder":
+        guard let self else { return result(nil) }
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = true
+        picker.canChooseFiles = false
+        picker.canCreateDirectories = true
+        picker.beginSheetModal(for: self) { response in
+          result(response == .OK ? picker.url.flatMap { $0.isFileURL ? $0.path : nil } : nil)
+        }
       case "preview":
         guard let path = call.arguments as? String else { return result(nil) }
         Task { @MainActor in

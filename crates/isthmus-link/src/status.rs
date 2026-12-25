@@ -18,6 +18,8 @@ pub struct LinkStatus {
     pub me: Me,
     /// Where received files go.
     pub receive_dir: String,
+    /// Whether the user chose that folder; the Downloads folder otherwise.
+    pub receive_dir_chosen: bool,
     /// Paired devices (online or not) and unpaired ones seen right now;
     /// paired first, then online, then by name.
     pub peers: Vec<PeerView>,
@@ -95,7 +97,8 @@ pub enum PairStage {
     /// code shown on the other device. Incoming: showing the code.
     Code,
     /// Both devices show the same code. Incoming: waiting for the user to
-    /// accept or decline. Outgoing: waiting for the other device's user.
+    /// accept or decline. Outgoing: waiting for the other device's user, and
+    /// first for this one's when it was asked by its address.
     Confirm,
     /// Checking the code.
     Verifying,
@@ -118,6 +121,8 @@ pub enum PairFailure {
     TimedOut,
     /// The connection dropped part way.
     Lost,
+    /// The address typed is this device's own.
+    ThisDevice,
     /// The other device answered with a different key than it announced.
     Mismatch,
 }
@@ -127,12 +132,18 @@ pub enum PairFailure {
 #[serde(rename_all = "camelCase")]
 pub struct PairingView {
     pub role: PairRole,
-    pub peer_id: DeviceId,
+    /// `None` until a device asked by its address answers.
+    pub peer_id: Option<DeviceId>,
+    /// The device's name, or the address until it answers.
     pub peer_name: String,
     pub peer_os: PeerOs,
+    /// The address it was asked by, when the user typed one.
+    pub address: Option<String>,
     /// The code to show: in a confirmation pairing on both devices, in a
     /// pairing by code on the incoming one.
     pub code: Option<String>,
+    /// Whether this device's user has yet to say that the codes match.
+    pub needs_accept: bool,
     pub stage: PairStage,
     pub failure: Option<PairFailure>,
 }

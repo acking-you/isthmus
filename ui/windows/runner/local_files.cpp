@@ -10,7 +10,7 @@
 
 using Microsoft::WRL::ComPtr;
 
-std::optional<std::vector<std::wstring>> PickPaths(HWND owner, bool folders) {
+std::optional<std::vector<std::wstring>> PickPaths(HWND owner, Pick pick) {
   ComPtr<IFileOpenDialog> picker;
   FILEOPENDIALOGOPTIONS options = 0;
   if (FAILED(::CoCreateInstance(CLSID_FileOpenDialog, nullptr,
@@ -18,9 +18,10 @@ std::optional<std::vector<std::wstring>> PickPaths(HWND owner, bool folders) {
       FAILED(picker->GetOptions(&options))) {
     return std::nullopt;
   }
-  options |= FOS_FORCEFILESYSTEM | FOS_ALLOWMULTISELECT | FOS_NOCHANGEDIR |
-             FOS_NODEREFERENCELINKS | FOS_DONTADDTORECENT;
-  if (folders) options |= FOS_PICKFOLDERS;
+  options |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_NODEREFERENCELINKS |
+             FOS_DONTADDTORECENT;
+  if (pick != Pick::kFiles) options |= FOS_PICKFOLDERS;
+  if (pick != Pick::kOneFolder) options |= FOS_ALLOWMULTISELECT;
   if (FAILED(picker->SetOptions(options))) return std::nullopt;
   const HRESULT shown = picker->Show(owner);
   std::vector<std::wstring> paths;

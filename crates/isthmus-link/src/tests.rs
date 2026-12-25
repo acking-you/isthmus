@@ -171,6 +171,7 @@ fn pair(a: &Node, b: &Node) {
     let asking = a.wait("the code to show here too", confirming);
     let shown = asked.pairing.unwrap();
     assert_eq!(shown.role, PairRole::Incoming);
+    assert!(shown.needs_accept);
     assert_eq!(
         shown.code,
         asking.pairing.unwrap().code,
@@ -251,6 +252,103 @@ fn accepting_on_the_other_device_pairs_both_and_a_session_follows() {
     let (a_id, b_id) = (a.id(), b.id());
     a.wait("a session with b", |s| online_with(s, &b_id));
     b.wait("a session with a", |s| online_with(s, &a_id));
+}
+
+/// Two devices that never see each other pair by address: the name and id
+/// come from whoever answers, and since nothing else vouches for it, its
+/// acceptance alone pairs nothing until this user confirms the digits too.
+/// The session that follows survives a restart, still without discovery.
+#[test]
+fn a_device_is_added_by_its_address_without_discovery() {
+    let a = Node::new("address-a");
+    let b = Node::new("address-b");
+    let b_id = b.id();
+    let at = |port: u16| format!("127.0.0.1:{port}");
+    let address = at(b.service.status().me.port);
+    a.service.pair_address(&address).unwrap();
+    let confirming = |s: &LinkStatus| {
+        s.pairing
+            .as_ref()
+            .is_some_and(|p| p.stage == PairStage::Confirm)
+    };
+    let asked = b.wait("the request to show", confirming).pairing.unwrap();
+    let asking = a.wait("the digits here too", confirming).pairing.unwrap();
+    assert_eq!(asking.code, asked.code);
+    assert_eq!(asking.peer_id, Some(b_id.clone()));
+    assert_eq!(asking.address, Some(address));
+    b.service.accept_pairing().unwrap();
+    b.wait("the acceptance to be sent", |s| {
+        s.pairing
+            .as_ref()
+            .is_some_and(|p| p.stage == PairStage::Verifying)
+    });
+    let waiting = a.service.status();
+    assert!(waiting.pairing.is_some_and(|p| p.needs_accept));
+    assert!(waiting.peers.iter().all(|peer| !peer.paired));
+    a.service.accept_pairing().unwrap();
+    finish_pairing(&a, &b);
+    a.wait("a session with b", |s| online_with(s, &b_id));
+    let _b = b.restart();
+    a.wait("the session to come back", |s| online_with(s, &b_id));
+}
+
+/// A device added by address that accepts and then goes back on it is not
+/// paired here either, though this user has yet to confirm the digits.
+#[test]
+fn an_acceptance_taken_back_pairs_nothing() {
+    let a = Node::new("back-a");
+    let b = Node::new("back-b");
+    let port = b.service.status().me.port;
+    a.service
+        .pair_address(&format!("127.0.0.1:{port}"))
+        .unwrap();
+    let stage = |stage| move |s: &LinkStatus| s.pairing.as_ref().is_some_and(|p| p.stage == stage);
+    a.wait("the digits", stage(PairStage::Confirm));
+    b.wait("the request", stage(PairStage::Confirm));
+    b.service.accept_pairing().unwrap();
+    b.service.cancel_pairing();
+    let failed = a.wait("the pairing to fail", stage(PairStage::Failed));
+    let failure = failed.pairing.unwrap().failure;
+    assert_eq!(failure, Some(PairFailure::Declined));
+    assert!(a.service.accept_pairing().is_err());
+    for node in [&a, &b] {
+        assert!(node.service.status().peers.iter().all(|peer| !peer.paired));
+    }
+}
+
+/// An address nothing answers at, this device's own and one that is no
+/// address each fail in their own words and pair nothing.
+#[test]
+fn a_wrong_address_says_what_is_wrong_with_it() {
+    let a = Node::new("wrong-address");
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let nobody = closed.local_addr().unwrap().port();
+    drop(closed);
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let not_isthmus = other.local_addr().unwrap().port();
+    std::thread::spawn(move || other.incoming().for_each(drop));
+    let own = a.service.status().me.port;
+    for (port, expected) in [
+        (nobody, PairFailure::Unreachable),
+        (not_isthmus, PairFailure::Unreachable),
+        (own, PairFailure::ThisDevice),
+    ] {
+        a.service
+            .pair_address(&format!("127.0.0.1:{port}"))
+            .unwrap();
+        a.wait("the pairing to fail", |s| {
+            s.pairing
+                .as_ref()
+                .is_some_and(|p| p.failure == Some(expected))
+        });
+    }
+    for refused in ["desk", "0.0.0.0", "224.0.0.251"] {
+        assert!(matches!(
+            a.service.pair_address(refused),
+            Err(crate::Error::InvalidAddress)
+        ));
+    }
+    assert!(a.service.status().peers.is_empty());
 }
 
 /// Declining on the device being added fails the pairing on both sides as
@@ -368,6 +466,73 @@ fn a_folder_arrives_whole_and_a_repeat_gets_a_free_name() {
     assert!(leftovers.is_empty(), "staging left behind: {leftovers:?}");
 }
 
+/// A folder chosen in the app takes what is sent from then on, also after
+/// a restart, while a transfer already coming in finishes where it started.
+/// A folder that cannot take files is refused and changes nothing, and
+/// clearing the choice goes back to the default. One that stops taking them
+/// later fails the transfer on both devices.
+#[test]
+fn a_chosen_receive_folder_takes_what_is_sent_next() {
+    let a = Node::new("folder-a");
+    let b = Node::new("folder-b");
+    pair(&a, &b);
+    let b_id = b.id();
+    a.wait("a session with b", |s| online_with(s, &b_id));
+    let scratch = ScratchDir::new("folder-files");
+    let (big, note) = (scratch.path().join("big.bin"), scratch.path().join("n.txt"));
+    std::fs::write(&big, vec![7u8; 32 * 1024 * 1024]).unwrap();
+    std::fs::write(&note, b"note").unwrap();
+    let chosen = scratch.path().join("chosen");
+    std::fs::create_dir(&chosen).unwrap();
+    let done = |id: &str, s: &LinkStatus| {
+        s.transfers
+            .iter()
+            .any(|t| t.id == id && t.state == TransferState::Done)
+    };
+
+    let first = a.service.send(&b_id, vec![big]).unwrap();
+    b.wait("the receive to start", |s| {
+        s.transfers.iter().any(|t| t.id == first)
+    });
+    b.service.set_receive_dir(Some(chosen.clone())).unwrap();
+    b.wait("the first receive", |s| done(&first, s));
+    assert!(b.receive.join("big.bin").exists());
+    assert!(!chosen.join("big.bin").exists());
+
+    for refused in [note.clone(), scratch.path().join("gone"), "chosen".into()] {
+        assert!(matches!(
+            b.service.set_receive_dir(Some(refused)),
+            Err(crate::Error::ReceiveDir { .. })
+        ));
+    }
+    let b = b.restart();
+    let status = b.service.status();
+    assert_eq!(Some(status.receive_dir.as_str()), chosen.to_str());
+    assert!(status.receive_dir_chosen);
+    a.wait("the session to come back", |s| online_with(s, &b_id));
+    let second = a.service.send(&b_id, vec![note.clone()]).unwrap();
+    b.wait("the second receive", |s| done(&second, s));
+    assert_eq!(std::fs::read(chosen.join("n.txt")).unwrap(), b"note");
+
+    // The folder goes away, as with a drive unplugged: both users hear why.
+    std::fs::remove_dir_all(&chosen).unwrap();
+    let third = a.service.send(&b_id, vec![note]).unwrap();
+    for node in [&a, &b] {
+        node.wait("the disk failure", |s| {
+            s.transfers
+                .iter()
+                .any(|t| t.id == third && t.failure == Some(TransferFailure::Disk))
+        });
+    }
+
+    assert!(!chosen.exists(), "the folder was made up in its place");
+
+    b.service.set_receive_dir(None).unwrap();
+    let status = b.service.status();
+    assert_eq!(Some(status.receive_dir.as_str()), b.receive.to_str());
+    assert!(!status.receive_dir_chosen);
+}
+
 /// Files go only to paired devices.
 #[test]
 fn an_unpaired_device_cannot_be_sent_to() {
@@ -457,11 +622,45 @@ fn a_receiver_cancel_stops_the_sender() {
     );
 }
 
+/// The receiver of a transfer its sender cancels is told, rather than left
+/// waiting for the rest, and keeps no partial files.
+#[test]
+fn a_sender_cancel_reaches_the_receiver() {
+    let a = Node::new("sender-cancel-a");
+    let b = Node::new("sender-cancel-b");
+    pair(&a, &b);
+    let scratch = ScratchDir::new("sender-cancel-source");
+    let big = scratch.path().join("big.bin");
+    std::fs::write(&big, vec![9u8; 64 * 1024 * 1024]).unwrap();
+    let id = a.service.send(&b.id(), vec![big]).unwrap();
+    b.wait("the receive to start", |s| {
+        s.transfers
+            .iter()
+            .any(|t| t.id == id && t.state == TransferState::Running)
+    });
+    a.service.cancel_transfer(&id).unwrap();
+    a.wait("the send to stop", |s| {
+        s.transfers
+            .iter()
+            .any(|t| t.id == id && t.state == TransferState::Canceled)
+    });
+    b.wait("the receive to stop", |s| {
+        s.transfers
+            .iter()
+            .any(|t| t.id == id && t.failure == Some(TransferFailure::CanceledByPeer))
+    });
+    assert!(
+        std::fs::read_dir(&b.receive).unwrap().next().is_none(),
+        "nothing is left in the receive folder"
+    );
+}
+
 /// A transfer whose receiver goes away mid-file says why it is retrying,
 /// carries on from where it stopped once the receiver is back, within
 /// seconds rather than a TCP timeout, and the file arrives whole. The
 /// resume is what is timed; the rest of the file gets as long as a debug
-/// build on a slow runner needs.
+/// build on a slow runner needs. It resumes where its partial files are,
+/// though the user picked another receive folder just before the restart.
 #[test]
 fn a_transfer_resumes_soon_after_its_receiver_comes_back() {
     let a = Node::new("resume-a");
@@ -478,6 +677,9 @@ fn a_transfer_resumes_soon_after_its_receiver_comes_back() {
         of(s).is_some_and(|t| t.done_bytes > 1_000_000 && t.state == TransferState::Running)
     });
 
+    let chosen = b._scratch.path().join("chosen");
+    std::fs::create_dir(&chosen).unwrap();
+    b.service.set_receive_dir(Some(chosen.clone())).unwrap();
     let b = b.restart();
     let retrying = a.wait("the sender to say why it retries", |s| {
         of(s).is_some_and(|t| t.retry.is_some())
@@ -501,6 +703,7 @@ fn a_transfer_resumes_soon_after_its_receiver_comes_back() {
     let transfer = of(&done).unwrap();
     assert_eq!(transfer.state, TransferState::Done, "{transfer:?}");
     assert_eq!(std::fs::read(b.receive.join("big.bin")).unwrap(), big);
+    assert!(std::fs::read_dir(&chosen).unwrap().next().is_none());
 }
 
 /// Text copied on one device lands on the other's clipboard, and both say

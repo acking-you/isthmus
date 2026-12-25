@@ -177,6 +177,7 @@ impl Link for FakeLink {
                 paths: Vec::new(),
             },
             receive_dir: "/fake/Downloads".into(),
+            receive_dir_chosen: false,
             peers: Vec::new(),
             pairing: None,
             transfers: Vec::new(),
@@ -192,6 +193,11 @@ impl Link for FakeLink {
         Ok(())
     }
 
+    fn pair_address(&self, address: &str) -> Result<(), LinkError> {
+        self.record(format!("pair at {address}"));
+        Ok(())
+    }
+
     fn enter_code(&self, code: &str) -> Result<(), LinkError> {
         self.record(format!("code {code}"));
         Ok(())
@@ -199,6 +205,12 @@ impl Link for FakeLink {
 
     fn accept_pairing(&self) -> Result<(), LinkError> {
         self.record("accept pairing".into());
+        Ok(())
+    }
+
+    fn set_receive_dir(&self, dir: Option<PathBuf>) -> Result<(), LinkError> {
+        let dir = dir.map_or_else(|| "-".to_owned(), |dir| dir.display().to_string());
+        self.record(format!("receive dir {dir}"));
         Ok(())
     }
 

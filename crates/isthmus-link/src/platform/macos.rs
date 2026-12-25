@@ -1,6 +1,7 @@
 //! macOS: `scutil` for the computer name, `open` for Finder, and
 //! `IP_BOUND_IF` to pin a socket to an interface.
 
+use std::net::IpAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -50,10 +51,10 @@ pub(super) fn open_folder(path: &Path) -> std::io::Result<()> {
 pub(super) fn bind_to_interface(
     socket: &socket2::Socket,
     interface: &LocalInterface,
-    ipv6: bool,
+    remote: IpAddr,
 ) -> std::io::Result<()> {
     let index = NonZeroU32::new(interface.index);
-    if ipv6 {
+    if remote.is_ipv6() {
         socket.bind_device_by_index_v6(index)
     } else {
         socket.bind_device_by_index_v4(index)

@@ -64,7 +64,7 @@ fn main() {
     }
     println!("received files go to {}", receive_dir.display());
     println!(
-        "commands: list | pair <n> | accept | code <digits> | send <n> <path>... | cancel | quit"
+        "commands: list | pair <n or address> | accept | code <digits> | send <n> <path>... | cancel | quit"
     );
 
     let watcher = service.clone();
@@ -99,6 +99,9 @@ fn main() {
                 }
                 Ok(())
             }
+            ["pair", address] if address.contains('.') => {
+                service.pair_address(address).map_err(|e| e.to_string())
+            }
             ["pair", index] => match peer(Some(index)) {
                 Some(id) => service.pair(&id).map_err(|e| e.to_string()),
                 None => Err("no such device; try `list`".into()),
@@ -121,7 +124,7 @@ fn main() {
             ["quit"] | ["exit"] => break,
             [] => Ok(()),
             _ => Err(
-                "commands: list | pair <n> | accept | code <digits> | send <n> <path>... | cancel | quit"
+                "commands: list | pair <n or address> | accept | code <digits> | send <n> <path>... | cancel | quit"
                     .into(),
             ),
         };
@@ -159,6 +162,12 @@ impl Seen {
             .map(|p| match (p.role, p.stage, &p.code) {
                 (PairRole::Incoming, PairStage::Confirm, Some(code)) => format!(
                     "{} wants to pair; both show {} {}. Type `accept`, or `cancel` to decline",
+                    p.peer_name,
+                    &code[..3],
+                    &code[3..]
+                ),
+                (PairRole::Outgoing, PairStage::Confirm, Some(code)) if p.needs_accept => format!(
+                    "{} answered; type `accept` if it shows {} {} too, then accept there",
                     p.peer_name,
                     &code[..3],
                     &code[3..]

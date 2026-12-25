@@ -50,20 +50,10 @@ pub(super) fn open_folder(path: &Path) -> std::io::Result<()> {
 pub(super) fn bind_to_interface(
     socket: &socket2::Socket,
     interface: &LocalInterface,
-    ipv6: bool,
+    remote: IpAddr,
 ) -> std::io::Result<()> {
-    let local = if ipv6 {
-        interface
-            .v6
-            .first()
-            .map(|(ip, _)| SocketAddr::new(IpAddr::V6(*ip), 0))
-    } else {
-        interface
-            .first_v4()
-            .map(|ip| SocketAddr::new(IpAddr::V4(ip), 0))
-    };
-    match local {
-        Some(local) => socket.bind(&local.into()),
+    match interface.source_for(remote) {
+        Some(local) => socket.bind(&SocketAddr::new(local, 0).into()),
         None => Ok(()),
     }
 }

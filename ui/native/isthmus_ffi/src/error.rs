@@ -162,6 +162,7 @@ pub fn link_code(error: &LinkError) -> ErrorCode {
         | LinkError::WriteState { .. }
         | LinkError::Lock { .. }
         | LinkError::Source { .. }
+        | LinkError::ReceiveDir { .. }
         | LinkError::Reveal { .. } => ErrorCode::Io,
         LinkError::Key { .. } | LinkError::Runtime { .. } => ErrorCode::Internal,
         LinkError::AnotherInstance => ErrorCode::AnotherInstance,
@@ -170,6 +171,7 @@ pub fn link_code(error: &LinkError) -> ErrorCode {
         }
         LinkError::UnknownPeer { .. }
         | LinkError::NotPaired { .. }
+        | LinkError::InvalidAddress
         | LinkError::InvalidCode
         | LinkError::NoPairing
         | LinkError::NothingToSend

@@ -77,6 +77,10 @@ pub enum Error {
     #[snafu(display("no pairing is waiting for a code"))]
     NoPairing,
 
+    /// Not an address a device on the network can have.
+    #[snafu(display("enter an IPv4 address such as 192.168.1.20"))]
+    InvalidAddress,
+
     /// A pairing code is six digits.
     #[snafu(display("the code must be six digits"))]
     InvalidCode,
@@ -103,6 +107,13 @@ pub enum Error {
     /// A device name is one line of text.
     #[snafu(display("the device name must be 1 to {max} characters on one line"))]
     InvalidName { max: usize },
+
+    /// The folder chosen for received files cannot take them.
+    #[snafu(display("could not receive files in {}", path.display()))]
+    ReceiveDir {
+        path: PathBuf,
+        source: std::io::Error,
+    },
 
     /// The file manager could not be opened at a path.
     #[snafu(display("could not show {}", path.display()))]

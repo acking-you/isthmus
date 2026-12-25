@@ -18,7 +18,7 @@
 
 use std::io::SeekFrom;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -45,6 +45,9 @@ pub(super) const RESUME_FOR: Duration = Duration::from_secs(120);
 
 /// How long the receiver may take to answer an offer.
 const OFFER_WAIT: Duration = Duration::from_secs(30);
+
+/// How long the receiver waits for the list that goes with an offer.
+pub(super) const LIST_WAIT: Duration = Duration::from_secs(120);
 
 /// How long the receiver may take to put everything in place at the end.
 const FINISH_WAIT: Duration = Duration::from_secs(120);
@@ -101,6 +104,14 @@ enum Stop {
     Fail(TransferFailure),
 }
 
+/// What the attempts of one transfer share.
+struct Signals {
+    /// Whether the user canceled.
+    cancel: watch::Receiver<bool>,
+    /// Whether the receiver may know of the transfer.
+    offered: AtomicBool,
+}
+
 /// Runs transfer `id` to `peer` until it is done, canceled or out of hope.
 pub(super) async fn run(
     core: Arc<Core>,
@@ -114,11 +125,43 @@ pub(super) async fn run(
     let mut paths = Paths::Any;
     let mut moved = done.load(Ordering::Relaxed);
     let mut give_up_at = Instant::now() + RESUME_FOR;
+    let signals = Signals {
+        cancel: cancel.clone(),
+        offered: AtomicBool::new(false),
+    };
     let outcome = loop {
-        if *cancel.borrow() {
-            break Outcome::Canceled;
-        }
-        let stop = match attempt_once(&core, &id, &peer, &collected, &done, &cancel, paths).await {
+        let attempt = attempt_once(&core, &id, &peer, &collected, &done, &signals, paths);
+        tokio::pin!(attempt);
+        let result = tokio::select! {
+            biased;
+            () = canceled(&mut cancel) => {
+                // Over for the user at once. The receiver may hold a part and
+                // wait for the rest, so it is told as long as it waits; all
+                // of it may even have arrived already.
+                core.finish_transfer(&id, Outcome::Canceled, None);
+                if !signals.offered.load(Ordering::Relaxed) {
+                    return;
+                }
+                let tell = async {
+                    let mut told = attempt.await;
+                    while let Err(Stop::Retry(problem)) = told {
+                        let paths = paths_after(&problem);
+                        tokio::time::sleep(retry_delay(u32::MAX)).await;
+                        told = attempt_once(
+                            &core, &id, &peer, &collected, &done, &signals, paths,
+                        )
+                        .await;
+                    }
+                    told
+                };
+                if let Ok(Ok(())) = tokio::time::timeout(RESUME_FOR, tell).await {
+                    core.finish_transfer(&id, Outcome::Done, None);
+                }
+                return;
+            }
+            result = &mut attempt => result,
+        };
+        let stop = match result {
             Ok(()) => break Outcome::Done,
             Err(stop) => stop,
         };
@@ -160,15 +203,11 @@ pub(super) async fn run(
             transfer.state = TransferState::Retrying;
             transfer.retry = Some(view);
         });
-        // The path that went quiet is tried last next time; one that broke
-        // outright gets no such doubt.
-        paths = match (problem.reason, problem.path) {
-            (RetryReason::Stalled, Some(kind)) => Paths::AvoidFirst(kind),
-            _ => Paths::Any,
-        };
+        paths = paths_after(&problem);
         tokio::select! {
+            biased;
+            () = canceled(&mut cancel) => {}
             () = tokio::time::sleep(retry_delay(retries)) => {}
-            _ = cancel.changed() => {}
         }
     };
     core.finish_transfer(&id, outcome, None);
@@ -188,33 +227,55 @@ fn detail(error: &WireError) -> String {
     text
 }
 
+/// Where to try after `problem`: a path that went quiet comes last; one that
+/// broke outright gets no such doubt.
+fn paths_after(problem: &Problem) -> Paths {
+    match (problem.reason, problem.path) {
+        (RetryReason::Stalled, Some(kind)) => Paths::AvoidFirst(kind),
+        _ => Paths::Any,
+    }
+}
+
+/// Waits until the user cancels.
+async fn canceled(cancel: &mut watch::Receiver<bool>) {
+    if cancel.wait_for(|canceled| *canceled).await.is_err() {
+        std::future::pending().await
+    }
+}
+
 async fn attempt_once(
     core: &Arc<Core>,
     id: &str,
     peer: &DeviceId,
     collected: &Collected,
     done: &AtomicU64,
-    cancel: &watch::Receiver<bool>,
+    signals: &Signals,
     paths: Paths,
 ) -> Result<(), Stop> {
-    let opened = connect::open(core, peer, Purpose::Transfer, paths)
-        .await
-        .map_err(|error| match error {
-            OpenError::Unreachable => Stop::Retry(Problem::new(RetryReason::Unreachable)),
-            OpenError::Mismatch => Stop::Fail(TransferFailure::NotPaired),
-            OpenError::Refused(Refusal::NotPaired) => {
-                core.forget(peer);
-                Stop::Fail(TransferFailure::NotPaired)
-            }
-            OpenError::Refused(reason) => refusal(reason),
-            OpenError::Lost(error) => {
-                debug!(%error, "the transfer connection failed");
-                Stop::Retry(Problem {
-                    detail: Some(detail(&error)),
-                    ..Problem::new(RetryReason::Lost)
-                })
-            }
-        })?;
+    let opened = connect::open(core, peer, Purpose::Transfer, paths).await;
+    let opened = opened.map_err(|error| match error {
+        // Unpaired meanwhile, no key is the right one.
+        OpenError::Mismatch if core.pinned_key(peer).is_none() => {
+            Stop::Fail(TransferFailure::NotPaired)
+        }
+        // Another device where the peer was once; the peer itself may
+        // only be away for a moment.
+        OpenError::Unreachable | OpenError::Mismatch => {
+            Stop::Retry(Problem::new(RetryReason::Unreachable))
+        }
+        OpenError::Refused(Refusal::NotPaired) => {
+            core.refused_by(peer);
+            Stop::Fail(TransferFailure::NotPaired)
+        }
+        OpenError::Refused(reason) => refusal(reason),
+        OpenError::Handshake(error) | OpenError::Lost(error) => {
+            debug!(%error, "the transfer connection failed");
+            Stop::Retry(Problem {
+                detail: Some(detail(&error)),
+                ..Problem::new(RetryReason::Lost)
+            })
+        }
+    })?;
     let connect::Opened {
         mut reader,
         mut writer,
@@ -231,19 +292,22 @@ async fn attempt_once(
         })
     };
     let lost = |error: WireError| at(RetryReason::Lost, Some(detail(&error)));
-    let stalled = || {
+    let stalled = |limit: Duration| {
         at(
             RetryReason::Stalled,
-            Some(format!("nothing moved for {} s", STALL.as_secs())),
+            Some(format!("nothing moved for {} s", limit.as_secs())),
         )
     };
     // A write that makes no progress within STALL ends the attempt.
     macro_rules! within_stall {
         ($write:expr) => {
-            match tokio::time::timeout(STALL, $write).await {
+            within_stall!($write, STALL)
+        };
+        ($write:expr, $limit:expr) => {
+            match tokio::time::timeout($limit, $write).await {
                 Ok(Ok(value)) => value,
                 Ok(Err(error)) => return Err(lost(error)),
-                Err(_) => return Err(stalled()),
+                Err(_) => return Err(stalled($limit)),
             }
         };
     }
@@ -253,15 +317,18 @@ async fn attempt_once(
         files: collected.files(),
         total: collected.total(),
     }));
-    within_stall!(writer.send_blob(&collected.entries));
+    // A long list may take a slow network more than that.
+    within_stall!(writer.send_blob(&collected.entries), OFFER_WAIT);
+    signals.offered.store(true, Ordering::Relaxed);
     match reader.message_within(OFFER_WAIT).await {
         Ok(Message::Accept) => {}
         Ok(Message::Refused { reason }) => return Err(refusal(reason)),
         Ok(_) => return Err(Stop::Fail(TransferFailure::Refused)),
-        Err(WireError::Timeout) => return Err(stalled()),
+        Err(WireError::Timeout) => return Err(stalled(OFFER_WAIT)),
         Err(error) => return Err(lost(error)),
     }
-    let offsets: Vec<u64> = reader.blob(MAX_BLOB).await.map_err(lost)?;
+    let offsets = tokio::time::timeout(OFFER_WAIT, reader.blob::<Vec<u64>>(MAX_BLOB)).await;
+    let offsets = offsets.map_err(|_| stalled(OFFER_WAIT))?.map_err(lost)?;
     if offsets.len() != collected.entries.len() {
         return Err(Stop::Fail(TransferFailure::Refused));
     }
@@ -273,6 +340,9 @@ async fn attempt_once(
         .sum();
     done.store(already, Ordering::Relaxed);
     core.update_transfer(id, |transfer| {
+        if transfer.state.is_finished() {
+            return;
+        }
         transfer.state = TransferState::Running;
         transfer.path = Some(kind);
         transfer.interface = interface.clone();
@@ -280,53 +350,84 @@ async fn attempt_once(
         transfer.sample = (Instant::now(), already);
     });
 
-    let mut buffer = vec![0; READ_CHUNK];
-    for (index, (entry, source)) in collected.entries.iter().zip(&collected.sources).enumerate() {
-        let (Some(source), Some(&offset)) = (source, offsets.get(index)) else {
-            continue;
-        };
-        if offset >= entry.size {
-            continue;
+    let canceled = || *signals.cancel.borrow();
+    let sending = async {
+        // Before any source, which may be gone.
+        if canceled() {
+            return Err(Stop::Canceled);
         }
-        let source_failed = |_| Stop::Fail(TransferFailure::Source);
-        let mut file = tokio::fs::File::open(source).await.map_err(source_failed)?;
-        let length = file.metadata().await.map_err(source_failed)?.len();
-        if length != entry.size {
+        let mut buffer = vec![0; READ_CHUNK];
+        for (index, (entry, source)) in collected.entries.iter().zip(&collected.sources).enumerate()
+        {
+            let (Some(source), Some(&offset)) = (source, offsets.get(index)) else {
+                continue;
+            };
+            if offset >= entry.size {
+                continue;
+            }
+            let source_failed = |_| Stop::Fail(TransferFailure::Source);
+            let mut file = tokio::fs::File::open(source).await.map_err(source_failed)?;
+            let length = file.metadata().await.map_err(source_failed)?.len();
+            if length != entry.size {
+                return Err(Stop::Fail(TransferFailure::Source));
+            }
+            file.seek(SeekFrom::Start(offset))
+                .await
+                .map_err(source_failed)?;
+            let index = u32::try_from(index).map_err(|_| Stop::Fail(TransferFailure::Source))?;
+            within_stall!(writer.send(&Message::FileStart { index, offset }));
+            let mut remaining = entry.size - offset;
+            while remaining > 0 {
+                if canceled() {
+                    return Err(Stop::Canceled);
+                }
+                let want = usize::try_from(remaining)
+                    .unwrap_or(usize::MAX)
+                    .min(buffer.len());
+                let Some(chunk) = buffer.get_mut(..want) else {
+                    return Err(Stop::Fail(TransferFailure::Source));
+                };
+                let read = file.read(chunk).await.map_err(source_failed)?;
+                if read == 0 {
+                    // The file shrank after it was measured.
+                    return Err(Stop::Fail(TransferFailure::Source));
+                }
+                let Some(data) = chunk.get(..read) else {
+                    return Err(Stop::Fail(TransferFailure::Source));
+                };
+                within_stall!(writer.send_data(data));
+                let read = read as u64;
+                remaining -= read;
+                done.fetch_add(read, Ordering::Relaxed);
+                core.progressed();
+            }
+        }
+        if canceled() {
+            return Err(Stop::Canceled);
+        }
+        within_stall!(writer.send(&Message::Done));
+        Ok(())
+    };
+    match sending.await {
+        Ok(()) => {}
+        Err(Stop::Canceled) => {
+            within_stall!(writer.send(&Message::Cancel));
+            // Unless it had all arrived before, which it answers.
+            return match reader.message_within(STALL).await {
+                Ok(Message::Finished) => Ok(()),
+                Ok(_) | Err(WireError::Closed) => Err(Stop::Canceled),
+                // Written, but it may never have got there.
+                Err(WireError::Timeout) => Err(stalled(STALL)),
+                Err(error) => Err(lost(error)),
+            };
+        }
+        Err(Stop::Fail(TransferFailure::Source)) => {
+            // Or it would wait for the rest.
+            within_stall!(writer.send(&Message::Cancel));
             return Err(Stop::Fail(TransferFailure::Source));
         }
-        file.seek(SeekFrom::Start(offset))
-            .await
-            .map_err(source_failed)?;
-        let index = u32::try_from(index).map_err(|_| Stop::Fail(TransferFailure::Source))?;
-        within_stall!(writer.send(&Message::FileStart { index, offset }));
-        let mut remaining = entry.size - offset;
-        while remaining > 0 {
-            if *cancel.borrow() {
-                let _ = tokio::time::timeout(STALL, writer.send(&Message::Cancel)).await;
-                return Err(Stop::Canceled);
-            }
-            let want = usize::try_from(remaining)
-                .unwrap_or(usize::MAX)
-                .min(buffer.len());
-            let Some(chunk) = buffer.get_mut(..want) else {
-                return Err(Stop::Fail(TransferFailure::Source));
-            };
-            let read = file.read(chunk).await.map_err(source_failed)?;
-            if read == 0 {
-                // The file shrank after it was measured.
-                return Err(Stop::Fail(TransferFailure::Source));
-            }
-            let Some(data) = chunk.get(..read) else {
-                return Err(Stop::Fail(TransferFailure::Source));
-            };
-            within_stall!(writer.send_data(data));
-            let read = read as u64;
-            remaining -= read;
-            done.fetch_add(read, Ordering::Relaxed);
-            core.progressed();
-        }
+        Err(stop) => return Err(stop),
     }
-    within_stall!(writer.send(&Message::Done));
     match reader.message_within(FINISH_WAIT).await {
         Ok(Message::Finished) => {
             writer.close().await;
@@ -335,7 +436,7 @@ async fn attempt_once(
         Ok(Message::Cancel) => Err(Stop::Fail(TransferFailure::CanceledByPeer)),
         Ok(Message::Refused { reason }) => Err(refusal(reason)),
         Ok(_) => Err(Stop::Fail(TransferFailure::Refused)),
-        Err(WireError::Timeout) => Err(stalled()),
+        Err(WireError::Timeout) => Err(stalled(FINISH_WAIT)),
         Err(error) => Err(lost(error)),
     }
 }

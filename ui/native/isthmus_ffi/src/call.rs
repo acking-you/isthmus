@@ -54,9 +54,12 @@ enum Op {
     LinkStatus,
     /// Ask a device to pair; it shows a code.
     LinkPair(DeviceId),
+    /// Ask the device at an address to pair, for a network that hides it.
+    LinkPairAddress(String),
     /// The code read off the other device.
     LinkPairCode(String),
-    /// Accept the pairing another device asked for.
+    /// Accept the pairing another device asked for, or confirm the digits of
+    /// one this device asked for by address.
     LinkPairAccept,
     /// Cancel or dismiss the pairing shown.
     LinkPairCancel,
@@ -71,6 +74,8 @@ enum Op {
     /// Show a received transfer (or, without an id, the receive folder) in
     /// the file manager.
     LinkReveal(Option<String>),
+    /// Put received files in a folder, or (without one) back in Downloads.
+    LinkReceiveDirSet(Option<PathBuf>),
     /// Share the clipboard with paired devices, or stop.
     LinkClipboardSet(bool),
     /// Raise macOS's clipboard prompt once.
@@ -146,6 +151,7 @@ impl Op {
             "shutdown" => Op::Shutdown,
             "link_status" => Op::LinkStatus,
             "link_pair" => Op::LinkPair(arg(&request, name, "peerId")?),
+            "link_pair_address" => Op::LinkPairAddress(arg(&request, name, "address")?),
             "link_pair_code" => Op::LinkPairCode(arg(&request, name, "code")?),
             "link_pair_accept" => Op::LinkPairAccept,
             "link_pair_cancel" => Op::LinkPairCancel,
@@ -158,6 +164,7 @@ impl Op {
             "link_transfers_clear" => Op::LinkTransfersClear,
             "link_rename" => Op::LinkRename(arg(&request, name, "name")?),
             "link_reveal" => Op::LinkReveal(optional_arg(&request, "id")?),
+            "link_receive_dir_set" => Op::LinkReceiveDirSet(optional_arg(&request, "path")?),
             "link_clipboard_set" => Op::LinkClipboardSet(arg(&request, name, "enabled")?),
             "clipboard_request_access" => Op::ClipboardRequestAccess,
             "awake_status" => Op::AwakeStatus,
@@ -264,6 +271,12 @@ fn run(host: &Host, op: Op) -> Result<Reply, CtlError> {
             host.link()?.pair(&peer).map_err(CtlError::from_link)?;
             Ok(Reply::Message("the other device shows a code".into()))
         }
+        Op::LinkPairAddress(address) => {
+            host.link()?
+                .pair_address(&address)
+                .map_err(CtlError::from_link)?;
+            Ok(Reply::Message("reaching the address".into()))
+        }
         Op::LinkPairCode(code) => {
             host.link()?
                 .enter_code(&code)
@@ -308,6 +321,12 @@ fn run(host: &Host, op: Op) -> Result<Reply, CtlError> {
                 .reveal(id.as_deref())
                 .map_err(CtlError::from_link)?;
             Ok(Reply::Message("shown".into()))
+        }
+        Op::LinkReceiveDirSet(dir) => {
+            host.link()?
+                .set_receive_dir(dir)
+                .map_err(CtlError::from_link)?;
+            link_status(&*host.link()?)
         }
         Op::LinkClipboardSet(enabled) => {
             host.link()?
@@ -483,7 +502,9 @@ mod tests {
             r#"{"op": "link_send", "peerId": "0123456789abcdef"}"#,
             r#"{"op": "link_send", "peerId": "0123456789abcdef", "paths": "a"}"#,
             r#"{"op": "link_pair_code", "code": 123456}"#,
+            r#"{"op": "link_pair_address"}"#,
             r#"{"op": "link_reveal", "id": 5}"#,
+            r#"{"op": "link_receive_dir_set", "path": 5}"#,
             r#"{"op": "awake_set"}"#,
             r#"{"op": "awake_set", "enabled": 1}"#,
             r#"{"op": "translate_settings_set"}"#,
@@ -659,6 +680,10 @@ mod tests {
             handle,
             r#"{"op": "link_pair_code", "code": "123 456"}"#,
         ));
+        ok(call(
+            handle,
+            r#"{"op": "link_pair_address", "address": "192.168.1.20"}"#,
+        ));
         ok(call(handle, r#"{"op": "link_pair_accept"}"#));
         ok(call(
             handle,
@@ -687,6 +712,13 @@ mod tests {
             handle,
             r#"{"op": "link_reveal", "id": "fake-transfer"}"#,
         ));
+        let moved = call(
+            handle,
+            r#"{"op": "link_receive_dir_set", "path": "/tmp/in"}"#,
+        );
+        assert_eq!(moved["data"]["receiveDir"], "/fake/Downloads", "{moved}");
+        assert_eq!(moved["data"]["receiveDirChosen"], false, "{moved}");
+        ok(call(handle, r#"{"op": "link_receive_dir_set"}"#));
         let renamed = call(handle, r#"{"op": "link_rename", "name": "Desk"}"#);
         assert_eq!(renamed["data"]["me"]["name"], "Fake Mac");
         ok(call(
@@ -699,6 +731,7 @@ mod tests {
             vec![
                 format!("pair {peer}"),
                 "code 123 456".to_owned(),
+                "pair at 192.168.1.20".to_owned(),
                 "accept pairing".to_owned(),
                 "clipboard false".to_owned(),
                 "clipboard access".to_owned(),
@@ -708,6 +741,8 @@ mod tests {
                 "clear".to_owned(),
                 "reveal -".to_owned(),
                 "reveal fake-transfer".to_owned(),
+                "receive dir /tmp/in".to_owned(),
+                "receive dir -".to_owned(),
                 "rename Desk".to_owned(),
                 format!("unpair {peer}"),
             ]

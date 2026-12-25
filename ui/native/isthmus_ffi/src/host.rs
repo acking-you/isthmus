@@ -128,6 +128,7 @@ impl Service for InputService {
 pub(crate) trait Link: Send + Sync {
     fn status(&self) -> LinkStatus;
     fn pair(&self, peer: &DeviceId) -> Result<(), LinkError>;
+    fn pair_address(&self, address: &str) -> Result<(), LinkError>;
     fn enter_code(&self, code: &str) -> Result<(), LinkError>;
     fn accept_pairing(&self) -> Result<(), LinkError>;
     fn cancel_pairing(&self);
@@ -137,6 +138,7 @@ pub(crate) trait Link: Send + Sync {
     fn clear_transfers(&self);
     fn rename(&self, name: &str) -> Result<(), LinkError>;
     fn reveal(&self, id: Option<&str>) -> Result<(), LinkError>;
+    fn set_receive_dir(&self, dir: Option<PathBuf>) -> Result<(), LinkError>;
     fn set_clipboard_sharing(&self, enabled: bool) -> Result<(), LinkError>;
     /// What this computer's clipboard allows, for the window.
     fn clipboard(&self) -> ClipboardState;
@@ -203,6 +205,10 @@ impl Link for SharedLink {
         self.service.pair(peer)
     }
 
+    fn pair_address(&self, address: &str) -> Result<(), LinkError> {
+        self.service.pair_address(address)
+    }
+
     fn enter_code(&self, code: &str) -> Result<(), LinkError> {
         self.service.enter_code(code)
     }
@@ -237,6 +243,10 @@ impl Link for SharedLink {
 
     fn reveal(&self, id: Option<&str>) -> Result<(), LinkError> {
         self.service.reveal(id)
+    }
+
+    fn set_receive_dir(&self, dir: Option<PathBuf>) -> Result<(), LinkError> {
+        self.service.set_receive_dir(dir)
     }
 
     fn set_clipboard_sharing(&self, enabled: bool) -> Result<(), LinkError> {
