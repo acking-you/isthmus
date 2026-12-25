@@ -100,7 +100,10 @@ void main() {
     final ready = windowManager.waitUntilReadyToShow(isthmusWindowOptions);
     final prefs = AppPrefs();
     await prefs.setAutoCheckUpdates(false);
-    final api = FakeIsthmusApi();
+    // The native menu and tooltip also carry a transfer under way.
+    final api = FakeIsthmusApi(
+      link: linkJson(transfers: [transferJson('running', name: 'R&D 资料')]),
+    );
     await tester.pumpWidget(
       IsthmusApp(
         api: api,

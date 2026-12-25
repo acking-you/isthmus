@@ -44,8 +44,9 @@ Rules the code keeps:
 - The `isthmus/window` channel presents the main window on both platforms.
   macOS also handles `hide` and reports `visibility` when restoring a window
   so polling resumes even if AppKit skips a focus or minimize event.
-  On Windows, `setTrayMenu` supplies localized labels and state. The runner
-  sends `toggleAwake` and `quit` back to Dart.
+  On Windows, `setTrayMenu` supplies localized labels, state and the line
+  for transfers under way. The runner sends `toggleAwake` and `quit` back
+  to Dart.
 - Window drops and the screen corner require `windowReady`. The corner also
   needs a working file-sharing service and the `dropCorner` preference.
   On `isthmus/drop_corner`, Dart sends `configure` with localized 2× PNGs

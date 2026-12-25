@@ -14,6 +14,7 @@ class TrayIcon {
 
   // The runner supplies the application HWND. Dart supplies localized text.
   std::wstring status = L"Isthmus";
+  std::wstring transfer;
   std::wstring awake_label;
   bool awake = false;
   std::wstring open_label;

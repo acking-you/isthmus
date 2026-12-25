@@ -13,6 +13,9 @@ import 'package:tray_manager/tray_manager.dart';
 typedef TrayView = ({
   // The disabled first line: on, off, or what is in the way.
   String status,
+  // The disabled line for files on their way, also in the tooltip; empty
+  // leaves it out.
+  String transfer,
   // The "Windows habits" checkbox; empty leaves it out (a PC has none).
   String toggleLabel,
   bool enabled,
@@ -51,6 +54,7 @@ class TrayService with TrayListener {
   // Every item is kept and reused, so a click that arrives while the menu is
   // being replaced still resolves to the same action.
   final _statusItem = MenuItem(key: 'status', disabled: true);
+  final _transferItem = MenuItem(key: 'transfer', disabled: true);
   final _toggleItem = MenuItem.checkbox(key: 'toggle', checked: false);
   final _awakeItem = MenuItem.checkbox(key: 'awake', checked: false);
   final _openItem = MenuItem(key: 'open');
@@ -120,6 +124,7 @@ class TrayService with TrayListener {
       await _call(
         () => desktopWindow.invokeMethod<void>('setTrayMenu', {
           'status': view.status,
+          'transfer': view.transfer,
           'awakeLabel': view.awakeLabel,
           'awake': view.awake,
           'openLabel': view.openLabel,
@@ -130,6 +135,7 @@ class TrayService with TrayListener {
       return;
     }
     _statusItem.label = view.status;
+    _transferItem.label = view.transfer;
     _toggleItem
       ..label = view.toggleLabel
       ..checked = view.enabled;
@@ -149,6 +155,7 @@ class TrayService with TrayListener {
     ];
     _menu.items = [
       _statusItem,
+      if (view.transfer.isNotEmpty) _transferItem,
       if (view.toggleLabel.isNotEmpty) _toggleItem,
       if (view.awakeLabel.isNotEmpty) _awakeItem,
       if (keyboards.isNotEmpty) ...[_keyboardSeparator, ...keyboards],
@@ -157,7 +164,8 @@ class TrayService with TrayListener {
       _quitItem,
     ];
     await _call(() => _tray.setContextMenu(_menu));
-    await _call(() => _tray.setToolTip(view.status));
+    final tip = [view.status, if (view.transfer.isNotEmpty) view.transfer];
+    await _call(() => _tray.setToolTip(tip.join('\n')));
     _rendered = view;
   }
 
@@ -214,6 +222,7 @@ class TrayService with TrayListener {
   static bool _sameView(TrayView a, TrayView? b) =>
       b != null &&
       a.status == b.status &&
+      a.transfer == b.transfer &&
       a.toggleLabel == b.toggleLabel &&
       a.enabled == b.enabled &&
       a.awakeLabel == b.awakeLabel &&

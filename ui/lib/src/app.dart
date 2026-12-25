@@ -13,6 +13,7 @@ import 'package:isthmus_ui/src/common/file_drop.dart';
 import 'package:isthmus_ui/src/common/permission_card.dart';
 import 'package:isthmus_ui/src/common/system_notice.dart';
 import 'package:isthmus_ui/src/common/tray/tray_service.dart';
+import 'package:isthmus_ui/src/common/tray/tray_transfer.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_service.dart';
 import 'package:isthmus_ui/src/pages/devices_page.dart';
@@ -108,6 +109,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     super.initState();
     _prefs.addListener(_onPrefs);
     _store.addListener(_refreshTray);
+    _store.link.addListener(_refreshTray);
     _store.link.onReceived = _onReceived;
     _store.link.onClipboard = _onClipboard;
     _store.link.onPairingRequest = (_) => _onPairingRequest();
@@ -407,9 +409,16 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
   TrayView _trayView() {
     final l10n = lookupAppLocalizations(_prefs.activeLocale);
     final awakeLabel = _store.awake.supported ? l10n.trayKeepAwake : '';
+    final link = _store.link;
+    // A snapshot that can no longer be read says nothing about now.
+    final transfer = trayTransferLine(
+      l10n,
+      link.error == null ? link.status : null,
+    );
     if (!hasInputPages) {
       return (
         status: l10n.appTitle,
+        transfer: transfer,
         toggleLabel: '',
         enabled: false,
         awakeLabel: awakeLabel,
@@ -429,6 +438,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
         : l10n.statusOn;
     return (
       status: status,
+      transfer: transfer,
       toggleLabel: l10n.trayToggle,
       enabled: enabled,
       awakeLabel: awakeLabel,
@@ -522,6 +532,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     _deviceScroll.dispose();
     _prefs.removeListener(_onPrefs);
     _store.removeListener(_refreshTray);
+    _store.link.removeListener(_refreshTray);
     _store.removeListener(_relaunchIfMacOSAsks);
     _store.removeListener(_hidePermissionCardOnceGranted);
     unawaited(PermissionCard.hide());

@@ -257,6 +257,10 @@
   "identifyFoundWindows": "Windows 模式：这个键是 Alt。",
   "identifyTimeout": "没有收到按键。请重试，并在这把键盘上按键。",
   "identifyRetry": "重试",
+  "trayTransferSending": "{percent}% · 正在发送 {name} 给 {peer}",
+  "trayTransferReceiving": "{percent}% · 正在接收 {peer} 发来的 {name}",
+  "trayTransferRetrying": "{percent}% · {name}：正在重新连接 {peer}",
+  "trayTransfers": "{percent}% · {count} 项传输",
   "trayKeyboardWindowsMode": "{name}：Windows 模式",
 
   "navDevices": "设备",

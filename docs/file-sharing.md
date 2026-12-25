@@ -47,6 +47,10 @@ preparation fails, the original selection stays available for a retry.
 Once the draft is empty, the latest send appears at the top of **Devices**
 with its progress or result.
 
+With the window closed, the menu bar menu (the tray menu on a PC) has a line
+with the progress of what is being sent or received, and so does the icon's
+tooltip.
+
 The corner is on by default while Isthmus is running and file sharing is
 available. Turn it off under **Settings › General › Send files from the
 top-right corner** to keep using just the window.

@@ -98,6 +98,7 @@ bool FlutterWindow::OnCreate() {
         return;
       }
       tray_.status = StringArgument(*args, "status");
+      tray_.transfer = StringArgument(*args, "transfer");
       tray_.awake_label = StringArgument(*args, "awakeLabel");
       tray_.open_label = StringArgument(*args, "openLabel");
       tray_.quit_label = StringArgument(*args, "quitLabel");

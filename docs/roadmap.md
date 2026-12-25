@@ -98,9 +98,8 @@ at the end. A file whose length changes while it is sent fails the
 transfer instead.
 
 Copied text crosses between paired devices too, and the receive folder is
-chosen in the app.
-
-**Open.** A progress line in the menu bar.
+chosen in the app. The menu bar and the tray show progress while the window
+is closed.
 
 ## 4. Display alignment
 
