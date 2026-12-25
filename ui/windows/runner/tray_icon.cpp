@@ -19,6 +19,13 @@ NOTIFYICONDATAW Icon(HWND window) {
   return data;
 }
 
+// A menu underlines the letter after an ampersand. Show a file's own.
+std::wstring MenuText(const std::wstring& text) {
+  std::wstring escaped;
+  for (const wchar_t c : text) escaped.append(c == L'&' ? 2 : 1, c);
+  return escaped;
+}
+
 }  // namespace
 
 bool TrayIcon::Ensure(HWND window) const {
@@ -30,7 +37,8 @@ bool TrayIcon::Ensure(HWND window) const {
                    IMAGE_ICON, ::GetSystemMetrics(SM_CXSMICON),
                    ::GetSystemMetrics(SM_CYSMICON), LR_SHARED));
   if (!data.hIcon) return false;
-  StringCchCopyW(data.szTip, ARRAYSIZE(data.szTip), status.c_str());
+  const auto tip = transfer.empty() ? status : status + L"\n" + transfer;
+  StringCchCopyW(data.szTip, ARRAYSIZE(data.szTip), tip.c_str());
   if (::Shell_NotifyIconW(NIM_MODIFY, &data)) return true;
   if (!::Shell_NotifyIconW(NIM_ADD, &data)) return false;
 
@@ -87,6 +95,9 @@ TrayIcon::Action TrayIcon::ShowMenu(HWND window, POINT anchor) const {
   if (!menu) return Action::kNone;
 
   ::AppendMenuW(menu, MF_STRING | MF_DISABLED, 0, status.c_str());
+  if (!transfer.empty()) {
+    ::AppendMenuW(menu, MF_STRING | MF_DISABLED, 0, MenuText(transfer).c_str());
+  }
   if (!awake_label.empty()) {
     ::AppendMenuW(menu, MF_STRING | (awake ? MF_CHECKED : MF_UNCHECKED),
                   static_cast<UINT_PTR>(Action::kToggleAwake),

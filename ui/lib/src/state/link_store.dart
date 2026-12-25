@@ -25,7 +25,7 @@ class LinkStore extends ChangeNotifier {
   /// A transfer to this device just finished.
   void Function(TransferEntry transfer)? onReceived;
 
-  /// Another device asked to pair: the code to show is up.
+  /// A pairing now waits on this computer's user: the code to show is up.
   void Function(PairingInfo pairing)? onPairingRequest;
 
   /// A copy crossed to or from a paired device.
@@ -229,6 +229,10 @@ class LinkStore extends ChangeNotifier {
   Future<bool> pair(String peerId) =>
       _run(StoreAction.linkPair, () => api.linkPair(peerId));
 
+  /// Asks the device at [address] to pair, where neither sees the other.
+  Future<bool> pairAddress(String address) =>
+      _run(StoreAction.linkPair, () => api.linkPairAddress(address));
+
   /// The code the user read off the other device.
   Future<bool> enterCode(String code) =>
       _run(StoreAction.linkPair, () => api.linkPairCode(code));
@@ -243,15 +247,19 @@ class LinkStore extends ChangeNotifier {
   Future<bool> requestClipboardAccess() =>
       _run(StoreAction.linkClipboard, api.clipboardRequestAccess);
 
-  /// Accepts the pairing another device asked for.
+  /// Accepts the pairing another device asked for, or confirms the digits of
+  /// one asked by address.
   Future<bool> acceptPairing() =>
       _run(StoreAction.linkPair, api.linkPairAccept);
 
-  /// Whether [pairing] waits on this computer's user: to accept, once both
-  /// show their code, or to read the code off for a version 1 device.
+  /// Whether [pairing] waits on this computer's user: to accept or, asked by
+  /// address, to confirm the digits, once both show their code, or to read
+  /// the code off for a version 1 device.
   static bool _asksThisUser(PairingInfo pairing) =>
+      pairing.needsAccept ||
       pairing.role == PairRole.incoming &&
-      (pairing.stage == PairStage.code || pairing.stage == PairStage.confirm);
+          (pairing.stage == PairStage.code ||
+              pairing.stage == PairStage.confirm);
 
   /// Cancels the pairing in progress, declines one waiting to be accepted,
   /// or closes one that finished.
@@ -277,6 +285,10 @@ class LinkStore extends ChangeNotifier {
       return false;
     }
   }
+
+  /// Puts received files in [path], or without it back in Downloads.
+  Future<bool> setReceiveDir([String? path]) =>
+      _run(StoreAction.linkReceiveDir, () => api.linkReceiveDirSet(path));
 
   /// Shows a received transfer, or the receive folder, in the file manager.
   Future<bool> reveal([String? id]) =>

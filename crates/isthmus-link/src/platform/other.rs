@@ -2,6 +2,7 @@
 //! name comes from the environment, nothing is shown in a file manager and
 //! sockets are not pinned.
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use crate::path::LocalInterface;
@@ -33,7 +34,7 @@ pub(super) fn open_folder(_: &Path) -> std::io::Result<()> {
 pub(super) fn bind_to_interface(
     _: &socket2::Socket,
     _: &LocalInterface,
-    _: bool,
+    _: IpAddr,
 ) -> std::io::Result<()> {
     Ok(())
 }

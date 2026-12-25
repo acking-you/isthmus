@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'dart:io' show InternetAddress, InternetAddressType, Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart'
@@ -10,6 +10,7 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:isthmus_ui/l10n/app_localizations.dart';
 import 'package:isthmus_ui/src/common/app_toast.dart';
+import 'package:isthmus_ui/src/common/format_bytes.dart';
 import 'package:isthmus_ui/src/common/l10n_extension.dart';
 import 'package:isthmus_ui/src/common/local_files.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
@@ -62,6 +63,19 @@ class DevicesPage extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// Asks for another computer's address and starts pairing with it. The
+  /// pairing shows at the top, above where this was clicked.
+  Future<void> _addByAddress(BuildContext context) async {
+    final link = AppScope.of(context).store.link;
+    final address = await showDialog<String>(
+      context: context,
+      builder: (context) => _AddressDialog(link: link),
+    );
+    if (address == null) return;
+    if (controller?.hasClients ?? false) controller!.jumpTo(0);
+    await link.pairAddress(address);
   }
 
   Widget _devices(BuildContext context, LinkStore link, LinkStatus? status) {
@@ -132,7 +146,18 @@ class DevicesPage extends StatelessWidget {
         const SizedBox(height: 12),
         if (choosing || latest != null) ...[me, const SizedBox(height: 16)],
         _ClipboardCard(link: link, info: status.clipboard),
-        SectionHeader(title: l10n.devicesNearbySection, count: nearby.length),
+        SectionHeader(
+          title: l10n.devicesNearbySection,
+          count: nearby.length,
+          action: TextButton.icon(
+            key: const Key('devices-add-address'),
+            onPressed: pairing?.stage.finished == false
+                ? null
+                : () => _addByAddress(context),
+            icon: const Icon(AppIcons.add, size: AppIconSize.inline),
+            label: Text(l10n.addressAdd),
+          ),
+        ),
         if (nearby.isEmpty)
           EmptyNote(icon: AppIcons.searching, text: l10n.devicesNearbyNone)
         else
@@ -146,6 +171,97 @@ class DevicesPage extends StatelessWidget {
           for (final transfer in history)
             _TransferCard(link: link, transfer: transfer),
         ],
+      ],
+    );
+  }
+}
+
+/// What the user typed as an IPv4 address with an optional port, or null
+/// while it is not one. A Chinese input method types its own dot and colon.
+String? parseDeviceAddress(String text) {
+  final address = text.trim().replaceAll('。', '.').replaceAll('：', ':');
+  final [host, ...rest] = address.split(':');
+  final ip = InternetAddress.tryParse(host);
+  if (ip?.type != InternetAddressType.IPv4 || rest.length > 1) return null;
+  // This computer itself, and what no single device answers at.
+  final first = ip!.rawAddress.first;
+  if (first == 0 || first == 127 || first >= 224) return null;
+  if (rest.isEmpty) return address;
+  final port = RegExp(r'^\d{1,5}$').hasMatch(rest.single)
+      ? int.parse(rest.single)
+      : 0;
+  return port > 0 && port < 65536 ? address : null;
+}
+
+class _AddressDialog extends StatefulWidget {
+  const _AddressDialog({required this.link});
+
+  final LinkStore link;
+
+  @override
+  State<_AddressDialog> createState() => _AddressDialogState();
+}
+
+class _AddressDialogState extends State<_AddressDialog> {
+  final _address = TextEditingController();
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  /// The address to pair with, or null while the text is none or another
+  /// pairing, perhaps one just asked for from there, is still going.
+  String? get _ready => _busy ? null : parseDeviceAddress(_address.text);
+
+  bool get _busy => widget.link.status?.pairing?.stage.finished == false;
+
+  void _submit() {
+    final address = _ready;
+    if (address != null) Navigator.of(context).pop(address);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.addressTitle),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const Key('address-field'),
+              controller: _address,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: '192.168.1.20'),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 10),
+            ListenableBuilder(
+              listenable: widget.link,
+              builder: (context, _) =>
+                  _Quiet(_busy ? l10n.addressBusy : l10n.addressHint),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        ListenableBuilder(
+          listenable: Listenable.merge([_address, widget.link]),
+          builder: (context, _) => FilledButton(
+            key: const Key('address-pair'),
+            onPressed: _ready == null ? null : _submit,
+            child: Text(l10n.peerPair),
+          ),
+        ),
       ],
     );
   }
@@ -252,19 +368,6 @@ IconData _osIcon(PeerOs os) => switch (os) {
   PeerOs.windows || PeerOs.linux || PeerOs.other => AppIcons.pc,
 };
 
-/// A byte count for a person: 1.2 MB, 340 KB.
-String formatBytes(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  var value = bytes.toDouble();
-  var unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit++;
-  }
-  final digits = unit == 0 || value >= 100 ? 0 : 1;
-  return '${value.toStringAsFixed(digits)} ${units[unit]}';
-}
-
 /// The last component of a path, either separator.
 String baseName(String path) {
   final parts = path.split(RegExp(r'[\\/]')).where((p) => p.isNotEmpty);
@@ -291,6 +394,9 @@ class _Quiet extends StatelessWidget {
     );
   }
 }
+
+/// The port every Isthmus listens on unless it is taken (`DEFAULT_PORT`).
+const _usualPort = 47821;
 
 /// This device: its name (renameable), where others reach it, and where
 /// received files go.
@@ -330,15 +436,54 @@ class _MeCard extends StatelessWidget {
                   icon: _pathIcon(path.kind),
                   label:
                       '${pathLabel(l10n, path.kind)} · ${path.interface} · '
-                      '${path.address}',
+                      // The port only where another computer has to type it.
+                      '${path.address}${me.port == _usualPort ? '' : ':${me.port}'}',
                 ),
             ],
           ),
           const SizedBox(height: 10),
           _Quiet(l10n.devicesReceiveTo(status.receiveDir), maxLines: 2),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('devices-receive-dir'),
+                onPressed: () => _chooseReceiveDir(context),
+                icon: const Icon(AppIcons.folderOpen, size: AppIconSize.inline),
+                label: Text(l10n.devicesReceiveChange),
+              ),
+              if (status.receiveDirChosen)
+                TextButton(
+                  key: const Key('devices-receive-default'),
+                  onPressed: link.setReceiveDir,
+                  child: Text(l10n.devicesReceiveDefault),
+                ),
+            ],
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _chooseReceiveDir(BuildContext context) async {
+    try {
+      final path = await LocalFiles.pickFolder();
+      if (path != null) await link.setReceiveDir(path);
+      return;
+    } on PlatformException {
+      // Do not log the platform's error text: it can name the path.
+    } on MissingPluginException {
+      // An older host has no picker for one folder.
+    }
+    if (context.mounted) {
+      showToast(
+        context,
+        context.l10n.devicesReceivePickError,
+        kind: ToastKind.error,
+      );
+    }
   }
 
   Future<void> _rename(BuildContext context) async {
@@ -455,7 +600,10 @@ class _PairingCardState extends State<PairingCard> {
       key: const Key('pairing-cancel'),
       onPressed: widget.link.cancelPairing,
       child: Text(
-        pairing.role == PairRole.incoming ? l10n.pairDecline : l10n.cancel,
+        pairing.role == PairRole.incoming &&
+                pairing.stage != PairStage.verifying
+            ? l10n.pairDecline
+            : l10n.cancel,
       ),
     );
     final (title, body, actions) = switch ((pairing.role, pairing.stage)) {
@@ -489,9 +637,26 @@ class _PairingCardState extends State<PairingCard> {
           ),
         ],
       ),
+      (PairRole.outgoing, PairStage.confirm) when pairing.needsAccept => (
+        l10n.pairCompareTitle(name),
+        l10n.pairCompareBody(name),
+        [
+          cancel,
+          FilledButton(
+            key: const Key('pairing-accept'),
+            onPressed: widget.link.acceptPairing,
+            child: Text(l10n.pairCompareMatch),
+          ),
+        ],
+      ),
       (PairRole.outgoing, PairStage.confirm) => (
         l10n.pairWaitingTitle(name),
         l10n.pairWaitingBody(name),
+        [cancel],
+      ),
+      (PairRole.incoming, PairStage.verifying) when pairing.code != null => (
+        l10n.pairFinishTitle(name),
+        l10n.pairFinishBody,
         [cancel],
       ),
       (_, PairStage.verifying) => (l10n.pairVerifying, null, [cancel]),
@@ -508,7 +673,7 @@ class _PairingCardState extends State<PairingCard> {
       ),
       (_, PairStage.failed) => (
         l10n.pairFailedTitle(name),
-        _failure(l10n, pairing.failure),
+        _failure(l10n, pairing),
         [
           TextButton(
             key: const Key('pairing-close'),
@@ -518,7 +683,10 @@ class _PairingCardState extends State<PairingCard> {
           if (pairing.role == PairRole.outgoing)
             FilledButton(
               key: const Key('pairing-retry'),
-              onPressed: () => widget.link.pair(pairing.peerId),
+              onPressed: () => switch (pairing.address) {
+                final address? => widget.link.pairAddress(address),
+                null => widget.link.pair(pairing.peerId),
+              },
               child: Text(l10n.pairRetry),
             ),
         ],
@@ -540,8 +708,7 @@ class _PairingCardState extends State<PairingCard> {
         children: [
           if (code != null &&
               (pairing.stage == PairStage.confirm ||
-                  (pairing.role == PairRole.incoming &&
-                      pairing.stage == PairStage.code))) ...[
+                  pairing.role == PairRole.incoming)) ...[
             Center(
               child: CopyableText(
                 '${code.substring(0, 3)} ${code.substring(3)}',
@@ -596,8 +763,11 @@ class _PairingCardState extends State<PairingCard> {
     );
   }
 
-  static String _failure(AppLocalizations l10n, PairFailure? failure) =>
-      switch (failure) {
+  static String _failure(AppLocalizations l10n, PairingInfo pairing) =>
+      switch (pairing.failure) {
+        PairFailure.unreachable when pairing.address != null =>
+          l10n.pairFailNoAnswer,
+        PairFailure.thisDevice => l10n.pairFailThisDevice,
         PairFailure.wrongCode => l10n.pairFailWrongCode,
         PairFailure.declined => l10n.pairFailDeclined,
         PairFailure.unreachable => l10n.pairFailUnreachable,
@@ -835,7 +1005,9 @@ class _TransferCard extends StatelessWidget {
       ].join(' · '),
       TransferState.canceled => l10n.transferCanceled,
       TransferState.failed => [
-        _failure(l10n, transfer.failure),
+        transfer.failure == TransferFailure.disk && !sending
+            ? l10n.transferFailDiskHere
+            : _failure(l10n, transfer.failure),
         if (retry != null) _reason(l10n, retry),
       ].join(': '),
     };

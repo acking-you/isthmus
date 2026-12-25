@@ -110,10 +110,15 @@ abstract interface class IsthmusApiClient {
   /// `link_pair`: asks [peerId] to pair; it shows a code.
   Future<void> linkPair(String peerId);
 
+  /// `link_pair_address`: asks the device at [address], an IPv4 address with
+  /// an optional port, to pair.
+  Future<void> linkPairAddress(String address);
+
   /// `link_pair_code`: the code read off the other device.
   Future<void> linkPairCode(String code);
 
-  /// `link_pair_accept`: accepts the pairing another device asked for.
+  /// `link_pair_accept`: accepts the pairing another device asked for, or
+  /// confirms the digits of one asked by address.
   Future<void> linkPairAccept();
 
   /// `link_pair_cancel`: cancels, declines or dismisses the pairing shown.
@@ -137,6 +142,10 @@ abstract interface class IsthmusApiClient {
   /// `link_reveal`: shows a received transfer, or without [id] the receive
   /// folder, in the file manager.
   Future<void> linkReveal([String? id]);
+
+  /// `link_receive_dir_set`: puts received files in [path], or without it
+  /// back in Downloads. Refused when the folder cannot be written.
+  Future<LinkStatus> linkReceiveDirSet([String? path]);
 
   /// `link_clipboard_set`: shares the clipboard with paired devices, or
   /// stops.
@@ -277,6 +286,10 @@ class IsthmusApi implements IsthmusApiClient {
       _call('link_pair', {'peerId': peerId});
 
   @override
+  Future<void> linkPairAddress(String address) =>
+      _call('link_pair_address', {'address': address});
+
+  @override
   Future<void> linkPairCode(String code) =>
       _call('link_pair_code', {'code': code});
 
@@ -312,6 +325,12 @@ class IsthmusApi implements IsthmusApiClient {
 
   @override
   Future<void> linkReveal([String? id]) => _call('link_reveal', {'id': ?id});
+
+  @override
+  Future<LinkStatus> linkReceiveDirSet([String? path]) async =>
+      LinkStatus.fromJson(
+        _object(await _call('link_receive_dir_set', {'path': ?path})),
+      );
 
   @override
   Future<LinkStatus> linkClipboardSet(bool enabled) async =>

@@ -15,7 +15,7 @@ use tokio::net::{TcpSocket, TcpStream};
 use tokio::task::JoinSet;
 
 use super::Core;
-use crate::identity::DeviceId;
+use crate::identity::{DeviceId, PublicKey};
 use crate::path::{Candidate, LocalInterface, PathKind};
 use crate::platform;
 use crate::store::PeerOs;
@@ -60,7 +60,10 @@ pub(super) enum OpenError {
     Mismatch,
     /// The peer refused the hello.
     Refused(Refusal),
-    /// The connection failed after it was made.
+    /// Whoever answered did not complete the handshake: another program,
+    /// most likely.
+    Handshake(WireError),
+    /// The connection failed after that.
     Lost(WireError),
 }
 
@@ -92,27 +95,64 @@ pub(super) async fn open(
         // A stable sort keeps the rank within each group.
         Paths::AvoidFirst(avoid) => candidates.sort_by_key(|candidate| candidate.kind == avoid),
     }
-    let locals = core.locals();
-    let (stream, won) = race(candidates, locals)
-        .await
-        .ok_or(OpenError::Unreachable)?;
-    let (kind, interface) = match (stream.local_addr(), stream.peer_addr()) {
-        (Ok(local), Ok(remote)) => core.path_of(local, remote),
-        _ => (won.kind, won.interface.clone()),
-    };
-    let (mut reader, mut writer, remote) = wire::initiate(stream, &core.identity)
-        .await
-        .map_err(OpenError::Lost)?;
-    let expected = match purpose {
-        Purpose::Pair => DeviceId::of(&remote.public_key) == *peer,
+    let expected = |key: &PublicKey| match purpose {
+        Purpose::Pair => DeviceId::of(key) == *peer,
         Purpose::Session | Purpose::Transfer | Purpose::Unknown => {
-            core.pinned_key(peer) == Some(remote.public_key)
+            core.pinned_key(peer).as_ref() == Some(key)
         }
     };
-    if !expected {
-        writer.close().await;
-        return Err(OpenError::Mismatch);
+    open_among(core, candidates, purpose, expected).await
+}
+
+/// Opens a connection for pairing with whichever device answers at `addr`.
+/// Nothing says yet which key to expect there (the digits the two users
+/// compare do), except that this device's own is a [`OpenError::Mismatch`].
+pub(super) async fn open_at(core: &Arc<Core>, addr: SocketAddr) -> Result<Opened, OpenError> {
+    let locals = core.locals();
+    let own = locals.iter().any(|local| local.owns(addr.ip()));
+    let candidates = core.candidates_at(addr, &locals);
+    let another = |key: &PublicKey| DeviceId::of(key) != *core.identity.id();
+    match open_among(core, candidates, Purpose::Pair, another).await {
+        // This device listens on another port, or cannot dial itself there.
+        Err(OpenError::Unreachable | OpenError::Handshake(_)) if own => Err(OpenError::Mismatch),
+        opened => opened,
     }
+}
+
+/// Opens a connection for `purpose` to the first of `candidates` that
+/// answers with a key `expected` holds for. Another device or program may
+/// answer first: a self-assigned address is unique only on its own cable,
+/// and a remembered one may have passed on.
+async fn open_among(
+    core: &Arc<Core>,
+    mut candidates: Vec<Candidate>,
+    purpose: Purpose,
+    expected: impl Fn(&PublicKey) -> bool,
+) -> Result<Opened, OpenError> {
+    let locals = core.locals();
+    let mut nobody = OpenError::Unreachable;
+    let (mut reader, mut writer, remote, won, kind, interface) = loop {
+        let Some((stream, won)) = race(candidates.clone(), locals.clone()).await else {
+            return Err(nobody);
+        };
+        let (kind, interface) = match (stream.local_addr(), stream.peer_addr()) {
+            (Ok(local), Ok(remote)) => core.path_of(local, remote),
+            _ => (won.kind, won.interface.clone()),
+        };
+        match wire::initiate(stream, &core.identity).await {
+            Ok((reader, writer, remote)) if expected(&remote.public_key) => {
+                break (reader, writer, remote, won, kind, interface);
+            }
+            Ok((_, mut writer, _)) => {
+                writer.close().await;
+                nobody = OpenError::Mismatch;
+            }
+            Err(error) => nobody = OpenError::Handshake(error),
+        }
+        candidates.retain(|candidate| {
+            (candidate.addr, candidate.interface_index) != (won.addr, won.interface_index)
+        });
+    };
     writer
         .send(&core.hello(purpose))
         .await
@@ -138,15 +178,23 @@ pub(super) async fn open(
 }
 
 /// Races `candidates` (best first, staggered); the first connection wins.
+/// One address tried through several interfaces takes one turn, so a desk
+/// with spare adapters reaches its other addresses no later.
 pub(super) async fn race(
     candidates: Vec<Candidate>,
     locals: Vec<LocalInterface>,
 ) -> Option<(TcpStream, Candidate)> {
     let locals = Arc::new(locals);
     let mut attempts = JoinSet::new();
-    for (position, candidate) in candidates.into_iter().enumerate() {
+    let mut turns: Vec<SocketAddr> = Vec::new();
+    for candidate in candidates {
+        let turn = turns.iter().position(|addr| *addr == candidate.addr);
+        let turn = turn.unwrap_or_else(|| {
+            turns.push(candidate.addr);
+            turns.len() - 1
+        });
         let locals = locals.clone();
-        let delay = STAGGER.saturating_mul(u32::try_from(position).unwrap_or(u32::MAX));
+        let delay = STAGGER.saturating_mul(u32::try_from(turn).unwrap_or(u32::MAX));
         attempts.spawn(async move {
             tokio::time::sleep(delay).await;
             let stream = tokio::time::timeout(CONNECT_TIMEOUT, connect(&candidate, &locals))
@@ -165,7 +213,7 @@ pub(super) async fn race(
     None
 }
 
-/// One connect. A direct candidate's socket is pinned to the interface that
+/// One connect. A tied candidate's socket is pinned to the interface that
 /// saw it: every cable shares 169.254/16, and the routing table would send
 /// them all down one.
 async fn connect(candidate: &Candidate, locals: &[LocalInterface]) -> std::io::Result<TcpStream> {
@@ -173,7 +221,7 @@ async fn connect(candidate: &Candidate, locals: &[LocalInterface]) -> std::io::R
         SocketAddr::V4(_) => TcpSocket::new_v4()?,
         SocketAddr::V6(_) => TcpSocket::new_v6()?,
     };
-    if candidate.kind == PathKind::Direct
+    if candidate.is_tied()
         && let Some(interface) = candidate
             .interface_index
             .and_then(|index| locals.iter().find(|local| local.index == index))
@@ -181,7 +229,7 @@ async fn connect(candidate: &Candidate, locals: &[LocalInterface]) -> std::io::R
         let pinned = socket2::SockRef::from(&socket);
         // Best effort: unpinned, the connect still works on a desk with one
         // cable.
-        let _ = platform::bind_to_interface(&pinned, interface, candidate.addr.is_ipv6());
+        let _ = platform::bind_to_interface(&pinned, interface, candidate.addr.ip());
     }
     let stream = socket.connect(candidate.addr).await?;
     stream.set_nodelay(true)?;

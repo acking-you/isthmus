@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:isthmus_ui/src/common/format_bytes.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/pages/devices_page.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
@@ -177,6 +178,112 @@ void main() {
       await finish(tester);
     },
   );
+
+  /// The folder for received files follows the picker, and a canceled
+  /// picker or a folder Rust refuses leaves the one in use.
+  testWidgets('received files go to the folder the user picks', (tester) async {
+    const channel = MethodChannel('isthmus/files');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    String? picked;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'pickFolder');
+      return picked;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final api = FakeIsthmusApi();
+    await pumpApp(tester, api, page: AppPage.devices);
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await settle(tester);
+    }
+
+    final reset = find.byKey(const Key('devices-receive-default'));
+    await tap('devices-receive-dir');
+    expect(api.calls.where((op) => op.startsWith('link_receive')), isEmpty);
+    expect(reset, findsNothing);
+    picked = '/Volumes/Disk/收件';
+    await tap('devices-receive-dir');
+    expect(find.textContaining('/Volumes/Disk/收件'), findsOneWidget);
+    api.failing['link_receive_dir_set'] = 'IO';
+    picked = '/private';
+    await tap('devices-receive-dir');
+    expect(find.text('Could not use this folder'), findsOneWidget);
+    expect(find.textContaining('/Volumes/Disk/收件'), findsOneWidget);
+    api.failing.clear();
+    await tap('devices-receive-default');
+    expect(find.textContaining('/Users/someone/Downloads'), findsOneWidget);
+    expect(reset, findsNothing);
+    await finish(tester);
+  });
+
+  /// A device the network hides is asked by the address the user types, and
+  /// trying again asks at that address: there is no id to ask by yet.
+  testWidgets('a device is added by its address and tried again', (
+    tester,
+  ) async {
+    final api = FakeIsthmusApi();
+    await pumpApp(tester, api, page: AppPage.devices);
+    await tapInList(
+      tester,
+      find.byKey(const Key('devices-add-address')),
+      list: 'devices-list',
+    );
+    final pair = find.byKey(const Key('address-pair'));
+    final field = find.byKey(const Key('address-field'));
+    for (final wrong in [
+      '',
+      '192.168.1',
+      'desk.local',
+      '10.0.0.2:0',
+      '::1',
+      '127.0.0.1',
+      '255.255.255.255',
+    ]) {
+      await tester.enterText(field, wrong);
+      await tester.pump();
+      expect(tester.widget<ButtonStyleButton>(pair).onPressed, isNull);
+    }
+    await tester.enterText(field, ' 192。168。1。20：5000 ');
+    await tester.pump();
+    api.link = linkJson(
+      pairing: {
+        'role': 'outgoing',
+        'peerId': null,
+        'peerName': '192.168.1.20:5000',
+        'peerOs': 'other',
+        'address': '192.168.1.20:5000',
+        'stage': 'failed',
+        'failure': 'unreachable',
+      },
+    );
+    await tester.tap(pair);
+    await settle(tester);
+    expect(api.calls, contains('link_pair_address 192.168.1.20:5000'));
+    expect(find.textContaining('Nothing answered'), findsOneWidget);
+    api.calls.clear();
+    await tester.tap(find.byKey(const Key('pairing-retry')));
+    await settle(tester);
+    expect(api.calls, contains('link_pair_address 192.168.1.20:5000'));
+    // Whoever answers there is trusted only once this user compared.
+    api.link = linkJson(
+      pairing: {
+        'role': 'outgoing',
+        'peerId': _pc,
+        'peerName': 'Desk PC',
+        'peerOs': 'windows',
+        'address': '192.168.1.20:5000',
+        'code': '482913',
+        'needsAccept': true,
+        'stage': 'confirm',
+      },
+    );
+    await _hint(tester);
+    expect(find.text('482 913'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pairing-accept')));
+    await settle(tester);
+    expect(api.calls, contains('link_pair_accept'));
+    await finish(tester);
+  });
 
   testWidgets(
     'an explicit recipient never switches when devices change',

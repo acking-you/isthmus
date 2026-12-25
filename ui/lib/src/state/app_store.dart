@@ -22,6 +22,7 @@ enum StoreAction {
   linkTransfer,
   linkRename,
   linkReveal,
+  linkReceiveDir,
   linkClipboard,
 }
 
