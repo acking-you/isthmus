@@ -16,7 +16,7 @@ use tokio::task::JoinSet;
 
 use super::Core;
 use crate::identity::{DeviceId, PublicKey};
-use crate::path::{self, Candidate, LocalInterface, PathKind};
+use crate::path::{Candidate, LocalInterface, PathKind};
 use crate::platform;
 use crate::store::PeerOs;
 use crate::wire::{self, Message, Purpose, Refusal, Remote, SecureReader, SecureWriter, WireError};
@@ -107,10 +107,7 @@ pub(super) async fn open(
 pub(super) async fn open_at(core: &Arc<Core>, addr: SocketAddr) -> Result<Opened, OpenError> {
     let locals = core.locals();
     let own = locals.iter().any(|local| local.owns(addr.ip()));
-    let candidates = path::through_each(addr, &locals)
-        .into_iter()
-        .filter_map(|via| core.candidate(addr, via, &locals))
-        .collect();
+    let candidates = core.candidates_at(addr, &locals);
     let another = |key: &PublicKey| DeviceId::of(key) != *core.identity.id();
     match open_among(core, candidates, Purpose::Pair, another).await {
         // This device listens on another port, or cannot dial itself there.

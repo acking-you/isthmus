@@ -955,19 +955,27 @@ impl Core {
     }
 
     /// Notes which of `dirs`, the one in use first, holds the partial files
-    /// of each transfer the last run left. Waits at most [`FIND_STAGING`].
-    async fn find_resumable(&self, dirs: Vec<PathBuf>) {
+    /// of each transfer the last run left. Returns after [`FIND_STAGING`] at
+    /// the latest; a slower folder still adds its own when it answers.
+    async fn find_resumable(self: &Arc<Self>, dirs: Vec<PathBuf>) {
         let deadline = tokio::time::Instant::now() + FIND_STAGING;
-        let scan = |dir: PathBuf| self.handle.spawn_blocking(move || (staging_in(&dir), dir));
-        let scans: Vec<_> = dirs.into_iter().map(scan).collect();
+        let scan = |(position, dir): (usize, PathBuf)| {
+            let core = self.clone();
+            self.handle.spawn_blocking(move || {
+                let staged = staging_in(&dir);
+                let resumable = &mut core.state.lock().resumable;
+                for (id, _) in staged {
+                    if position == 0 {
+                        resumable.insert(id, dir.clone());
+                    } else {
+                        resumable.entry(id).or_insert_with(|| dir.clone());
+                    }
+                }
+            })
+        };
+        let scans: Vec<_> = dirs.into_iter().enumerate().map(scan).collect();
         for scan in scans {
-            let Ok(Ok((staged, dir))) = tokio::time::timeout_at(deadline, scan).await else {
-                continue;
-            };
-            let mut state = self.state.lock();
-            for (id, _) in staged {
-                state.resumable.entry(id).or_insert_with(|| dir.clone());
-            }
+            let _ = tokio::time::timeout_at(deadline, scan).await;
         }
     }
 
@@ -997,14 +1005,27 @@ impl Core {
     fn candidates_in(&self, state: &State, peer: &DeviceId) -> Vec<Candidate> {
         let seen = state.seen.get(peer).into_iter();
         let seen = seen.flat_map(|seen| seen.addrs.iter().copied());
-        let paired = state.paired(peer).into_iter();
-        let remembered = paired.flat_map(PairedPeer::remembered);
         let mut found: Vec<Candidate> = seen
-            .chain(remembered.map(|addr| (addr, None)))
             .filter_map(|(addr, via)| self.candidate(addr, via, &state.locals))
             .collect();
+        let paired = state.paired(peer).into_iter();
+        for addr in paired.flat_map(PairedPeer::remembered) {
+            // Seen now, it is known which interface leads there.
+            if !found.iter().any(|candidate| candidate.addr == addr) {
+                found.extend(self.candidates_at(addr, &state.locals));
+            }
+        }
         path::rank(&mut found);
         found
+    }
+
+    /// The ways to reach a device at `addr` when nothing says which
+    /// interface leads there.
+    fn candidates_at(&self, addr: SocketAddr, locals: &[LocalInterface]) -> Vec<Candidate> {
+        path::through_each(addr, locals)
+            .into_iter()
+            .filter_map(|via| self.candidate(addr, via, locals))
+            .collect()
     }
 
     /// `addr` as a way to reach a device, seen through the interface `via`

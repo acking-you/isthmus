@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:isthmus_ui/l10n/app_localizations.dart';
+import 'package:isthmus_ui/src/common/format_bytes.dart';
 import 'package:isthmus_ui/src/ffi/models.dart';
-import 'package:isthmus_ui/src/pages/devices_page.dart' show formatBytes;
 
 /// The menu bar and tray's line for what is being sent or received, or empty
 /// when nothing is. The figure comes first, so it survives a tooltip cut
@@ -33,8 +33,15 @@ String trayTransferLine(AppLocalizations l10n, LinkStatus? status) {
 int _percent(int done, int total) =>
     total <= 0 ? 0 : (done * 100 ~/ total).clamp(0, 100);
 
-/// A name that fits a menu: one line of at most 32 characters.
+/// A name that fits a menu and Windows' 127-unit tooltip: one line of at
+/// most 32 UTF-16 units, never cut inside a character.
 String _short(String name) {
-  final line = name.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').characters;
-  return line.length <= 32 ? '$line' : '${line.take(31)}…';
+  final line = name.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ');
+  if (line.length <= 32) return line;
+  var end = 0;
+  for (final character in line.characters) {
+    if (end + character.length > 31) break;
+    end += character.length;
+  }
+  return '${line.substring(0, end)}…';
 }

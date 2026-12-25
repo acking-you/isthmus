@@ -55,6 +55,16 @@ enum Prior {
     AlreadyDone,
 }
 
+/// A transfer as one connection receives it.
+struct Receiving {
+    /// Its progress, shared with the status.
+    done: Arc<AtomicU64>,
+    /// Which attempt owns the transfer now, and which one this is.
+    attempt: Arc<AtomicU64>,
+    mine: u64,
+    cancel: tokio::sync::watch::Receiver<bool>,
+}
+
 /// The file being written.
 struct Current {
     file: BufWriter<tokio::fs::File>,
@@ -130,12 +140,24 @@ pub(super) async fn run(
         (kind, interface.clone()),
         receive_dir.clone(),
     );
+    let Some(Receiving {
+        done,
+        attempt,
+        mine,
+        mut cancel,
+    }) = receiving
+    else {
+        // The user canceled it while its files were being prepared.
+        refuse(&mut writer, Refusal::Canceled).await;
+        discard(staging).await;
+        core.finish_transfer(&id, Outcome::Canceled, None);
+        return;
+    };
     let Some(offsets) = offsets else {
         // Listed first, so this computer's user sees why nothing arrived.
         disk_full(&core, &id, &mut writer, None, staging).await;
         return;
     };
-    let (done, attempt, mine, mut cancel) = receiving;
     if writer.send(&Message::Accept).await.is_err() || writer.send_blob(&offsets).await.is_err() {
         core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
         return;
@@ -473,9 +495,8 @@ impl Core {
         }
     }
 
-    /// Starts (or resumes) receiving transfer `id`: answers its progress
-    /// counter, its attempt counter and this attempt's number, and its
-    /// cancel signal.
+    /// Starts (or resumes) receiving transfer `id`, unless the user canceled
+    /// it meanwhile.
     #[expect(
         clippy::too_many_arguments,
         reason = "the offer's fields, each distinct"
@@ -490,15 +511,13 @@ impl Core {
         already: u64,
         (kind, interface): (PathKind, Option<String>),
         receive_dir: PathBuf,
-    ) -> (
-        Arc<AtomicU64>,
-        Arc<AtomicU64>,
-        u64,
-        tokio::sync::watch::Receiver<bool>,
-    ) {
+    ) -> Option<Receiving> {
         let mut state = self.state.lock();
         let now = Instant::now();
         if let Some(transfer) = state.transfer_mut(id) {
+            if *transfer.cancel.borrow() {
+                return None;
+            }
             transfer.state = TransferState::Running;
             transfer.path = Some(kind);
             transfer.interface = interface;
@@ -508,15 +527,15 @@ impl Core {
             transfer.done.store(already, Ordering::Relaxed);
             transfer.sample = (now, already);
             let mine = transfer.attempt.fetch_add(1, Ordering::Relaxed) + 1;
-            let receiving = (
-                transfer.done.clone(),
-                transfer.attempt.clone(),
+            let receiving = Receiving {
+                done: transfer.done.clone(),
+                attempt: transfer.attempt.clone(),
                 mine,
-                transfer.cancel.subscribe(),
-            );
+                cancel: transfer.cancel.subscribe(),
+            };
             drop(state);
             self.changed();
-            return receiving;
+            return Some(receiving);
         }
         let peer_name = state
             .paired(peer)
@@ -544,16 +563,16 @@ impl Core {
             sample: (now, already),
             attempt: Arc::new(AtomicU64::new(1)),
         };
-        let receiving = (
-            transfer.done.clone(),
-            transfer.attempt.clone(),
-            1,
-            cancel_rx,
-        );
+        let receiving = Receiving {
+            done: transfer.done.clone(),
+            attempt: transfer.attempt.clone(),
+            mine: 1,
+            cancel: cancel_rx,
+        };
         state.add_transfer(transfer);
         drop(state);
         self.changed();
-        receiving
+        Some(receiving)
     }
 }
 

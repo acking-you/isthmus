@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:isthmus_ui/src/common/format_bytes.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/pages/devices_page.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';

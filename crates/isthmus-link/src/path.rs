@@ -170,7 +170,7 @@ pub fn parse_address(text: &str, port: u16) -> Option<SocketAddr> {
     dialable.then_some(SocketAddr::V4(addr))
 }
 
-/// The interfaces, by index, to try a typed `addr` through; `None` leaves the
+/// The interfaces, by index, to try a typed or remembered `addr` through; `None` leaves the
 /// choice to [`classify`]. Every bare cable shares 169.254/16, so only trying
 /// each tells which one leads there.
 pub fn through_each(addr: SocketAddr, locals: &[LocalInterface]) -> Vec<Option<u32>> {
@@ -197,14 +197,16 @@ pub fn show_address(addr: SocketAddr, usual: u16) -> String {
 }
 
 /// Sorts candidates best first (direct before LAN, IPv4 before IPv6) and
-/// drops repeats of an address, keeping its best entry.
+/// drops repeats of an address through the same interface, keeping the best
+/// entry.
 pub fn rank(candidates: &mut Vec<Candidate>) {
     candidates.sort_by_key(|candidate| (candidate.kind, !candidate.addr.is_ipv4()));
     let mut seen = Vec::with_capacity(candidates.len());
     candidates.retain(|candidate| {
-        let fresh = !seen.contains(&candidate.addr);
+        let way = (candidate.addr, candidate.interface_index);
+        let fresh = !seen.contains(&way);
         if fresh {
-            seen.push(candidate.addr);
+            seen.push(way);
         }
         fresh
     });

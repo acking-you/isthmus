@@ -10,6 +10,7 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:isthmus_ui/l10n/app_localizations.dart';
 import 'package:isthmus_ui/src/common/app_toast.dart';
+import 'package:isthmus_ui/src/common/format_bytes.dart';
 import 'package:isthmus_ui/src/common/l10n_extension.dart';
 import 'package:isthmus_ui/src/common/local_files.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
@@ -350,19 +351,6 @@ IconData _osIcon(PeerOs os) => switch (os) {
   PeerOs.macos => AppIcons.mac,
   PeerOs.windows || PeerOs.linux || PeerOs.other => AppIcons.pc,
 };
-
-/// A byte count for a person: 1.2 MB, 340 KB.
-String formatBytes(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  var value = bytes.toDouble();
-  var unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit++;
-  }
-  final digits = unit == 0 || value >= 100 ? 0 : 1;
-  return '${value.toStringAsFixed(digits)} ${units[unit]}';
-}
 
 /// The last component of a path, either separator.
 String baseName(String path) {
