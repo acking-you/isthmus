@@ -292,6 +292,28 @@ fn a_device_is_added_by_its_address_without_discovery() {
     a.wait("the session to come back", |s| online_with(s, &b_id));
 }
 
+/// A device added by address that accepts and then goes back on it is not
+/// paired here either, though this user has yet to confirm the digits.
+#[test]
+fn an_acceptance_taken_back_pairs_nothing() {
+    let a = Node::new("back-a");
+    let b = Node::new("back-b");
+    let port = b.service.status().me.port;
+    a.service
+        .pair_address(&format!("127.0.0.1:{port}"))
+        .unwrap();
+    let stage = |stage| move |s: &LinkStatus| s.pairing.as_ref().is_some_and(|p| p.stage == stage);
+    a.wait("the digits", stage(PairStage::Confirm));
+    b.wait("the request", stage(PairStage::Confirm));
+    b.service.accept_pairing().unwrap();
+    b.service.cancel_pairing();
+    a.wait("the pairing to fail", stage(PairStage::Failed));
+    assert!(a.service.accept_pairing().is_err());
+    for node in [&a, &b] {
+        assert!(node.service.status().peers.iter().all(|peer| !peer.paired));
+    }
+}
+
 /// An address nothing answers at, this device's own and one that is no
 /// address each fail in their own words and pair nothing.
 #[test]

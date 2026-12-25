@@ -441,6 +441,8 @@
   "pairCompareTitle": "{name} 上显示的数字一样吗？",
   "pairCompareBody": "{name} 在这个地址应答了。请看它的屏幕：数字一样就在这里确认，再到那台电脑上点「接受」；如果它没有询问，或者数字不同，请取消。",
   "pairCompareMatch": "数字一致",
+  "pairFinishTitle": "正在等待 {name}",
+  "pairFinishBody": "如果另一台电脑在询问，请在那里确认数字一致。",
   "pairWaitingTitle": "请在 {name} 上接受",
   "pairWaitingBody": "{name} 正在询问是否配对。两台电脑显示同一个码：确认一致后在那台电脑上点「接受」。",
   "pairFailDeclined": "对方拒绝了配对。",

@@ -622,7 +622,8 @@ impl LinkService {
             .iter()
             .find(|transfer| transfer.id == id)
             .ok_or_else(|| Error::UnknownTransfer { id: id.to_owned() })?;
-        let _ = transfer.cancel.send(true);
+        // Kept even with no task to hear it: a retry may be preparing.
+        transfer.cancel.send_replace(true);
         // A receive waiting for its sender to come back has no task to hear
         // the cancel: it ends here, and its partial files go.
         let waiting =
@@ -1011,7 +1012,10 @@ impl Core {
         let seen = state.seen.get(peer).into_iter();
         let seen = seen.flat_map(|seen| seen.addrs.iter().copied());
         let mut found: Vec<Candidate> = seen
-            .filter_map(|(addr, via)| self.candidate(addr, via, &state.locals))
+            .flat_map(|(addr, via)| match via {
+                Some(_) => Vec::from_iter(self.candidate(addr, via, &state.locals)),
+                None => self.candidates_at(addr, &state.locals),
+            })
             .collect();
         let paired = state.paired(peer).into_iter();
         for addr in paired.flat_map(PairedPeer::remembered) {
@@ -1537,7 +1541,12 @@ impl Core {
             code: pairing
                 .code
                 .as_ref()
-                .filter(|_| matches!(pairing.stage, PairStage::Code | PairStage::Confirm))
+                .filter(|_| match pairing.stage {
+                    PairStage::Code | PairStage::Confirm => true,
+                    // The user who asked may still be comparing.
+                    PairStage::Verifying => pairing.role == PairRole::Incoming,
+                    PairStage::Connecting | PairStage::Paired | PairStage::Failed => false,
+                })
                 .map(|code| code.as_str().to_owned()),
             needs_accept: pairing.accept_tx.is_some(),
             stage: pairing.stage,

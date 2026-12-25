@@ -171,10 +171,17 @@ async fn ask_by_confirmation(
         _ => return Err(PairFailure::Lost),
     }
     if by_address {
-        match tokio::time::timeout(CODE_WAIT, accept_rx).await {
-            Ok(Ok(())) => {}
-            Ok(Err(_)) => return Err(PairFailure::Canceled),
-            Err(_) => return Err(PairFailure::TimedOut),
+        // The answerer says nothing more, so any end of the wait but the
+        // user's is it giving up (0.1.8 does after ten seconds).
+        tokio::select! {
+            biased;
+            message = reader.message_within(CODE_WAIT) => {
+                return Err(match message {
+                    Err(WireError::Timeout) => PairFailure::TimedOut,
+                    _ => PairFailure::Lost,
+                });
+            }
+            accepted = accept_rx => accepted.map_err(|_| PairFailure::Canceled)?,
         }
     }
     core.pin(

@@ -333,11 +333,12 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     }
   }
 
-  /// Another device asked to pair: its code is on the Devices page, so the
-  /// window comes up there, even from the menu bar.
+  /// A pairing waits on this user: its code is at the top of the Devices
+  /// page, so the window comes up there, even from the menu bar.
   void _onPairingRequest() {
     _store.link.showDevices();
     _go(AppPage.devices);
+    if (_deviceScroll.hasClients) _deviceScroll.jumpTo(0);
     if (_desktop) unawaited(_showWindow());
   }
 

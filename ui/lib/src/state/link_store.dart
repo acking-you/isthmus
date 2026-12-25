@@ -25,7 +25,7 @@ class LinkStore extends ChangeNotifier {
   /// A transfer to this device just finished.
   void Function(TransferEntry transfer)? onReceived;
 
-  /// Another device asked to pair: the code to show is up.
+  /// A pairing now waits on this computer's user: the code to show is up.
   void Function(PairingInfo pairing)? onPairingRequest;
 
   /// A copy crossed to or from a paired device.
@@ -251,11 +251,14 @@ class LinkStore extends ChangeNotifier {
   Future<bool> acceptPairing() =>
       _run(StoreAction.linkPair, api.linkPairAccept);
 
-  /// Whether [pairing] waits on this computer's user: to accept, once both
-  /// show their code, or to read the code off for a version 1 device.
+  /// Whether [pairing] waits on this computer's user: to accept or, asked by
+  /// address, to confirm the digits, once both show their code, or to read
+  /// the code off for a version 1 device.
   static bool _asksThisUser(PairingInfo pairing) =>
+      pairing.needsAccept ||
       pairing.role == PairRole.incoming &&
-      (pairing.stage == PairStage.code || pairing.stage == PairStage.confirm);
+          (pairing.stage == PairStage.code ||
+              pairing.stage == PairStage.confirm);
 
   /// Cancels the pairing in progress, declines one waiting to be accepted,
   /// or closes one that finished.

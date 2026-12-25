@@ -65,6 +65,19 @@ class DevicesPage extends StatelessWidget {
     );
   }
 
+  /// Asks for another computer's address and starts pairing with it. The
+  /// pairing shows at the top, above where this was clicked.
+  Future<void> _addByAddress(BuildContext context) async {
+    final link = AppScope.of(context).store.link;
+    final address = await showDialog<String>(
+      context: context,
+      builder: (context) => const _AddressDialog(),
+    );
+    if (address == null) return;
+    if (controller?.hasClients ?? false) controller!.jumpTo(0);
+    await link.pairAddress(address);
+  }
+
   Widget _devices(BuildContext context, LinkStore link, LinkStatus? status) {
     final l10n = context.l10n;
     final error = link.error;
@@ -140,7 +153,7 @@ class DevicesPage extends StatelessWidget {
             key: const Key('devices-add-address'),
             onPressed: pairing?.stage.finished == false
                 ? null
-                : () => _addByAddress(context, link),
+                : () => _addByAddress(context),
             icon: const Icon(AppIcons.add, size: AppIconSize.inline),
             label: Text(l10n.addressAdd),
           ),
@@ -161,15 +174,6 @@ class DevicesPage extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Asks for another computer's address and starts pairing with it.
-Future<void> _addByAddress(BuildContext context, LinkStore link) async {
-  final address = await showDialog<String>(
-    context: context,
-    builder: (context) => const _AddressDialog(),
-  );
-  if (address != null) await link.pairAddress(address);
 }
 
 /// What the user typed as an IPv4 address with an optional port, or null
@@ -635,6 +639,11 @@ class _PairingCardState extends State<PairingCard> {
         l10n.pairWaitingBody(name),
         [cancel],
       ),
+      (PairRole.incoming, PairStage.verifying) => (
+        l10n.pairFinishTitle(name),
+        l10n.pairFinishBody,
+        [cancel],
+      ),
       (_, PairStage.verifying) => (l10n.pairVerifying, null, [cancel]),
       (_, PairStage.paired) => (
         l10n.pairPaired(name),
@@ -684,8 +693,7 @@ class _PairingCardState extends State<PairingCard> {
         children: [
           if (code != null &&
               (pairing.stage == PairStage.confirm ||
-                  (pairing.role == PairRole.incoming &&
-                      pairing.stage == PairStage.code))) ...[
+                  pairing.role == PairRole.incoming)) ...[
             Center(
               child: CopyableText(
                 '${code.substring(0, 3)} ${code.substring(3)}',
