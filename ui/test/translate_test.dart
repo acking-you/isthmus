@@ -67,10 +67,14 @@ void main() {
     // The clipboard is not a selection: there is nothing to replace.
     expect(popup.canReplace, isFalse);
 
-    // A password field is not even copied from.
+    // Beside a password nothing is read, whatever the user's choice for an
+    // empty selection.
+    api.translate = translateJson(settings: {'withoutSelection': 'clipboard'});
     api.calls.clear();
     await popup.open(const PopupRequest(secure: true));
-    expect(api.calls, isNot(contains('translate_copy')));
+    await pumpEventQueue();
+    expect(api.calls, ['translate_status']);
+    expect(popup.phase, PopupPhase.input);
   });
 
   /// The shortcut pressed again, or the popup closed, drops the text before
@@ -227,7 +231,11 @@ void main() {
     // The user types at once: the box has the keyboard without a click.
     final input = find.byKey(const Key('popup-input'));
     final box = find.descendant(of: input, matching: find.byType(EditableText));
-    expect(tester.widget<EditableText>(box).focusNode.hasPrimaryFocus, isTrue);
+    final focus = tester.widget<EditableText>(box).focusNode;
+    expect(focus.hasPrimaryFocus, isTrue);
+    await tester.tap(find.byKey(const Key('popup-pin')));
+    await tester.pumpAndSettle();
+    expect(focus.hasPrimaryFocus, isTrue, reason: 'the pin leaves it there');
     await tester.showKeyboard(input);
     tester.testTextInput.updateEditingValue(
       const TextEditingValue(
@@ -254,8 +262,8 @@ void main() {
   });
 
   /// The copy keys take the whole translation without a selection, and in
-  /// the input box what is selected there. Text half as large again leaves
-  /// every button on the plate.
+  /// the input box what is selected there. Text half as large again, in the
+  /// least room a window gets, leaves every button within reach.
   testWidgets('the copy keys copy the translation, or cut from the box', (
     tester,
   ) async {
@@ -294,6 +302,22 @@ void main() {
     await chord(LogicalKeyboardKey.keyC);
     expect(copied, ['好']);
     expect(find.byKey(const Key('popup-replace')), findsOneWidget);
+
+    host.room = 260;
+    host.open(
+      PopupRequest(
+        text: 'a' * (PopupController.confirmAbove + 1),
+        locale: const Locale('en'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(host.height, lessThanOrEqualTo(260));
+    await tester.ensureVisible(find.byKey(const Key('popup-notice-secondary')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('popup-notice-secondary')));
+    await tester.pumpAndSettle();
+    expect(client.sent.last, hasLength(PopupController.beginning));
+    host.room = 600;
 
     host.open(const PopupRequest(knownEmpty: true, locale: Locale('en')));
     await tester.pumpAndSettle();

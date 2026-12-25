@@ -59,6 +59,9 @@ class FakePopupHost implements PopupHost {
   final List<String> calls = [];
   double height = 0;
 
+  /// How tall the window may grow.
+  double room = 600;
+
   /// Whether the app in front takes the keyboard back.
   bool givesBack = true;
   late void Function(PopupRequest request) open;
@@ -76,7 +79,7 @@ class FakePopupHost implements PopupHost {
   @override
   Future<double> show(PopupAnchor anchor) async {
     calls.add('show ${anchor.name}');
-    return 600;
+    return room;
   }
 
   @override

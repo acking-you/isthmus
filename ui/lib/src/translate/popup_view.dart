@@ -103,7 +103,7 @@ class _PopupViewState extends State<PopupView> {
 
   void _copy() {
     if (_selected.isNotEmpty) {
-      Clipboard.setData(ClipboardData(text: _selected));
+      unawaited(_popup.copy(_selected));
     } else if (_popup.phase == PopupPhase.done) {
       unawaited(_popup.copy());
     }
@@ -168,6 +168,15 @@ class _PopupViewState extends State<PopupView> {
     final phase = popup.phase;
     final failure = popup.failure;
     final output = popup.output;
+    final notice = switch (phase) {
+      PopupPhase.confirm => _confirmNotice(context, popup),
+      PopupPhase.failed when failure != null => _failureNotice(
+        context,
+        popup,
+        failure,
+      ),
+      _ => null,
+    };
     return Stack(
       children: [
         Column(
@@ -184,6 +193,28 @@ class _PopupViewState extends State<PopupView> {
             if (phase == PopupPhase.input) ...[
               if (popup.needsPermission) _PermissionStrip(popup: popup),
               _Input(key: ValueKey(popup.session), popup: popup),
+            ] else if (notice != null) ...[
+              // Where there is little room, all of it can be scrolled to.
+              Flexible(
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _Source(popup.source),
+                      if (output.isNotEmpty)
+                        _Output(
+                          text: output,
+                          writing: false,
+                          onSelected: (text) => _selected = text,
+                        ),
+                      notice,
+                    ],
+                  ),
+                ),
+              ),
+              _Actions(popup: popup),
             ] else ...[
               _Source(popup.source),
               if (phase == PopupPhase.starting || phase == PopupPhase.waiting)
@@ -196,11 +227,7 @@ class _PopupViewState extends State<PopupView> {
                     onSelected: (text) => _selected = text,
                   ),
                 ),
-              if (phase == PopupPhase.confirm)
-                _confirmNotice(context, popup)
-              else if (phase == PopupPhase.failed && failure != null)
-                _failureNotice(context, popup, failure)
-              else if (phase == PopupPhase.done && popup.replaceFailed)
+              if (phase == PopupPhase.done && popup.replaceFailed)
                 _Hint(context.l10n.translateReplaceFailed)
               else if (phase == PopupPhase.done && failure != null)
                 _Hint(context.l10n.translateTruncated),
@@ -732,6 +759,8 @@ class _InputState extends State<_Input> {
               key: const Key('popup-input'),
               controller: _text,
               focusNode: _focus,
+              // The pin and the languages leave the keyboard here.
+              onTapOutside: (_) {},
               minLines: 3,
               maxLines: 8,
               style: theme.textTheme.bodyMedium,

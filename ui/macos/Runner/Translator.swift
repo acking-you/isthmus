@@ -235,7 +235,8 @@ struct Selection {
 /// The popup: a panel that takes the keyboard without taking the app in
 /// front out of front, holding a Flutter view of its own.
 final class TranslatorPopup: NSObject, NSWindowDelegate {
-  static let width: CGFloat = 460
+  /// Its size until the content says how tall it is.
+  private static let firstSize = NSSize(width: 460, height: 240)
   /// The space kept to the selection and to the screen's edges.
   private static let gap: CGFloat = 8
   /// Enough room to grow in on the side it opens.
@@ -281,11 +282,11 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
     let view = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
     view.backgroundColor = .clear
     panel = TranslatorPanel(
-      contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 240),
+      contentRect: NSRect(origin: .zero, size: Self.firstSize),
       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     super.init()
     panel.contentViewController = view
-    panel.setContentSize(NSSize(width: Self.width, height: 240))
+    panel.setContentSize(Self.firstSize)
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
     panel.isOpaque = false
@@ -393,7 +394,8 @@ final class TranslatorPopup: NSObject, NSWindowDelegate {
     let screen = NSScreen.screens.first { NSMouseInRect(spot, $0.frame, false) } ?? NSScreen.main
     guard let area = screen?.visibleFrame.insetBy(dx: Self.gap, dy: Self.gap) else { return 0 }
 
-    var frame = NSRect(origin: .zero, size: panel.frame.size)
+    // Not at the last text's height, which may reach another screen.
+    var frame = NSRect(origin: .zero, size: Self.firstSize)
     if let beside {
       let below = beside.minY - Self.gap - area.minY
       let above = area.maxY - beside.maxY - Self.gap
