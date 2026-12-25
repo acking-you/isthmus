@@ -614,8 +614,12 @@ impl Core {
         let known = state.transfers.iter().find(|transfer| {
             transfer.id == id && transfer.direction == Direction::Receive && &transfer.peer == peer
         });
-        match known.map(|transfer| transfer.state) {
-            Some(TransferState::Canceled) => Prior::Refuse(Refusal::Canceled),
+        match known.map(|transfer| (transfer.state, transfer.failure)) {
+            Some((TransferState::Canceled, _)) => Prior::Refuse(Refusal::Canceled),
+            Some((TransferState::Done, _)) => Prior::AlreadyDone,
+            Some((TransferState::Failed, Some(TransferFailure::Disk))) => {
+                Prior::Refuse(Refusal::Disk)
+            }
             _ => Prior::Fresh,
         }
     }

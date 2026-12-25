@@ -81,7 +81,7 @@ impl Collected {
 /// Folders are walked in name order; links inside them are skipped so a
 /// link cannot pull in a file outside what the user chose or loop forever,
 /// while a link the user dropped directly is followed. Items of the same name
-/// are numbered.
+/// are numbered, as they would land on each other.
 pub fn collect(paths: &[PathBuf]) -> Result<Collected, Error> {
     let mut collected = Collected::default();
     let mut taken = HashSet::new();
@@ -96,21 +96,26 @@ pub fn collect(paths: &[PathBuf]) -> Result<Collected, Error> {
         else {
             continue;
         };
-        // Two items of one name, from two folders, would land on each other.
-        let mut free = name.clone();
-        let mut number = 1u32;
-        // As the receiver will call it, on a disk that ignores case.
-        let landing = |name: &str| safe_name(name).unwrap_or_else(|| name.to_owned());
-        while !taken.insert(landing(&free).to_lowercase()) {
-            free = numbered(&name, metadata.is_dir(), number);
-            number = number.saturating_add(1);
-        }
+        let free = free_name(&mut taken, &name, metadata.is_dir());
         add(&mut collected, path, &free, &metadata)?;
     }
     if collected.entries.is_empty() {
         return Err(Error::NothingToSend);
     }
     Ok(collected)
+}
+
+/// `name`, numbered if it would land on one already in `taken`, the names
+/// beside it as the receiver will call them on a disk that ignores case.
+fn free_name(taken: &mut HashSet<String>, name: &str, is_dir: bool) -> String {
+    let landing = |name: &str| safe_name(name).unwrap_or_else(|| name.to_owned());
+    let mut free = name.to_owned();
+    let mut number = 1u32;
+    while !taken.insert(landing(&free).to_lowercase()) {
+        free = numbered(name, is_dir, number);
+        number = number.saturating_add(1);
+    }
+    free
 }
 
 fn add(
@@ -134,6 +139,7 @@ fn add(
         })?;
         let mut children: Vec<_> = read.filter_map(Result::ok).collect();
         children.sort_by_key(std::fs::DirEntry::file_name);
+        let mut taken = HashSet::new();
         for child in children {
             let name = child.file_name().to_string_lossy().into_owned();
             if SKIPPED_NAMES.contains(&name.as_str()) {
@@ -149,6 +155,7 @@ fn add(
             let Ok(child_metadata) = child.metadata() else {
                 continue;
             };
+            let name = free_name(&mut taken, &name, child_metadata.is_dir());
             add(
                 collected,
                 &child_path,
@@ -244,13 +251,17 @@ pub fn free_destination(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
     }
 }
 
-/// `name` with `number` before its extension: `photo (1).jpg`.
+/// `name` with `number` before its extension: `photo (1).jpg`. The stem is
+/// cut where the whole would be too long a name.
 fn numbered(name: &str, is_dir: bool, number: u32) -> String {
     let (stem, extension) = match name.rfind('.') {
         Some(dot) if dot > 0 && !is_dir => name.split_at(dot),
         _ => (name, ""),
     };
-    format!("{stem} ({number}){extension}")
+    let end = format!(" ({number}){extension}");
+    let room = MAX_NAME_BYTES.saturating_sub(end.len());
+    let stem = &stem[..stem.floor_char_boundary(room)];
+    format!("{stem}{end}")
 }
 
 /// The staging folder for transfer `id` in `receive_dir`.
@@ -392,6 +403,9 @@ mod tests {
         let collected = collect(&paths).unwrap();
         let names: Vec<&str> = collected.entries.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(names, vec!["report.pdf", "report (1).pdf"]);
+
+        let long = numbered(&format!("{}.pdf", "名".repeat(83)), false, 1);
+        assert!(long.len() <= MAX_NAME_BYTES && long.ends_with("名 (1).pdf"));
     }
 
     /// A missing path is an error naming it; an empty selection has

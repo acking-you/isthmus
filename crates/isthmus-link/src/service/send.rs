@@ -188,6 +188,13 @@ fn detail(error: &WireError) -> String {
     text
 }
 
+/// Waits until the user cancels.
+async fn canceled(cancel: &mut watch::Receiver<bool>) {
+    if cancel.wait_for(|canceled| *canceled).await.is_err() {
+        std::future::pending().await
+    }
+}
+
 async fn attempt_once(
     core: &Arc<Core>,
     id: &str,
@@ -197,27 +204,35 @@ async fn attempt_once(
     cancel: &watch::Receiver<bool>,
     paths: Paths,
 ) -> Result<(), Stop> {
-    let opened = connect::open(core, peer, Purpose::Transfer, paths)
-        .await
-        .map_err(|error| match error {
-            // Another device where the peer was once; the peer itself may
-            // only be away for a moment.
-            OpenError::Unreachable | OpenError::Mismatch => {
-                Stop::Retry(Problem::new(RetryReason::Unreachable))
-            }
-            OpenError::Refused(Refusal::NotPaired) => {
-                core.forget(peer);
-                Stop::Fail(TransferFailure::NotPaired)
-            }
-            OpenError::Refused(reason) => refusal(reason),
-            OpenError::Handshake(error) | OpenError::Lost(error) => {
-                debug!(%error, "the transfer connection failed");
-                Stop::Retry(Problem {
-                    detail: Some(detail(&error)),
-                    ..Problem::new(RetryReason::Lost)
-                })
-            }
-        })?;
+    let mut stop = cancel.clone();
+    let opened = tokio::select! {
+        biased;
+        () = canceled(&mut stop) => return Err(Stop::Canceled),
+        opened = connect::open(core, peer, Purpose::Transfer, paths) => opened,
+    };
+    let opened = opened.map_err(|error| match error {
+        // Unpaired meanwhile, no key is the right one.
+        OpenError::Mismatch if core.pinned_key(peer).is_none() => {
+            Stop::Fail(TransferFailure::NotPaired)
+        }
+        // Another device where the peer was once; the peer itself may
+        // only be away for a moment.
+        OpenError::Unreachable | OpenError::Mismatch => {
+            Stop::Retry(Problem::new(RetryReason::Unreachable))
+        }
+        OpenError::Refused(Refusal::NotPaired) => {
+            core.forget(peer);
+            Stop::Fail(TransferFailure::NotPaired)
+        }
+        OpenError::Refused(reason) => refusal(reason),
+        OpenError::Handshake(error) | OpenError::Lost(error) => {
+            debug!(%error, "the transfer connection failed");
+            Stop::Retry(Problem {
+                detail: Some(detail(&error)),
+                ..Problem::new(RetryReason::Lost)
+            })
+        }
+    })?;
     let connect::Opened {
         mut reader,
         mut writer,
@@ -257,7 +272,17 @@ async fn attempt_once(
         total: collected.total(),
     }));
     within_stall!(writer.send_blob(&collected.entries));
-    match reader.message_within(OFFER_WAIT).await {
+    // The receiver may have to wait for a slow folder first.
+    let answer = tokio::select! {
+        biased;
+        () = canceled(&mut stop) => None,
+        answer = reader.message_within(OFFER_WAIT) => Some(answer),
+    };
+    let Some(answer) = answer else {
+        let _ = tokio::time::timeout(STALL, writer.send(&Message::Cancel)).await;
+        return Err(Stop::Canceled);
+    };
+    match answer {
         Ok(Message::Accept) => {}
         Ok(Message::Refused { reason }) => return Err(refusal(reason)),
         Ok(_) => return Err(Stop::Fail(TransferFailure::Refused)),
