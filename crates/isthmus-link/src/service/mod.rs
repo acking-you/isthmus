@@ -187,9 +187,10 @@ struct State {
     /// Receives the user canceled, refused when their sender tries again
     /// even once they are cleared from the list.
     canceled: HashSet<String>,
-    /// Receives that arrived whole, so a sender that missed the news and
-    /// tries again is told, also once they are cleared from the list.
-    received: HashSet<String>,
+    /// Receives that arrived whole or could not be saved, so a sender that
+    /// missed the news and tries again is told, also once they are cleared
+    /// from the list.
+    received: HashMap<String, receive::Prior>,
     /// Transfers with partial files at the start, and their receive folder:
     /// a sender still trying carries on there, whichever is in use now.
     resumable: HashMap<String, PathBuf>,
@@ -801,7 +802,7 @@ impl LinkService {
             _ => {
                 let _ = self.core.make_default_dir(&receive_dir);
                 // The file manager itself would not say that it is gone.
-                std::fs::read_dir(&receive_dir).and_then(|_| platform::open_folder(&receive_dir))
+                std::fs::metadata(&receive_dir).and_then(|_| platform::open_folder(&receive_dir))
             }
         };
         result.map_err(|source| Error::Reveal {
@@ -1043,9 +1044,13 @@ impl Core {
         let seen = state.seen.get(peer).into_iter();
         let seen = seen.flat_map(|seen| seen.addrs.iter().copied());
         let mut found: Vec<Candidate> = seen
-            .flat_map(|(addr, via)| match via {
-                Some(_) => Vec::from_iter(self.candidate(addr, via, &state.locals)),
-                None => self.candidates_at(addr, &state.locals),
+            .flat_map(|(addr, via)| {
+                // The adapter it was seen through may be unplugged since.
+                let via = via.filter(|index| state.locals.iter().any(|it| it.index == *index));
+                match via {
+                    Some(_) => Vec::from_iter(self.candidate(addr, via, &state.locals)),
+                    None => self.candidates_at(addr, &state.locals),
+                }
             })
             .collect();
         let paired = state.paired(peer).into_iter();
@@ -1504,7 +1509,12 @@ impl Core {
             state.canceled.remove(id);
         }
         let transfer = state.transfer_mut(id)?;
-        let received = outcome == Outcome::Done && transfer.direction == Direction::Receive;
+        let answer = match outcome {
+            _ if transfer.direction == Direction::Send => None,
+            Outcome::Done => Some(receive::Prior::AlreadyDone),
+            Outcome::Failed(TransferFailure::Disk) => Some(receive::Prior::Refuse(Refusal::Disk)),
+            Outcome::Failed(_) | Outcome::Canceled => None,
+        };
         if let (Outcome::Canceled, Some(dir)) = (outcome, &transfer.receive_dir) {
             let staging = files::staging_dir(dir, id);
             self.handle
@@ -1525,8 +1535,8 @@ impl Core {
         if saved_to.is_some() {
             transfer.saved_to = saved_to;
         }
-        if received {
-            state.received.insert(id.to_owned());
+        if let Some(answer) = answer {
+            state.received.insert(id.to_owned(), answer);
         }
         drop(state);
         self.changed();
@@ -1755,6 +1765,7 @@ async fn accept(core: Arc<Core>, listener: TcpListener) {
 /// Answers one incoming connection: the handshake, the hello, then the
 /// purpose's own exchange.
 async fn serve(core: Arc<Core>, stream: TcpStream, from: SocketAddr) {
+    let arrived = core.next_serial();
     let _ = stream.set_nodelay(true);
     let (kind, interface) = match stream.local_addr() {
         Ok(local) => core.path_of(local, from),
@@ -1802,7 +1813,7 @@ async fn serve(core: Arc<Core>, stream: TcpStream, from: SocketAddr) {
         }
         Purpose::Transfer => {
             if writer.send(&core.welcome()).await.is_ok() {
-                receive::run(core, reader, writer, peer, kind, interface).await;
+                receive::run(core, arrived, reader, writer, peer, kind, interface).await;
             }
         }
         Purpose::Pair => {
@@ -1940,9 +1951,18 @@ fn staging_in(dir: &Path) -> Vec<(String, Duration)> {
     let staged = |entry: std::fs::DirEntry| {
         let name = entry.file_name();
         let id = name.to_str()?.strip_prefix(files::STAGING_PREFIX)?;
-        let modified = entry.metadata().and_then(|metadata| metadata.modified());
-        let untouched = modified.ok().and_then(|modified| modified.elapsed().ok());
-        files::valid_transfer_id(id).then(|| (id.to_owned(), untouched.unwrap_or_default()))
+        if !files::valid_transfer_id(id) {
+            return None;
+        }
+        // Writing into a file touches the file, not the folder it is in.
+        let inside = std::fs::read_dir(entry.path()).into_iter().flatten();
+        let modified = inside
+            .filter_map(Result::ok)
+            .chain([entry])
+            .filter_map(|entry| entry.metadata().and_then(|data| data.modified()).ok())
+            .max();
+        let untouched = modified.and_then(|modified| modified.elapsed().ok());
+        Some((id.to_owned(), untouched.unwrap_or_default()))
     };
     entries.filter_map(Result::ok).filter_map(staged).collect()
 }

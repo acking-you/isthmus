@@ -324,9 +324,13 @@ fn a_wrong_address_says_what_is_wrong_with_it() {
     let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let nobody = closed.local_addr().unwrap().port();
     drop(closed);
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let not_isthmus = other.local_addr().unwrap().port();
+    std::thread::spawn(move || other.incoming().for_each(drop));
     let own = a.service.status().me.port;
     for (port, expected) in [
         (nobody, PairFailure::Unreachable),
+        (not_isthmus, PairFailure::Unreachable),
         (own, PairFailure::ThisDevice),
     ] {
         a.service

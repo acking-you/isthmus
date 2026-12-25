@@ -117,28 +117,36 @@ pub(super) async fn open_at(core: &Arc<Core>, addr: SocketAddr) -> Result<Opened
 }
 
 /// Opens a connection for `purpose` to the first of `candidates` that
-/// answers, provided `expected` holds for the key it proves.
+/// answers with a key `expected` holds for. Another device may answer first:
+/// a self-assigned address is unique only on its own cable.
 async fn open_among(
     core: &Arc<Core>,
-    candidates: Vec<Candidate>,
+    mut candidates: Vec<Candidate>,
     purpose: Purpose,
     expected: impl Fn(&PublicKey) -> bool,
 ) -> Result<Opened, OpenError> {
     let locals = core.locals();
-    let (stream, won) = race(candidates, locals)
-        .await
-        .ok_or(OpenError::Unreachable)?;
-    let (kind, interface) = match (stream.local_addr(), stream.peer_addr()) {
-        (Ok(local), Ok(remote)) => core.path_of(local, remote),
-        _ => (won.kind, won.interface.clone()),
-    };
-    let (mut reader, mut writer, remote) = wire::initiate(stream, &core.identity)
-        .await
-        .map_err(OpenError::Lost)?;
-    if !expected(&remote.public_key) {
+    let mut nobody = OpenError::Unreachable;
+    let (mut reader, mut writer, remote, won, kind, interface) = loop {
+        let Some((stream, won)) = race(candidates.clone(), locals.clone()).await else {
+            return Err(nobody);
+        };
+        let (kind, interface) = match (stream.local_addr(), stream.peer_addr()) {
+            (Ok(local), Ok(remote)) => core.path_of(local, remote),
+            _ => (won.kind, won.interface.clone()),
+        };
+        let (reader, mut writer, remote) = wire::initiate(stream, &core.identity)
+            .await
+            .map_err(OpenError::Lost)?;
+        if expected(&remote.public_key) {
+            break (reader, writer, remote, won, kind, interface);
+        }
         writer.close().await;
-        return Err(OpenError::Mismatch);
-    }
+        nobody = OpenError::Mismatch;
+        candidates.retain(|candidate| {
+            (candidate.addr, candidate.interface_index) != (won.addr, won.interface_index)
+        });
+    };
     writer
         .send(&core.hello(purpose))
         .await

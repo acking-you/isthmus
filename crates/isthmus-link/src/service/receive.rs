@@ -50,7 +50,8 @@ struct Plan {
 }
 
 /// What this side already knows about an offered transfer.
-enum Prior {
+#[derive(Clone, Copy)]
+pub(super) enum Prior {
     Fresh,
     Refuse(Refusal),
     AlreadyDone,
@@ -62,7 +63,7 @@ enum Prior {
 #[derive(Default)]
 pub(super) struct Gate {
     turn: tokio::sync::Mutex<()>,
-    /// The serial of the latest offer; the connections before it stop.
+    /// The serial of the latest connection; those before it stop.
     latest: watch::Sender<u64>,
 }
 
@@ -81,9 +82,11 @@ struct Current {
     remaining: u64,
 }
 
-/// Receives one transfer from `peer`.
+/// Receives one transfer from `peer`, on the connection made at serial
+/// `arrived`.
 pub(super) async fn run(
     core: Arc<Core>,
+    arrived: u64,
     mut reader: Reader,
     mut writer: Writer,
     peer: DeviceId,
@@ -103,7 +106,6 @@ pub(super) async fn run(
     };
     let gate = core.receive_gate(&id);
     let mut latest = gate.latest.subscribe();
-    let arrived = core.next_serial();
     gate.latest
         .send_modify(|latest| *latest = arrived.max(*latest));
     // Held to the end, so no two connections touch the files at once.
@@ -406,7 +408,7 @@ async fn accept(writer: &mut Writer, offsets: &Vec<u64>) -> Result<(), WireError
 }
 
 /// Waits until the sender has come back on a later connection than the one
-/// whose offer has serial `arrived`.
+/// made at serial `arrived`.
 async fn overtaken(latest: &mut watch::Receiver<u64>, arrived: u64) {
     let _ = latest.wait_for(|latest| *latest > arrived).await;
 }
@@ -581,19 +583,15 @@ impl Core {
         if state.canceled.contains(id) {
             return Prior::Refuse(Refusal::Canceled);
         }
-        if state.received.contains(id) {
-            return Prior::AlreadyDone;
+        if let Some(prior) = state.received.get(id) {
+            return *prior;
         }
         let known = state.transfers.iter().find(|transfer| {
             transfer.id == id && transfer.direction == Direction::Receive && &transfer.peer == peer
         });
-        match known.map(|transfer| (transfer.state, transfer.failure)) {
-            None => Prior::Fresh,
-            Some((TransferState::Canceled, _)) => Prior::Refuse(Refusal::Canceled),
-            Some((TransferState::Failed, Some(TransferFailure::Disk))) => {
-                Prior::Refuse(Refusal::Disk)
-            }
-            Some(_) => Prior::Fresh,
+        match known.map(|transfer| transfer.state) {
+            Some(TransferState::Canceled) => Prior::Refuse(Refusal::Canceled),
+            _ => Prior::Fresh,
         }
     }
 
