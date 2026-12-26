@@ -1,0 +1,57 @@
+# Temporary: finds out why the popup check sometimes ends in an access
+# violation on Windows. Never merged.
+name: Popup crash probe
+on:
+  push:
+    branches: [claude/popup-crash-probe]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [translator_popup, translator_popup_b, windows_exit]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ui
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: |
+          $target = "${{ matrix.target }}" -replace '_b$', ''
+          flutter build windows --debug --no-pub --target "integration_test/$target.dart"
+          if ($LASTEXITCODE -ne 0) { throw "no build" }
+      - name: Loop
+        run: |
+          $dumps = "$env:RUNNER_TEMP\dumps"
+          New-Item -ItemType Directory $dumps | Out-Null
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Isthmus.exe'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key DumpFolder $dumps
+          Set-ItemProperty $key DumpType 2 -Type DWord
+          $exe = (Get-Item build/windows/x64/runner/Debug/Isthmus.exe).FullName
+          $codes = @{}
+          $until = (Get-Date).AddMinutes(20)
+          for ($i = 0; $i -lt 400 -and (Get-Date) -lt $until; $i++) {
+            $app = Start-Process $exe -PassThru
+            if (!$app.WaitForExit(60000)) { $app.Kill(); $code = 'timeout' } else { $code = "$($app.ExitCode)" }
+            $codes[$code] = 1 + $codes[$code]
+            if ($code -ne '0') { Write-Host "run $i ended with $code" }
+          }
+          $codes | Out-String | Write-Host
+          $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
+          Write-Host "cdb: $cdb"
+          $pdb = Get-ChildItem "$env:FLUTTER_ROOT\bin\cache\artifacts\engine\windows-x64" -Filter *.pdb
+          Write-Host "pdb: $pdb"
+          $symbols = "$(Split-Path $exe);$env:FLUTTER_ROOT\bin\cache\artifacts\engine\windows-x64;srv*$env:RUNNER_TEMP\sym*https://msdl.microsoft.com/download/symbols"
+          Get-ChildItem $dumps | Select-Object -First 4 | ForEach-Object {
+            Write-Host "==== $($_.Name)"
+            if ($cdb) { & $cdb.FullName -z $_.FullName -y $symbols -lines -c ".ecxr; kb 40; !analyze -v; ~*k 25; q" }
+          }
