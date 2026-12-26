@@ -19,6 +19,8 @@ class CustomService extends StatefulWidget {
   State<CustomService> createState() => _CustomServiceState();
 }
 
+final _trailingSlashes = RegExp(r'/+$');
+
 class _CustomServiceState extends State<CustomService> {
   late final _url = TextEditingController(text: _settings.customUrl);
   late final _model = TextEditingController(text: _settings.customModel);
@@ -84,7 +86,7 @@ class _CustomServiceState extends State<CustomService> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final status = widget.status;
-    final typed = _url.text.trim().replaceFirst(RegExp(r'/+$'), '');
+    final typed = _url.text.trim().replaceFirst(_trailingSlashes, '');
     final base = typed.isEmpty ? 'https://api.example.com/v1' : typed;
     Widget field({
       required Key key,

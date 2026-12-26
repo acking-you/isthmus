@@ -5,6 +5,8 @@ import 'package:isthmus_ui/src/state/link_store.dart';
 import 'package:isthmus_ui/src/widgets/quiet_text.dart';
 import 'package:material_ui/material_ui.dart';
 
+final _portDigits = RegExp(r'^\d{1,5}$');
+
 /// What the user typed as an IPv4 address with an optional port, or null
 /// while it is not one. A Chinese input method types its own dot and colon.
 String? parseDeviceAddress(String text) {
@@ -16,9 +18,7 @@ String? parseDeviceAddress(String text) {
   final first = ip!.rawAddress.first;
   if (first == 0 || first == 127 || first >= 224) return null;
   if (rest.isEmpty) return address;
-  final port = RegExp(r'^\d{1,5}$').hasMatch(rest.single)
-      ? int.parse(rest.single)
-      : 0;
+  final port = _portDigits.hasMatch(rest.single) ? int.parse(rest.single) : 0;
   return port > 0 && port < 65536 ? address : null;
 }
 

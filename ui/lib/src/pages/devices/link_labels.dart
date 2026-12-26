@@ -21,8 +21,10 @@ IconData peerOsIcon(PeerOs os) => switch (os) {
   PeerOs.windows || PeerOs.linux || PeerOs.other => AppIcons.pc,
 };
 
+final _separators = RegExp(r'[\\/]');
+
 /// The last component of a path, either separator.
 String baseName(String path) {
-  final parts = path.split(RegExp(r'[\\/]')).where((p) => p.isNotEmpty);
+  final parts = path.split(_separators).where((p) => p.isNotEmpty);
   return parts.isEmpty ? path : parts.last;
 }

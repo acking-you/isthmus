@@ -23,6 +23,11 @@ class PairingCard extends StatefulWidget {
   State<PairingCard> createState() => _PairingCardState();
 }
 
+final _nonDigits = RegExp(r'\D');
+
+/// The code field takes digits and the space people type between its halves.
+final _codeFormatters = [FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]'))];
+
 class _PairingCardState extends State<PairingCard> {
   final _code = TextEditingController();
 
@@ -33,7 +38,7 @@ class _PairingCardState extends State<PairingCard> {
   }
 
   void _submit() {
-    final code = _code.text.replaceAll(RegExp(r'\D'), '');
+    final code = _code.text.replaceAll(_nonDigits, '');
     if (code.length == 6) widget.link.enterCode(code);
   }
 
@@ -182,9 +187,7 @@ class _PairingCardState extends State<PairingCard> {
               controller: _code,
               autofocus: true,
               keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]')),
-              ],
+              inputFormatters: _codeFormatters,
               maxLength: 7,
               style: theme.textTheme.titleLarge?.copyWith(
                 fontFamily: 'GeistMono',

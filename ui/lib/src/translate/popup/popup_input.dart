@@ -22,10 +22,12 @@ class PopupInput extends StatefulWidget {
   final List<Widget> strips;
 
   @override
-  State<PopupInput> createState() => _InputState();
+  State<PopupInput> createState() => _PopupInputState();
 }
 
-class _InputState extends State<PopupInput> {
+final _whitespace = RegExp(r'\s+');
+
+class _PopupInputState extends State<PopupInput> {
   final _text = TextEditingController();
   final _focus = FocusNode(debugLabel: 'translator input');
 
@@ -186,6 +188,6 @@ class _InputState extends State<PopupInput> {
   /// One line's worth, whatever the clipboard holds.
   static String _preview(String text) {
     final start = text.length > 200 ? text.substring(0, 200) : text;
-    return start.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return start.replaceAll(_whitespace, ' ').trim();
   }
 }
