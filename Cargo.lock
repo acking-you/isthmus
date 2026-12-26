@@ -526,6 +526,7 @@ dependencies = [
  "hmac",
  "if-addrs",
  "isthmus-core",
+ "isthmus-state-file",
  "mdns-sd",
  "parking_lot",
  "serde",

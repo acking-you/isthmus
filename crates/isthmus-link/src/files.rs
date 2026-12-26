@@ -337,7 +337,7 @@ pub fn summary_name(entries: &[Entry]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::ScratchDir;
+    use isthmus_core::test_support::ScratchDir;
 
     /// Nothing from the network can climb out of the folder it is joined
     /// to: `..`, empty components and absolute paths are refused, and

@@ -14,23 +14,9 @@ use snafu::Snafu;
 #[snafu(visibility(pub(crate)))]
 pub enum Error {
     /// A state file (`link.json`, `peers.json`, the identity) could not be
-    /// read.
-    #[snafu(display("could not read {}", path.display()))]
-    ReadState {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-
-    /// A state file is not what this version can read; it is left alone.
-    #[snafu(display("{} is not valid", path.display()))]
-    ParseState {
-        path: PathBuf,
-        source: serde_json::Error,
-    },
-
-    /// A state file could not be replaced.
-    #[snafu(display("could not save the file sharing state"))]
-    WriteState { source: isthmus_core::Error },
+    /// read, understood or replaced.
+    #[snafu(transparent)]
+    State { source: isthmus_state_file::Error },
 
     /// The identity key could not be made.
     #[snafu(display("could not create this device's key"))]

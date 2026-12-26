@@ -2044,7 +2044,7 @@ fn clipboard_event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::ScratchDir;
+    use isthmus_core::test_support::ScratchDir;
 
     /// Clearing old partial files touches nothing Isthmus did not make, nor
     /// a staging folder that may still be resumed.

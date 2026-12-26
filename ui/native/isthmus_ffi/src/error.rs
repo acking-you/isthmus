@@ -161,9 +161,7 @@ pub fn translate_code(error: &TranslateError) -> ErrorCode {
 /// not answering is `UNAVAILABLE`, which the window shows as "try again".
 pub fn link_code(error: &LinkError) -> ErrorCode {
     match error {
-        LinkError::ReadState { .. }
-        | LinkError::ParseState { .. }
-        | LinkError::WriteState { .. }
+        LinkError::State { .. }
         | LinkError::Lock { .. }
         | LinkError::Source { .. }
         | LinkError::ReceiveDir { .. }
@@ -351,17 +349,17 @@ mod tests {
     /// the system's words: on a PC nobody reads the log.
     #[test]
     fn a_file_failure_shows_the_path_and_the_system_error() {
-        let error = LinkError::WriteState {
+        let error = LinkError::State {
             source: isthmus_core::Error::Write {
                 path: PathBuf::from("/data/link-identity.json"),
                 source: io_error(),
-            },
+            }
+            .into(),
         };
-        let shown = CtlError::from_link(error).to_string();
-        assert!(
-            shown.starts_with("could not save the file sharing state: "),
-            "{shown}"
-        );
+        let ctl = CtlError::from_link(error);
+        assert_eq!(ctl.code(), ErrorCode::Io);
+        let shown = ctl.to_string();
+        assert!(shown.starts_with("could not write "), "{shown}");
         assert!(shown.contains("link-identity.json"), "{shown}");
         assert!(shown.ends_with("denied"), "{shown}");
     }

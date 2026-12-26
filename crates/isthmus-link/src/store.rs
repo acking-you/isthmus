@@ -13,9 +13,8 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use snafu::ResultExt;
 
-use crate::error::{Error, ParseStateSnafu, WriteStateSnafu};
+use crate::error::Error;
 use crate::identity::{DeviceId, PublicKey};
 
 /// What the user set, in the data directory.
@@ -161,26 +160,18 @@ pub fn valid_name(name: &str) -> Option<String> {
 
 /// The JSON file at `path`, or the default when it does not exist yet.
 pub fn read<T: DeserializeOwned + Default>(path: &Path) -> Result<T, Error> {
-    match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).context(ParseStateSnafu { path }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
-        Err(source) => Err(Error::ReadState {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
+    Ok(isthmus_state_file::read(path)?.unwrap_or_default())
 }
 
 /// Replaces the JSON file at `path` with `value`, atomically.
 pub fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), Error> {
-    let bytes = serde_json::to_vec_pretty(value).context(ParseStateSnafu { path })?;
-    isthmus_core::durable_file::replace_contents(path, &bytes).context(WriteStateSnafu)
+    Ok(isthmus_state_file::write(path, value)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::ScratchDir;
+    use isthmus_core::test_support::ScratchDir;
 
     fn peer_json() -> Value {
         serde_json::json!({
@@ -259,7 +250,9 @@ mod tests {
         std::fs::write(&path, b"{").unwrap();
         assert!(matches!(
             read::<LinkSettings>(&path),
-            Err(Error::ParseState { .. })
+            Err(Error::State {
+                source: isthmus_state_file::Error::Parse { .. }
+            })
         ));
         assert_eq!(std::fs::read(&path).unwrap(), b"{");
     }

@@ -39,8 +39,6 @@ pub mod store;
 pub mod wire;
 
 #[cfg(test)]
-mod test_support;
-#[cfg(test)]
 mod tests;
 
 pub use error::Error;

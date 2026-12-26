@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use snafu::ResultExt;
 
-use crate::error::{Error, KeySnafu, ParseStateSnafu, WriteStateSnafu};
+use crate::error::{Error, KeySnafu};
 use crate::hex;
 use crate::wire::NOISE_PARAMS;
 
@@ -137,8 +137,31 @@ impl fmt::Debug for Identity {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct IdentityFile {
-    private_key: String,
+    private_key: PrivateKey,
     public_key: PublicKey,
+}
+
+/// The private key as the identity file holds it: 64 hex digits.
+struct PrivateKey([u8; KEY_LEN]);
+
+impl Serialize for PrivateKey {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&hex::encode(&self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for PrivateKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let mut key = [0; KEY_LEN];
+        if hex::decode_into(&text, &mut key) {
+            Ok(Self(key))
+        } else {
+            Err(serde::de::Error::custom(
+                "the private key is not 64 hex digits",
+            ))
+        }
+    }
 }
 
 impl Identity {
@@ -146,36 +169,16 @@ impl Identity {
     /// not exist. A file that exists but cannot be read is an error, never
     /// a silent new identity: that would unpair every peer.
     pub fn load_or_create(path: &Path) -> Result<Self, Error> {
-        match std::fs::read(path) {
-            Ok(bytes) => {
-                let file: IdentityFile =
-                    serde_json::from_slice(&bytes).context(ParseStateSnafu { path })?;
-                let mut private = [0; KEY_LEN];
-                if !hex::decode_into(&file.private_key, &mut private) {
-                    let source = serde::de::Error::custom("the private key is not 64 hex digits");
-                    return Err(Error::ParseState {
-                        path: path.to_path_buf(),
-                        source,
-                    });
-                }
-                Ok(Self::from_parts(private, file.public_key))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let identity = Self::generate()?;
-                let file = IdentityFile {
-                    private_key: hex::encode(&identity.private),
-                    public_key: identity.public,
-                };
-                let bytes = serde_json::to_vec_pretty(&file).context(ParseStateSnafu { path })?;
-                isthmus_core::durable_file::replace_contents(path, &bytes)
-                    .context(WriteStateSnafu)?;
-                Ok(identity)
-            }
-            Err(source) => Err(Error::ReadState {
-                path: path.to_path_buf(),
-                source,
-            }),
+        if let Some(file) = isthmus_state_file::read::<IdentityFile>(path)? {
+            return Ok(Self::from_parts(file.private_key.0, file.public_key));
         }
+        let identity = Self::generate()?;
+        let file = IdentityFile {
+            private_key: PrivateKey(identity.private),
+            public_key: identity.public,
+        };
+        isthmus_state_file::write(path, &file)?;
+        Ok(identity)
     }
 
     /// A fresh key pair from the system's random source.
@@ -222,7 +225,7 @@ impl Identity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::ScratchDir;
+    use isthmus_core::test_support::ScratchDir;
 
     /// The identity is made once and read back the same on every start:
     /// a new key would make every paired peer refuse this device.
@@ -246,7 +249,9 @@ mod tests {
         std::fs::write(&path, b"{\"privateKey\": \"xyz\"}").unwrap();
         assert!(matches!(
             Identity::load_or_create(&path),
-            Err(Error::ParseState { .. })
+            Err(Error::State {
+                source: isthmus_state_file::Error::Parse { .. }
+            })
         ));
     }
 

@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 isthmus-core.workspace = true
+isthmus-state-file.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
 if-addrs.workspace = true
@@ -27,3 +28,6 @@ socket2.workspace = true
 spake2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }

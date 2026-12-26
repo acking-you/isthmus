@@ -747,7 +747,7 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::ScratchDir;
+    use isthmus_core::test_support::ScratchDir;
 
     const ID: &str = "0123456789abcdef0123456789abcdef";
 

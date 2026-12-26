@@ -13,8 +13,8 @@ use crate::service::{LinkOptions, LinkService};
 use crate::status::{
     Direction, LinkStatus, PairFailure, PairRole, PairStage, TransferFailure, TransferState,
 };
-use crate::test_support::ScratchDir;
 use crate::wire::PROTOCOL_VERSION;
+use isthmus_core::test_support::ScratchDir;
 
 /// How long any one step may take before the test fails.
 const STEP: Duration = Duration::from_secs(20);
