@@ -2,11 +2,12 @@
 /// popup is a second Flutter engine beside the main one: both have to draw at
 /// the same time, the popup has to come up while the main window is hidden,
 /// and quitting with it open has to end cleanly. Only the parent process can
-/// tell a crash in any of these.
+/// tell a crash in any of these. `ISTHMUS_POPUP_CHECK` says whether the main
+/// window is `hidden` or `drawing` when the popup's engine starts.
 library;
 
 import 'dart:async';
-import 'dart:io' show exit;
+import 'dart:io' show Platform, exit;
 import 'dart:ui' show AppExitType, Locale;
 
 import 'package:flutter/services.dart';
@@ -33,14 +34,19 @@ Future<void> main(List<String> arguments) async {
   Timer(const Duration(seconds: 45), () => exit(2));
   WidgetsFlutterBinding.ensureInitialized();
   await windowManager.ensureInitialized();
-  // The main window draws without a pause while the popup's engine starts.
-  // On Windows, Flutter 3.50 crashes here (flutter/flutter#197347).
+  // The main window draws without a pause. On Windows, Flutter 3.50 crashes
+  // when the popup draws beside it (flutter/flutter#197347).
   runApp(
     const MaterialApp(
       home: Material(child: Center(child: CircularProgressIndicator())),
     ),
   );
-  await windowManager.show();
+  if (Platform.environment['ISTHMUS_POPUP_CHECK'] == 'drawing') {
+    await windowManager.show();
+  } else {
+    // A hidden window need not draw, so wait on native answers alone.
+    await windowManager.hide();
+  }
   final state = await _translator.invokeMethod<String>('configure', {
     'code': null,
     'keptBy': <String>[],
@@ -55,8 +61,5 @@ Future<void> main(List<String> arguments) async {
     if (await _translator.invokeMethod<bool>('open') != true) exit(4);
     await Future<void>.delayed(const Duration(milliseconds: 500));
   }
-  // A hidden window need not draw, so wait on native answers alone.
-  await windowManager.hide();
-  if (await _translator.invokeMethod<bool>('open') != true) exit(4);
   await ServicesBinding.instance.exitApplication(AppExitType.required);
 }

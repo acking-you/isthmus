@@ -12,13 +12,18 @@ try {
   } else {
     (Get-Item build/windows/x64/runner/Debug/Isthmus.exe).FullName
   }
-  $app = Start-Process $program -PassThru
-  if (!$app.WaitForExit(60000)) {
-    $app.Kill()
-    throw "The popup check timed out"
+  foreach ($window in 'hidden', 'drawing') {
+    $env:ISTHMUS_POPUP_CHECK = $window
+    $app = Start-Process $program -PassThru
+    if (!$app.WaitForExit(60000)) {
+      $app.Kill()
+      throw "The popup check timed out, main window $window"
+    }
+    # 2: no answer in time, 3: a shortcut was taken, 4: the popup did not open.
+    if ($app.ExitCode -ne 0) {
+      throw "The popup check returned $($app.ExitCode), main window $window"
+    }
   }
-  # 2: no answer in time, 3: a shortcut was taken, 4: the popup did not open.
-  if ($app.ExitCode -ne 0) { throw "The popup check returned $($app.ExitCode)" }
 } finally {
   Pop-Location
 }
