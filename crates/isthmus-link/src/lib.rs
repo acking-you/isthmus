@@ -28,7 +28,6 @@
 pub mod discovery;
 pub mod error;
 pub mod files;
-mod hex;
 pub mod identity;
 pub mod pairing;
 pub mod path;
@@ -40,6 +39,8 @@ pub mod wire;
 
 #[cfg(test)]
 mod tests;
+
+use isthmus_link_protocol::hex;
 
 pub use error::Error;
 pub use identity::DeviceId;

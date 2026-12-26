@@ -526,6 +526,7 @@ dependencies = [
  "hmac",
  "if-addrs",
  "isthmus-core",
+ "isthmus-link-protocol",
  "isthmus-state-file",
  "mdns-sd",
  "parking_lot",
@@ -538,6 +539,14 @@ dependencies = [
  "spake2",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "isthmus-link-protocol"
+version = "0.1.8"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

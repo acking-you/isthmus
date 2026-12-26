@@ -15,12 +15,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+pub use isthmus_link_protocol::{Entry, MAX_ENTRIES};
 
 use crate::error::Error;
-
-/// The most entries one send may hold.
-pub const MAX_ENTRIES: usize = 100_000;
 
 /// The longest relative path accepted, in bytes.
 const MAX_PATH_BYTES: usize = 1024;
@@ -33,20 +30,6 @@ pub const STAGING_PREFIX: &str = ".isthmus-";
 
 /// Names never sent: Finder's and Explorer's per-folder bookkeeping.
 const SKIPPED_NAMES: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini"];
-
-/// One file or folder of an offer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Entry {
-    /// The relative path, `/`-separated.
-    pub path: String,
-    /// The file's length; 0 for a folder.
-    #[serde(default)]
-    pub size: u64,
-    /// Whether this is a folder.
-    #[serde(default)]
-    pub dir: bool,
-}
 
 /// What a send collected: the entries and, for each, the file to read
 /// (`None` for a folder).

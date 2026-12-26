@@ -2,7 +2,7 @@
 //! rather than take a crate for.
 
 /// `bytes` as lowercase hex.
-pub(crate) fn encode(bytes: &[u8]) -> String {
+pub fn encode(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -14,7 +14,7 @@ pub(crate) fn encode(bytes: &[u8]) -> String {
 
 /// Fills `out` from `text`, which must be exactly twice as long and hex
 /// (either case); false otherwise, with `out` partly written.
-pub(crate) fn decode_into(text: &str, out: &mut [u8]) -> bool {
+pub fn decode_into(text: &str, out: &mut [u8]) -> bool {
     let bytes = text.as_bytes();
     if bytes.len() != out.len() * 2 {
         return false;
@@ -30,7 +30,7 @@ pub(crate) fn decode_into(text: &str, out: &mut [u8]) -> bool {
 }
 
 /// `text` decoded, or `None` when it is not hex of an even length.
-pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
+pub fn decode(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) {
         return None;
     }

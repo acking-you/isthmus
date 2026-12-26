@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::error::Error;
+pub use isthmus_link_protocol::PeerOs;
+
 use crate::identity::{DeviceId, PublicKey};
 
 /// What the user set, in the data directory.
@@ -74,19 +76,6 @@ impl LinkSettings {
         }
         self.former_receive_dirs.truncate(FORMER_RECEIVE_DIRS);
     }
-}
-
-/// The operating system a device runs, as it says in its announcement.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PeerOs {
-    Macos,
-    Windows,
-    Linux,
-    /// Anything this version does not know.
-    #[default]
-    #[serde(other)]
-    Other,
 }
 
 /// Every paired device.
