@@ -22,7 +22,7 @@ use crate::error::Error;
 pub fn list_services() -> Result<Vec<HidService>, Error> {
     #[cfg(target_os = "macos")]
     {
-        macos::hid::list_services()
+        macos::hid::list_services().map_err(hid_error)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -55,6 +55,16 @@ pub fn recover_journal(data_dir: &Path) -> Result<RecoveryReport, Error> {
     }
 }
 
+/// A failure of the HID crate as the service reports it.
+#[cfg(target_os = "macos")]
+fn hid_error(error: macos::hid::Error) -> Error {
+    match error {
+        macos::hid::Error::Unavailable => Error::Unsupported {
+            what: "the HID event system",
+        },
+    }
+}
+
 /// The journal belongs to whoever holds the instance lock, so recovery
 /// takes it first; a journal from another boot is deleted unread, since the
 /// restart already undid it.
@@ -81,7 +91,7 @@ fn recover_journal_macos(data_dir: &Path) -> Result<RecoveryReport, Error> {
         JournalStart::Recover => {
             let mut store =
                 macos::devices::JournalStore::new(path, journal, boot.unwrap_or_default());
-            let report = macos::hid::recover_once(&mut store)?;
+            let report = macos::hid::recover_once(&mut store).map_err(hid_error)?;
             Ok(RecoveryReport {
                 restored: report.restored,
                 left: report.left,

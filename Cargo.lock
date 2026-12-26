@@ -512,6 +512,7 @@ dependencies = [
  "isthmus-input-pointer",
  "isthmus-input-settings",
  "isthmus-input-status",
+ "isthmus-macos-hid",
  "isthmus-state-file",
  "libc",
  "objc2",
@@ -743,6 +744,22 @@ dependencies = [
  "snafu",
  "snow",
  "tokio",
+]
+
+[[package]]
+name = "isthmus-macos-hid"
+version = "0.1.8"
+dependencies = [
+ "block2",
+ "isthmus-input-device",
+ "isthmus-input-hid-plan",
+ "isthmus-input-journal",
+ "isthmus-input-status",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "parking_lot",
+ "snafu",
+ "tracing",
 ]
 
 [[package]]

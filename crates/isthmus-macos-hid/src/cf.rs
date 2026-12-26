@@ -14,7 +14,7 @@ use objc2_core_foundation::{
     kCFRunLoopDefaultMode,
 };
 
-use crate::journal::PropertyValue;
+use isthmus_input_journal::PropertyValue;
 
 /// The source key of one `UserKeyMapping` entry.
 pub(crate) const MAPPING_SRC: &str = "HIDKeyboardModifierMappingSrc";

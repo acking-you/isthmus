@@ -8,10 +8,9 @@
 //! `crate::service` glues them together.
 
 pub(crate) mod actions;
-pub(crate) mod cf;
 pub(crate) use isthmus_input_hid_plan as devices;
 pub(crate) mod display;
-pub(crate) mod hid;
+pub(crate) use isthmus_macos_hid as hid;
 pub(crate) mod hotkeys;
 pub(crate) mod input_sources;
 pub(crate) mod inspect;
