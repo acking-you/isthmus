@@ -134,7 +134,7 @@ flutter test integration_test/tray_test.dart -d windows
 cmake --build build/windows/x64 --config Debug --target drop_corner_test
 ./build/windows/x64/runner/Debug/drop_corner_test.exe
 pwsh -NoProfile -File integration_test/windows_exit.ps1  # checks the process exit code
-pwsh -NoProfile -File integration_test/translator_popup.ps1  # the popup opens, and quitting with it open is clean
+pwsh -NoProfile -File integration_test/translator_popup.ps1  # the popup opens beside a drawing or hidden main window, and quits cleanly
 ```
 
 `ISTHMUS_UI_PREVIEW_DIR=/tmp/isthmus flutter test test/preview_test.dart`
@@ -154,7 +154,10 @@ flutter build macos --debug
 macOS grants Accessibility (and Local Network access) to the terminal, not
 to Isthmus; test permissions with the app opened from Finder or `open`.
 
-On Windows, from the repository root in PowerShell:
+On Windows, use the Flutter version that `FLUTTER_VERSION_WINDOWS` names in
+`.github/workflows/ci.yml`. With Flutter 3.50 the app crashes when the
+translator's popup opens while the main window draws. From the repository
+root in PowerShell:
 
 ```bash
 pwsh -File scripts/build/isthmus-ffi-windows.ps1   # stage ui/native/windows/x64/isthmus_ffi.dll
