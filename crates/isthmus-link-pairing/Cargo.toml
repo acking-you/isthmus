@@ -12,8 +12,9 @@ publish = false
 workspace = true
 
 [dependencies]
-getrandom.workspace = true
+getrandom = { workspace = true, features = ["std"] }
 hmac.workspace = true
 isthmus-link-identity.workspace = true
 sha2.workspace = true
-spake2.workspace = true
+snafu.workspace = true
+spake2 = { workspace = true, features = ["std"] }

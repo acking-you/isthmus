@@ -45,20 +45,30 @@ snafu = "0.9.2"
 tracing = "0.1.40"
 tracing-subscriber = { version = "0.3.18", features = ["env-filter", "fmt"] }
 
-# isthmus-link: finding other Isthmus computers, pairing with a code and
-# sending files. Pure Rust throughout (no C or assembly to cross-compile), so
-# the Windows build type-checks from a Mac. snow's `std` feature would pull in
-# ring through a non-optional feature edge, so it stays off; snow is then
-# no_std with alloc and its errors implement `core::error::Error`.
+# The isthmus-link family: finding other Isthmus computers, pairing with a
+# code and sending files. Pure Rust throughout (no C or assembly to
+# cross-compile), so the Windows build type-checks from a Mac. Each of these
+# reaches only the crates that name it: tokio the wire (its I/O traits and
+# timers) and the service, which alone adds a runtime, sockets and files;
+# snow the identity and the wire; spake2 and hmac the pairing; sha2 the
+# identity and the pairing; getrandom the pairing and the transfer ids.
+# snow's `std` feature would pull in ring through a non-optional feature
+# edge, so it stays off; snow is then no_std with alloc and its errors
+# implement `core::error::Error`. The members that keep a getrandom or spake2
+# error as a cause turn on that crate's `std`, which only adds the `Error`
+# impl.
 tokio = { version = "1.54.1", default-features = false }
 snow = { version = "0.10.0", default-features = false, features = ["use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
 spake2 = "0.4.0"
 hmac = "0.12.1"
 sha2 = "0.10.9"
 getrandom = "0.3.4"
-# `logging` routes its `log` records (send failures among them, which is how
-# a Local Network block shows) into tracing: `RUST_LOG=mdns_sd=trace`.
+# isthmus-link-discovery alone. `logging` routes its `log` records (send
+# failures among them, which is how a Local Network block shows) into
+# tracing: `RUST_LOG=mdns_sd=trace`.
 mdns-sd = { version = "0.22.0", default-features = false, features = ["logging"] }
+# isthmus-link-platform reads the interfaces and pins a socket to one; the
+# service uses socket2 for its IPv6-only listener.
 if-addrs = "0.15.0"
 socket2 = { version = "0.6.5", features = ["all"] }
 

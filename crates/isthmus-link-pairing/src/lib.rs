@@ -27,7 +27,21 @@
 use hmac::{Hmac, Mac};
 use isthmus_link_identity::DeviceId;
 use sha2::{Digest, Sha256};
+use snafu::{ResultExt, Snafu};
 use spake2::{Ed25519Group, Identity as SpakeIdentity, Password, Spake2};
+
+/// What can go wrong in the cryptography of a pairing.
+#[derive(Debug, Snafu)]
+pub enum Error {
+    /// The system's random source gave nothing, so no code or nonce was
+    /// made.
+    #[snafu(display("the system gave no random bytes"))]
+    Random { source: getrandom::Error },
+
+    /// SPAKE2 failed: the other side's message was malformed.
+    #[snafu(display("the other device's pairing message is malformed"))]
+    BadMessage { source: spake2::Error },
+}
 
 /// How many digits a code has.
 pub const CODE_DIGITS: usize = 6;
@@ -45,13 +59,13 @@ impl std::fmt::Debug for PairCode {
 
 impl PairCode {
     /// A uniformly random code from the system's random source.
-    pub fn random() -> Result<Self, getrandom::Error> {
+    pub fn random() -> Result<Self, Error> {
         // Rejection sampling keeps every code equally likely: values at or
         // above the largest multiple of 10^6 below 2^32 are drawn again.
         const LIMIT: u32 = u32::MAX - (u32::MAX % 1_000_000);
         loop {
             let mut bytes = [0; 4];
-            getrandom::fill(&mut bytes)?;
+            getrandom::fill(&mut bytes).context(RandomSnafu)?;
             let value = u32::from_le_bytes(bytes);
             if value < LIMIT {
                 return Ok(Self(format!("{:06}", value % 1_000_000)));
@@ -88,9 +102,9 @@ impl std::fmt::Debug for Nonce {
 
 impl Nonce {
     /// A nonce from the system's random source.
-    pub fn random() -> Result<Self, getrandom::Error> {
+    pub fn random() -> Result<Self, Error> {
         let mut bytes = [0; 32];
-        getrandom::fill(&mut bytes)?;
+        getrandom::fill(&mut bytes).context(RandomSnafu)?;
         Ok(Self(bytes))
     }
 
@@ -157,10 +171,6 @@ pub struct Exchange {
     spake: Spake2<Ed25519Group>,
 }
 
-/// SPAKE2 failed: the other side's message was malformed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BadMessage;
-
 /// Starts `role`'s side of the exchange for `code`, between `initiator` and
 /// `responder`; the returned bytes go to the other side.
 pub fn start(
@@ -182,11 +192,11 @@ pub fn start(
 impl Exchange {
     /// The shared key from the other side's message. Both sides get the
     /// same key only if they used the same code.
-    pub fn finish(self, theirs: &[u8]) -> Result<SharedKey, BadMessage> {
+    pub fn finish(self, theirs: &[u8]) -> Result<SharedKey, Error> {
         self.spake
             .finish(theirs)
             .map(SharedKey)
-            .map_err(|_| BadMessage)
+            .context(BadMessageSnafu)
     }
 }
 

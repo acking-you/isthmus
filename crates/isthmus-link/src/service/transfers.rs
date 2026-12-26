@@ -7,10 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use snafu::ResultExt;
 use tokio::sync::watch;
 
 use super::{Core, LinkService, Outcome, State, Transfer, now_seconds, receive, send};
-use crate::error::Error;
+use crate::error::{Error, ReceiveDirSnafu, RevealSnafu};
 use crate::files;
 use crate::identity::DeviceId;
 use crate::platform;
@@ -47,9 +48,7 @@ impl LinkService {
                 id: peer.to_string(),
             })?;
         let collected = files::collect(&paths)?;
-        let id = files::new_transfer_id().map_err(|_| Error::Runtime {
-            source: std::io::Error::other("no random source"),
-        })?;
+        let id = files::new_transfer_id()?;
         let (cancel, cancel_rx) = watch::channel(false);
         let transfer = Transfer {
             id: id.clone(),
@@ -122,15 +121,14 @@ impl LinkService {
         let core = &self.core;
         let choice = core.next_serial();
         let dir = dir.filter(|dir| dir != &core.default_receive_dir);
-        let checked = match &dir {
-            Some(dir) => files::check_receive_dir(dir),
-            None => std::fs::create_dir_all(&core.default_receive_dir)
-                .and_then(|()| files::check_receive_dir(&core.default_receive_dir)),
-        };
-        checked.map_err(|source| Error::ReceiveDir {
-            path: dir.as_ref().unwrap_or(&core.default_receive_dir).clone(),
-            source,
-        })?;
+        match &dir {
+            Some(dir) => files::check_receive_dir(dir)?,
+            None => {
+                let path = &core.default_receive_dir;
+                std::fs::create_dir_all(path).context(ReceiveDirSnafu { path })?;
+                files::check_receive_dir(path)?;
+            }
+        }
         let mut state = core.state.lock();
         if state.receive_choice > choice {
             // A folder chosen after this one, slow to answer, is in use.
@@ -180,18 +178,15 @@ impl LinkService {
                 transfer.saved_to.clone()
             }
         };
-        let result = match &target {
-            Some(path) if path != &receive_dir => platform::reveal(path),
+        match &target {
+            Some(path) if path != &receive_dir => Ok(platform::reveal(path)?),
             _ => {
                 let _ = self.core.make_default_dir(&receive_dir);
                 // The file manager itself would not say that it is gone.
-                std::fs::metadata(&receive_dir).and_then(|_| platform::open_folder(&receive_dir))
+                std::fs::metadata(&receive_dir).context(RevealSnafu { path: &receive_dir })?;
+                Ok(platform::open_folder(&receive_dir)?)
             }
-        };
-        result.map_err(|source| Error::Reveal {
-            path: target.unwrap_or(receive_dir),
-            source,
-        })
+        }
     }
 }
 

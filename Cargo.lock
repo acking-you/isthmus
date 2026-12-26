@@ -522,7 +522,6 @@ dependencies = [
 name = "isthmus-link"
 version = "0.1.8"
 dependencies = [
- "getrandom 0.3.4",
  "isthmus-core",
  "isthmus-link-discovery",
  "isthmus-link-files",
@@ -536,7 +535,6 @@ dependencies = [
  "isthmus-state-file",
  "parking_lot",
  "serde",
- "serde_json",
  "snafu",
  "socket2",
  "tokio",
@@ -588,6 +586,7 @@ dependencies = [
  "hmac",
  "isthmus-link-identity",
  "sha2",
+ "snafu",
  "spake2",
 ]
 
@@ -605,6 +604,7 @@ dependencies = [
  "if-addrs",
  "isthmus-link-path",
  "isthmus-link-protocol",
+ "snafu",
  "socket2",
 ]
 

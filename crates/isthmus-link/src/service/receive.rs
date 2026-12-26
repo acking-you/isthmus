@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use isthmus_core::Causes;
 use parking_lot::Mutex;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 use tokio::sync::watch;
@@ -148,7 +149,10 @@ pub(super) async fn run(
         let (core, plan) = (core.clone(), plan.clone());
         let (receive_dir, staging) = (receive_dir.clone(), staging.clone());
         tokio::task::spawn_blocking(move || {
-            core.make_default_dir(&receive_dir)?;
+            if let Err(source) = core.make_default_dir(&receive_dir) {
+                let path = receive_dir;
+                return Err(files::Error::ReceiveDir { path, source });
+            }
             plan.prepare(&staging)
         })
         .await
@@ -156,7 +160,11 @@ pub(super) async fn run(
     let offsets = match prepared {
         Ok(Ok(offsets)) => Some(offsets),
         Ok(Err(error)) => {
-            warn!(dir = %receive_dir.display(), %error, "the receive folder cannot take files");
+            warn!(
+                dir = %receive_dir.display(),
+                error = %Causes(&error),
+                "the receive folder cannot take files"
+            );
             None
         }
         Err(_) => None,
@@ -344,8 +352,8 @@ pub(super) async fn run(
                     Ok(Err(Placing::Incomplete)) => {
                         core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
                     }
-                    Ok(Err(Placing::Disk(error))) => {
-                        warn!(%error, "could not put the received files in place");
+                    Ok(Err(Placing::Disk { source })) => {
+                        warn!(error = %source, "could not put the received files in place");
                         disk_full(&core, &id, &mut writer, None, staging).await;
                     }
                     Err(_) => {

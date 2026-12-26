@@ -15,4 +15,5 @@ workspace = true
 if-addrs.workspace = true
 isthmus-link-path.workspace = true
 isthmus-link-protocol.workspace = true
+snafu.workspace = true
 socket2.workspace = true

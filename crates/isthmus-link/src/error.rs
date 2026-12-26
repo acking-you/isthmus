@@ -4,6 +4,10 @@
 //! caller acts on (a device id, a path). Failures inside a connection are
 //! [`crate::wire::WireError`] and end up as a transfer's or a pairing's
 //! failure kind in the status, never as an error of an operation.
+//!
+//! The crates below have their own errors. Each is converted here, one
+//! variant at a time, so the callers above keep this one enum and a new
+//! variant below does not compile until it has a place in it.
 
 use std::path::PathBuf;
 
@@ -142,6 +146,14 @@ impl From<isthmus_link_files::Error> for Error {
             Files::NothingToSend => Error::NothingToSend,
             Files::Source { path, source } => Error::Source { path, source },
             Files::TooManyFiles { limit } => Error::TooManyFiles { limit },
+            Files::ReceiveDir { path, source } | Files::Stage { path, source } => {
+                Error::ReceiveDir { path, source }
+            }
+            // No operation fails on this alone; it is kept as the failure to
+            // start that it was reported as before the crates were split.
+            Files::Random { source } => Error::Runtime {
+                source: std::io::Error::other(source),
+            },
         }
     }
 }
@@ -152,6 +164,17 @@ impl From<isthmus_link_discovery::Error> for Error {
         match error {
             Discovery::Mdns { source } => Error::Discovery { source },
             Discovery::Thread { source } => Error::Runtime { source },
+        }
+    }
+}
+
+impl From<isthmus_link_platform::Error> for Error {
+    fn from(error: isthmus_link_platform::Error) -> Self {
+        use isthmus_link_platform::Error as Platform;
+        match error {
+            Platform::Show { path, source } => Error::Reveal { path, source },
+            // Pinning is best effort and never an operation's failure.
+            Platform::Pin { source, .. } => Error::Runtime { source },
         }
     }
 }

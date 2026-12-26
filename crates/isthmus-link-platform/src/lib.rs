@@ -29,7 +29,27 @@ use std::path::{Path, PathBuf};
 use isthmus_link_path::LocalInterface;
 use isthmus_link_protocol::PeerOs;
 
+use snafu::{ResultExt, Snafu};
+
 pub use interfaces::local_interfaces;
+
+/// A call into the system that failed.
+#[derive(Debug, Snafu)]
+pub enum Error {
+    /// The file manager could not be opened at a path.
+    #[snafu(display("could not show {}", path.display()))]
+    Show {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
+    /// A socket could not be tied to an interface.
+    #[snafu(display("could not pin the socket to {interface}"))]
+    Pin {
+        interface: String,
+        source: std::io::Error,
+    },
+}
 
 /// The system this build runs on, as other devices are told.
 pub fn this_os() -> PeerOs {
@@ -47,13 +67,13 @@ pub fn downloads_dir() -> Option<PathBuf> {
 }
 
 /// Shows `path` selected in the file manager.
-pub fn reveal(path: &Path) -> std::io::Result<()> {
-    imp::reveal(path)
+pub fn reveal(path: &Path) -> Result<(), Error> {
+    imp::reveal(path).context(ShowSnafu { path })
 }
 
 /// Opens the folder `path` in the file manager.
-pub fn open_folder(path: &Path) -> std::io::Result<()> {
-    imp::open_folder(path)
+pub fn open_folder(path: &Path) -> Result<(), Error> {
+    imp::open_folder(path).context(ShowSnafu { path })
 }
 
 /// Makes `socket` leave for `remote` through `interface`, so a self-assigned address
@@ -63,6 +83,8 @@ pub fn bind_to_interface(
     socket: &socket2::Socket,
     interface: &LocalInterface,
     remote: IpAddr,
-) -> std::io::Result<()> {
-    imp::bind_to_interface(socket, interface, remote)
+) -> Result<(), Error> {
+    imp::bind_to_interface(socket, interface, remote).context(PinSnafu {
+        interface: &interface.name,
+    })
 }

@@ -12,7 +12,7 @@ publish = false
 workspace = true
 
 [dependencies]
-getrandom.workspace = true
+getrandom = { workspace = true, features = ["std"] }
 isthmus-link-protocol.workspace = true
 snafu.workspace = true
 tracing.workspace = true

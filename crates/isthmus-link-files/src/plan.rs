@@ -8,7 +8,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::{Entry, MAX_ENTRIES, Names, free_destination, safe_relative, valid_transfer_id};
+use snafu::{ResultExt, Snafu};
+
+use crate::{
+    Entry, Error, MAX_ENTRIES, Names, StageSnafu, free_destination, safe_relative,
+    valid_transfer_id,
+};
 
 /// An offer, checked: every entry with a safe relative path.
 #[derive(Clone)]
@@ -18,11 +23,15 @@ pub struct Plan {
 }
 
 /// Why the files could not be put in place.
-#[derive(Debug)]
+#[derive(Debug, Snafu)]
 pub enum Placing {
     /// A file is shorter than offered: the sender's `done` came early.
+    #[snafu(display("a received file is shorter than offered"))]
     Incomplete,
-    Disk(std::io::Error),
+
+    /// The disk refused a file's length or a move.
+    #[snafu(display("could not put the received files in place"))]
+    Disk { source: std::io::Error },
 }
 
 impl Plan {
@@ -70,7 +79,11 @@ impl Plan {
 
     /// Creates the staging tree and answers how many bytes of each entry it
     /// already holds; a file longer than offered starts again.
-    pub fn prepare(&self, staging: &Path) -> std::io::Result<Vec<u64>> {
+    pub fn prepare(&self, staging: &Path) -> Result<Vec<u64>, Error> {
+        self.stage(staging).context(StageSnafu { path: staging })
+    }
+
+    fn stage(&self, staging: &Path) -> std::io::Result<Vec<u64>> {
         // The staging folder alone: a receive folder that is gone, perhaps a
         // drive not mounted now, is not made up in its place.
         match std::fs::create_dir(staging) {
@@ -119,7 +132,7 @@ impl Plan {
                 continue;
             }
             let length = std::fs::metadata(staging.join(relative))
-                .map_err(Placing::Disk)?
+                .context(DiskSnafu)?
                 .len();
             if length != entry.size {
                 return Err(Placing::Incomplete);
@@ -154,7 +167,7 @@ impl Plan {
                 for (staged, destination) in saved {
                     let _ = std::fs::rename(destination, staged);
                 }
-                return Err(Placing::Disk(error));
+                return Err(Placing::Disk { source: error });
             }
             saved.push((staged, destination));
         }

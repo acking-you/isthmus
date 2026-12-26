@@ -107,8 +107,15 @@ impl DeviceId {
     }
 }
 
+/// Text that is not a device id: anything but 16 lowercase hex digits.
+#[derive(Debug, Clone, PartialEq, Eq, Snafu)]
+#[snafu(display("`{text}` is not a device id"))]
+pub struct InvalidDeviceId {
+    text: String,
+}
+
 impl TryFrom<String> for DeviceId {
-    type Error = String;
+    type Error = InvalidDeviceId;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
         let valid = text.len() == ID_BYTES * 2
@@ -118,7 +125,7 @@ impl TryFrom<String> for DeviceId {
         if valid {
             Ok(Self(text))
         } else {
-            Err(format!("`{text}` is not a device id"))
+            Err(InvalidDeviceId { text })
         }
     }
 }

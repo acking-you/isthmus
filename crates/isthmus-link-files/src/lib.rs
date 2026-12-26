@@ -25,12 +25,12 @@ use std::time::Duration;
 
 use isthmus_link_protocol::hex;
 pub use isthmus_link_protocol::{Entry, MAX_ENTRIES};
-use snafu::Snafu;
+use snafu::{ResultExt, Snafu};
 use tracing::warn;
 
 pub use plan::{Placing, Plan};
 
-/// Why a send could not be collected.
+/// What went wrong with the files of a transfer, by the step that failed.
 #[derive(Debug, Snafu)]
 pub enum Error {
     /// The list of files was empty, or held only things that are skipped.
@@ -47,6 +47,24 @@ pub enum Error {
     /// A send is capped so the offer stays a bounded message.
     #[snafu(display("too many files to send at once (at most {limit})"))]
     TooManyFiles { limit: usize },
+
+    /// The system's random source gave nothing, so no transfer id was made.
+    #[snafu(display("the system gave no random bytes"))]
+    Random { source: getrandom::Error },
+
+    /// The folder chosen for received files cannot take them.
+    #[snafu(display("could not receive files in {}", path.display()))]
+    ReceiveDir {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
+    /// A transfer's staging folder could not be made or measured.
+    #[snafu(display("could not stage received files in {}", path.display()))]
+    Stage {
+        path: PathBuf,
+        source: std::io::Error,
+    },
 }
 
 /// The longest relative path accepted, in bytes.
@@ -306,15 +324,19 @@ pub fn staging_dir(receive_dir: &Path, id: &str) -> PathBuf {
 /// made and a file moved out of it into place. The root of a Windows drive
 /// often allows the first alone. What is made to find out is removed again
 /// where the folder allows it.
-pub fn check_receive_dir(dir: &Path) -> std::io::Result<()> {
+pub fn check_receive_dir(dir: &Path) -> Result<(), Error> {
+    let id = new_transfer_id()?;
+    probe_receive_dir(dir, &id).context(ReceiveDirSnafu { path: dir })
+}
+
+fn probe_receive_dir(dir: &Path, id: &str) -> std::io::Result<()> {
     if !dir.is_absolute() {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
     if !std::fs::metadata(dir)?.is_dir() {
         return Err(std::io::ErrorKind::NotADirectory.into());
     }
-    let id = new_transfer_id().map_err(|_| std::io::Error::other("no random source"))?;
-    let probe = staging_dir(dir, &id);
+    let probe = staging_dir(dir, id);
     std::fs::create_dir(&probe)?;
     let (staged, landed) = (probe.join("probe"), probe.with_extension("probe"));
     let result = std::fs::write(&staged, b"").and_then(|()| std::fs::rename(&staged, &landed));
@@ -324,9 +346,9 @@ pub fn check_receive_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 /// A transfer id: 32 lowercase hex digits from the system's random source.
-pub fn new_transfer_id() -> Result<String, getrandom::Error> {
+pub fn new_transfer_id() -> Result<String, Error> {
     let mut bytes = [0; 16];
-    getrandom::fill(&mut bytes)?;
+    getrandom::fill(&mut bytes).context(RandomSnafu)?;
     Ok(hex::encode(&bytes))
 }
 

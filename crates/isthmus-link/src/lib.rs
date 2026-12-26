@@ -21,9 +21,24 @@
 //!   Connects race the candidates in that order, staggered, so the cable wins
 //!   whenever it works; a session on the network moves to the cable when it
 //!   appears, and a transfer that loses its path resumes on the next one.
-//! - **Plain data above `platform/`.** The OS shows up only there: the
-//!   computer's name, the Downloads folder, revealing a file, binding a
-//!   socket to an interface.
+//! - **Plain data above the platform crate.** The OS shows up only in
+//!   `isthmus-link-platform`: the computer's name, the Downloads folder, the
+//!   interfaces, revealing a file, binding a socket to an interface.
+//!
+//! This crate is the service: it owns the runtime, the sockets, the state
+//! and the order of every exchange, and builds the status the window shows.
+//! It leaves each decision that needs none of that to a crate below, which
+//! it re-exports at the path the code had as a module here:
+//!
+//! - `isthmus-link-protocol`: the messages, versions and limits, as data.
+//! - `isthmus-link-identity` ([`identity`]): the device key and its id.
+//! - `isthmus-link-wire` ([`wire`]): the handshake and the frames.
+//! - `isthmus-link-pairing` ([`pairing`]): codes, nonces and proofs.
+//! - `isthmus-link-path` ([`path`]): candidates, classified and ranked.
+//! - `isthmus-link-store` ([`store`]): `link.json` and `peers.json`.
+//! - `isthmus-link-files` ([`files`]): collecting, safe names and staging.
+//! - `isthmus-link-discovery` ([`discovery`]): mDNS.
+//! - `isthmus-link-platform`: the calls into the operating system.
 
 pub mod error;
 pub mod service;
