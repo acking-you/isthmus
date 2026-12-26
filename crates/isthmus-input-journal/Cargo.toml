@@ -12,12 +12,11 @@ publish = false
 workspace = true
 
 [dependencies]
-isthmus-core.workspace = true
 isthmus-state-file.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 snafu.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 isthmus-core = { workspace = true, features = ["test-support"] }

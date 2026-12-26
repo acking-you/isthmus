@@ -208,44 +208,38 @@ impl State {
 /// unreadable is an error the caller reports; it never silently becomes
 /// the defaults here.
 pub(crate) fn load_settings(path: &Path) -> Result<Option<Settings>, Error> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(Error::ReadSettings {
-                path: path.to_owned(),
-                source,
-            });
-        }
-    };
-    Settings::from_json(&text)
-        .map(Some)
-        .map_err(|source| Error::ParseSettings {
-            path: path.to_owned(),
-            source,
-        })
-}
-
-/// The settings file's bytes.
-pub(crate) fn encode_settings(settings: &Settings) -> Result<Vec<u8>, Error> {
-    let mut bytes = settings
-        .to_json_pretty()
-        .map_err(|source| Error::Encode {
-            what: "the settings",
-            source,
-        })?
-        .into_bytes();
-    bytes.push(b'\n');
-    Ok(bytes)
+    match isthmus_state_file::read::<Settings>(path) {
+        Ok(settings) => Ok(settings.map(Settings::normalized)),
+        Err(error) => Err(settings_error(path, error)),
+    }
 }
 
 /// Writes the settings file atomically: never half written.
 fn save_settings(path: &Path, settings: &Settings) -> Result<(), Error> {
-    let bytes = encode_settings(settings)?;
-    isthmus_core::durable_file::replace_contents(path, &bytes).map_err(|source| Error::WriteFile {
-        path: path.to_owned(),
-        source,
-    })
+    isthmus_state_file::write(path, settings).map_err(|error| settings_error(path, error))
+}
+
+/// A failure of the settings file as the service reports it: each step
+/// keeps its own variant and its cause.
+fn settings_error(path: &Path, error: isthmus_state_file::Error) -> Error {
+    match error {
+        isthmus_state_file::Error::Read { source, .. } => Error::ReadSettings {
+            path: path.to_owned(),
+            source,
+        },
+        isthmus_state_file::Error::Parse { source, .. } => Error::ParseSettings {
+            path: path.to_owned(),
+            source,
+        },
+        isthmus_state_file::Error::Encode { source, .. } => Error::Encode {
+            what: "the settings",
+            source,
+        },
+        isthmus_state_file::Error::Write { source } => Error::WriteFile {
+            path: path.to_owned(),
+            source,
+        },
+    }
 }
 
 /// The status as the UI shows it.
@@ -1749,7 +1743,7 @@ mod tests {
         let mut settings =
             Settings::from_json(r#"{"enabled": true, "fromTheFuture": [1, 2]}"#).unwrap();
         settings.mouse.defaults.lines_per_notch = 5;
-        std::fs::write(&path, encode_settings(&settings).unwrap()).unwrap();
+        save_settings(&path, &settings).unwrap();
         let back = load_settings(&path).unwrap().unwrap();
         assert_eq!(back, settings);
         assert!(back.unknown.contains_key("fromTheFuture"));

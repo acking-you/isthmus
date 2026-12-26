@@ -4,13 +4,14 @@
 //! The journal is only ever read at start, by the one process that holds
 //! the instance lock, and it must never stop that process: a missing one is
 //! empty, and an unreadable one is set aside and read as empty, since
-//! nothing it says can be trusted. Writing is the opposite. A record that
+//! nothing it says can be trusted. Unreadable includes bytes that are not
+//! UTF-8: the file is read through `isthmus-state-file`, which parses bytes. Writing is the opposite. A record that
 //! did not reach the disk is an error, because the property write it
 //! protects must then not happen.
 
 use std::path::{Path, PathBuf};
 
-use isthmus_state_file::set_aside;
+use isthmus_state_file::{Error as FileError, set_aside};
 use snafu::{ResultExt, Snafu};
 use tracing::{info, warn};
 
@@ -20,16 +21,9 @@ use crate::Journal;
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub))]
 pub enum SaveError {
-    /// The journal has no JSON form, so nothing was written.
-    #[snafu(display("could not encode the journal"))]
-    Encode { source: serde_json::Error },
-
-    /// The file could not be replaced and holds what it held.
+    /// The file could not be encoded or replaced, and holds what it held.
     #[snafu(display("could not save the journal {}", path.display()))]
-    Write {
-        path: PathBuf,
-        source: isthmus_core::Error,
-    },
+    Write { path: PathBuf, source: FileError },
 
     /// Nothing is journalled any more, and the file could not be removed.
     #[snafu(display("could not remove the empty journal {}", path.display()))]
@@ -66,14 +60,21 @@ pub fn journal_start(journal: &Journal, boot_session: Option<&str>) -> JournalSt
 /// Reads the journal; a missing one is empty, an unreadable one is set
 /// aside and read as empty (nothing it says can be trusted).
 pub fn load_journal(path: &Path) -> Journal {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
+    match isthmus_state_file::read(path) {
+        Ok(Some(journal)) => journal,
+        Ok(None) => Journal::default(),
+        Err(FileError::Parse { source: error, .. }) => {
             warn!(?error, "the journal is unreadable; setting it aside");
             set_aside(path);
             Journal::default()
-        }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Journal::default(),
-        Err(error) => {
+        }
+        Err(FileError::Read { source: error, .. }) => {
+            warn!(?error, "could not read the journal");
+            Journal::default()
+        }
+        // A read neither encodes nor writes. Should it ever, the journal is
+        // as unknown as one that could not be read.
+        Err(error @ (FileError::Encode { .. } | FileError::Write { .. })) => {
             warn!(?error, "could not read the journal");
             Journal::default()
         }
@@ -91,9 +92,7 @@ pub fn discard_journal(path: &Path) {
 
 /// Writes `journal` to `path` atomically.
 pub fn write_journal(path: &Path, journal: &Journal) -> Result<(), SaveError> {
-    let mut bytes = serde_json::to_vec_pretty(journal).context(EncodeSnafu)?;
-    bytes.push(b'\n');
-    isthmus_core::durable_file::replace_contents(path, &bytes).context(WriteSnafu { path })
+    isthmus_state_file::write(path, journal).context(WriteSnafu { path })
 }
 
 #[cfg(test)]
