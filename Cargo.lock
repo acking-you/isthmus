@@ -510,6 +510,7 @@ dependencies = [
  "isthmus-input-keys",
  "isthmus-input-pointer",
  "isthmus-input-settings",
+ "isthmus-input-status",
  "libc",
  "objc2",
  "objc2-app-kit",
@@ -520,9 +521,7 @@ dependencies = [
  "objc2-io-kit",
  "objc2-service-management",
  "parking_lot",
- "serde",
  "serde_json",
- "snafu",
  "tracing",
 ]
 
@@ -587,6 +586,19 @@ version = "0.1.8"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "isthmus-input-status"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-input-apps",
+ "isthmus-input-device",
+ "isthmus-input-hidmap",
+ "serde",
+ "serde_json",
+ "snafu",
 ]
 
 [[package]]

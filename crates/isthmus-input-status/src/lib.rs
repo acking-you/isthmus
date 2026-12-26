@@ -1,11 +1,19 @@
 //! What the UI shows about Isthmus right now. Every type here crosses the
 //! FFI as camelCase JSON; enums tolerate values a newer library sends.
+//!
+//! This crate decides the shape of what the keyboard-and-mouse service
+//! reports: the status and its parts, the device entries, the change hints
+//! and the one [`Error`] every service call fails with. It leaves filling
+//! them in to the service, and reading the system to the platform crates.
 
+pub mod error;
+
+use isthmus_input_apps::FrontApp;
+use isthmus_input_device::{Device, Layout};
+use isthmus_input_hidmap::HidProfile;
 use serde::{Deserialize, Serialize};
 
-use crate::context::FrontApp;
-use crate::device::{Device, Layout};
-use crate::hidmap::HidProfile;
+pub use error::Error;
 
 /// The state of everything, for the overview.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
