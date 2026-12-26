@@ -51,7 +51,8 @@ use crate::settings_file::{load_settings, save_settings};
 use crate::state::{State, assemble_status, classified, device_entries};
 use crate::status::{Change, DeviceEntry, LoginItem, PermissionKind, SettingsPane, Status};
 
-/// Receives change hints, on an arbitrary thread. It must not block.
+/// Receives change hints, on an arbitrary thread. It must not block. A
+/// stored callback whose type only the caller knows, hence `dyn`.
 pub type ChangeSink = Arc<dyn Fn(Change) + Send + Sync>;
 
 /// How to start the service.
@@ -334,7 +335,6 @@ impl InputService {
     pub fn running_apps(&self) -> Vec<FrontApp> {
         let settings = self.settings();
         let mut apps: Vec<FrontApp> = runtime::running_apps()
-            .into_iter()
             .map(|(bundle_id, name, pid)| classified(bundle_id, name, pid, &settings))
             .collect();
         apps.sort_by_key(|app| app.name.to_lowercase());

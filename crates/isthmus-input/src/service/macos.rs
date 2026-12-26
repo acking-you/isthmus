@@ -689,11 +689,10 @@ impl Shared {
 }
 
 /// Running apps as (bundle id, name, pid).
-pub(super) fn running_apps() -> Vec<(String, String, i32)> {
+pub(super) fn running_apps() -> impl Iterator<Item = (String, String, i32)> {
     workspace::running_apps()
         .into_iter()
         .map(|app| (app.bundle_id, app.name, app.pid))
-        .collect()
 }
 
 /// Opens a URL with `/usr/bin/open`, which hands System Settings deep

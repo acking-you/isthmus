@@ -16,7 +16,6 @@ block2.workspace = true
 isthmus-core.workspace = true
 isthmus-input-engine.workspace = true
 isthmus-input-keys.workspace = true
-isthmus-input-settings.workspace = true
 isthmus-input-status.workspace = true
 libc.workspace = true
 objc2-application-services.workspace = true

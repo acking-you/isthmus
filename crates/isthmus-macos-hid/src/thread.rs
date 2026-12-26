@@ -491,7 +491,8 @@ pub struct HidStart {
     /// What to make true first.
     pub desired: Desired,
     /// Called on the HID thread whenever the summary changes. Must not
-    /// block.
+    /// block. A stored callback, and the thread's state lives in a
+    /// thread-local that cannot be generic, hence `dyn`.
     pub on_summary: Box<dyn Fn(HidSummary) + Send>,
 }
 

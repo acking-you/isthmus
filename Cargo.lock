@@ -791,7 +791,6 @@ dependencies = [
  "isthmus-core",
  "isthmus-input-engine",
  "isthmus-input-keys",
- "isthmus-input-settings",
  "isthmus-input-status",
  "libc",
  "objc2-application-services",

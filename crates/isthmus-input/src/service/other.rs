@@ -31,8 +31,8 @@ impl Shared {
 }
 
 /// No app list off macOS.
-pub(super) fn running_apps() -> Vec<(String, String, i32)> {
-    Vec::new()
+pub(super) fn running_apps() -> impl Iterator<Item = (String, String, i32)> {
+    std::iter::empty()
 }
 
 /// No System Settings.
