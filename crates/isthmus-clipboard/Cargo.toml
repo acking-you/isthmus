@@ -12,6 +12,7 @@ publish = false
 workspace = true
 
 [dependencies]
+isthmus-core.workspace = true
 isthmus-pasteboard.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true

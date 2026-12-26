@@ -69,7 +69,9 @@ pub(crate) fn write(text: &str) -> Result<(), Error> {
     if board.setString_forType(&NSString::from_str(text), string_type) {
         Ok(())
     } else {
-        Err(Error("macOS did not take the text".into()))
+        Err(Error::Refused {
+            step: "macOS did not take the text",
+        })
     }
 }
 
@@ -87,7 +89,7 @@ pub(crate) fn save() -> Result<Saved, Error> {
             };
             size += data.len();
             if size > MAX_SAVED {
-                return Err(Error("the clipboard holds too much to put aside".into()));
+                return Err(Error::TooMuch);
             }
             formats.push((Format::Named(kind.to_string()), data.to_vec()));
         }
@@ -115,7 +117,9 @@ pub(crate) fn restore(saved: &Saved) -> Result<(), Error> {
     if items.is_empty() || board.writeObjects(&NSArray::from_retained_slice(&items)) {
         Ok(())
     } else {
-        Err(Error("macOS did not take the clipboard back".into()))
+        Err(Error::Refused {
+            step: "macOS did not take the clipboard back",
+        })
     }
 }
 

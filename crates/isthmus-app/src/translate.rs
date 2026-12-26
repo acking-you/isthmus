@@ -156,7 +156,7 @@ fn press(keystroke: Keystroke) -> bool {
 }
 
 fn clipboard_error(error: ClipboardError) -> CtlError {
-    CtlError::internal(error.to_string())
+    CtlError::internal(Causes(&error).to_string())
 }
 
 /// Starts the translator on the user's data directory, with its change

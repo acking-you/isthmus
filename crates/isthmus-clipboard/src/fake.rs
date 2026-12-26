@@ -66,7 +66,7 @@ impl Pasteboard for FakePasteboard {
 
     fn save(&self) -> Result<Saved, Error> {
         if self.unkept.load(Ordering::Relaxed) {
-            return Err(Error("too much".into()));
+            return Err(Error::TooMuch);
         }
         let item = match self.read()? {
             Contents::Text(text) => ("text", text.into_bytes()),

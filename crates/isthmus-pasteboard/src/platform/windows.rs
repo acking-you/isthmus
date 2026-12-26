@@ -52,10 +52,9 @@ impl Open {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        Err(Error(format!(
-            "another program holds the clipboard: {}",
-            std::io::Error::last_os_error()
-        )))
+        Err(Error::Held {
+            source: std::io::Error::last_os_error(),
+        })
     }
 }
 
@@ -110,14 +109,14 @@ unsafe fn put(format: u32, bytes: &[u8]) -> Result<(), Error> {
     // SAFETY: a fresh movable block.
     let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) };
     if memory.is_null() {
-        return Err(Error("no memory for the clipboard".into()));
+        return Err(Error::NoMemory);
     }
     // SAFETY: the block just allocated, locked for the copy.
     let target = unsafe { GlobalLock(memory) }.cast::<u8>();
     if target.is_null() {
         // SAFETY: still ours.
         unsafe { GlobalFree(memory) };
-        return Err(Error("no memory for the clipboard".into()));
+        return Err(Error::NoMemory);
     }
     // SAFETY: the bytes fit the block, which nothing else uses.
     unsafe {
@@ -127,10 +126,13 @@ unsafe fn put(format: u32, bytes: &[u8]) -> Result<(), Error> {
     // SAFETY: the clipboard is open, and takes the block on success.
     let placed: HANDLE = unsafe { SetClipboardData(format, memory) };
     if placed.is_null() {
-        let error = std::io::Error::last_os_error();
+        let source = std::io::Error::last_os_error();
         // SAFETY: not taken, so still ours.
         unsafe { GlobalFree(memory) };
-        return Err(Error(format!("Windows did not take the contents: {error}")));
+        return Err(Error::Step {
+            step: "Windows did not take the contents",
+            source,
+        });
     }
     Ok(())
 }
@@ -139,10 +141,10 @@ unsafe fn put(format: u32, bytes: &[u8]) -> Result<(), Error> {
 fn empty(_open: &Open) -> Result<(), Error> {
     // SAFETY: the clipboard is open.
     if unsafe { EmptyClipboard() } == 0 {
-        return Err(Error(format!(
-            "the clipboard could not be emptied: {}",
-            std::io::Error::last_os_error()
-        )));
+        return Err(Error::Step {
+            step: "the clipboard could not be emptied",
+            source: std::io::Error::last_os_error(),
+        });
     }
     Ok(())
 }
@@ -242,17 +244,21 @@ fn copy_drawing(handle: HANDLE, limit: usize) -> Option<Vec<u8>> {
 
 /// Puts a drawing on the clipboard, open and emptied by this thread.
 fn put_drawing(bytes: &[u8]) -> Result<(), Error> {
-    let size = u32::try_from(bytes.len()).map_err(|_| Error("the drawing is too large".into()))?;
+    let size = u32::try_from(bytes.len()).map_err(|_| Error::TooMuch)?;
     // SAFETY: `size` readable bytes, which the call copies.
     let drawing = unsafe { SetEnhMetaFileBits(size, bytes.as_ptr()) };
     if drawing.is_null() {
-        return Err(Error("Windows did not take the drawing".into()));
+        return Err(Error::Refused {
+            step: "Windows did not take the drawing",
+        });
     }
     // SAFETY: the clipboard is open, and takes the drawing on success.
     if unsafe { SetClipboardData(CF_ENHMETAFILE, drawing) }.is_null() {
         // SAFETY: not taken, so still ours.
         unsafe { DeleteEnhMetaFile(drawing) };
-        return Err(Error("Windows did not take the drawing".into()));
+        return Err(Error::Refused {
+            step: "Windows did not take the drawing",
+        });
     }
     Ok(())
 }
@@ -284,9 +290,7 @@ pub(crate) fn save() -> Result<Saved, Error> {
             Keep::Remade | Keep::Opaque => None,
         };
         let Some(bytes) = bytes else {
-            return Err(Error(format!(
-                "format {format} on the clipboard cannot be put aside"
-            )));
+            return Err(Error::Opaque { format });
         };
         size += bytes.len();
         formats.push((Format::Numbered(format), bytes));

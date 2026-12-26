@@ -17,7 +17,7 @@ pub(crate) fn read() -> Result<Contents, Error> {
 }
 
 pub(crate) fn write(_text: &str) -> Result<(), Error> {
-    Err(Error("the clipboard is not shared on this system".into()))
+    Err(Error::Unsupported)
 }
 
 pub(crate) fn save() -> Result<Saved, Error> {

@@ -478,6 +478,7 @@ dependencies = [
 name = "isthmus-clipboard"
 version = "0.1.8"
 dependencies = [
+ "isthmus-core",
  "isthmus-pasteboard",
  "parking_lot",
  "tracing",
@@ -854,6 +855,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "snafu",
  "windows-sys",
 ]
 

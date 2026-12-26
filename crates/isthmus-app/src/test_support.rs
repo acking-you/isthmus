@@ -322,7 +322,7 @@ impl Pasteboard for EmptyPasteboard {
     }
 
     fn write(&self, _: &str) -> Result<(), ClipboardError> {
-        Err(ClipboardError("read only".into()))
+        Err(ClipboardError::Unsupported)
     }
 
     fn save(&self) -> Result<Saved, ClipboardError> {

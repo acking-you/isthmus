@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use isthmus_core::Causes;
 use parking_lot::Mutex;
 
 use crate::borrow::{Borrowed, Late};
@@ -33,7 +34,7 @@ impl State {
             Ok(false) if late.over() => {}
             Ok(false) => self.late = Some(late),
             Err(error) => {
-                tracing::info!(%error, "the clipboard was not put back");
+                tracing::info!(error = %Causes(&error), "the clipboard was not put back");
                 // It stays there, but it is still not the user's to share.
                 self.decider.seen = board.change_count();
             }
@@ -105,7 +106,7 @@ impl<P: Pasteboard + ?Sized + 'static> Watcher<P> {
                             let put = waiting.lock().take();
                             if let Some(Err(error)) = put.map(|text| state.put(&*pasteboard, &text))
                             {
-                                tracing::warn!(%error, "a paired device's text was not put on the clipboard");
+                                tracing::warn!(error = %Causes(&error), "a paired device's text was not put on the clipboard");
                             }
                             if !state.decider.moved(pasteboard.change_count()) {
                                 continue;
@@ -121,7 +122,7 @@ impl<P: Pasteboard + ?Sized + 'static> Watcher<P> {
                         let contents = match pasteboard.read() {
                             Ok(contents) => contents,
                             Err(error) => {
-                                tracing::debug!(%error, "the clipboard could not be read");
+                                tracing::debug!(error = %Causes(&error), "the clipboard could not be read");
                                 continue;
                             }
                         };

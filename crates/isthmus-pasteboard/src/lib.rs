@@ -22,6 +22,8 @@
 
 mod platform;
 
+use snafu::Snafu;
+
 /// The most text shared at once, in UTF-8 bytes: a long log, not a file.
 pub const MAX_TEXT: usize = 4 * 1024 * 1024;
 
@@ -48,16 +50,40 @@ pub enum Access {
 }
 
 /// Why the clipboard could not be read or written.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error(pub String);
+#[derive(Debug, Snafu)]
+pub enum Error {
+    /// This system has no clipboard Isthmus knows.
+    #[snafu(display("the clipboard is not shared on this system"))]
+    Unsupported,
 
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
+    /// Another program kept the clipboard open.
+    #[snafu(display("another program holds the clipboard"))]
+    Held { source: std::io::Error },
+
+    /// More than [`MAX_SAVED`] is on it.
+    #[snafu(display("the clipboard holds too much to put aside"))]
+    TooMuch,
+
+    /// It holds a format only the program that made it can keep, or more of
+    /// one than fits.
+    #[snafu(display("format {format} on the clipboard cannot be put aside"))]
+    Opaque { format: u32 },
+
+    /// A block for the clipboard could not be allocated.
+    #[snafu(display("no memory for the clipboard"))]
+    NoMemory,
+
+    /// The system refused a step and said why.
+    #[snafu(display("{step}"))]
+    Step {
+        step: &'static str,
+        source: std::io::Error,
+    },
+
+    /// The system refused a step without a reason.
+    #[snafu(display("{step}"))]
+    Refused { step: &'static str },
 }
-
-impl std::error::Error for Error {}
 
 /// The system clipboard, behind a trait so the tests touch no real one.
 pub trait Pasteboard: Send + Sync {
