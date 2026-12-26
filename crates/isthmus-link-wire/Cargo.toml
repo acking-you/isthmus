@@ -1,0 +1,24 @@
+[package]
+name = "isthmus-link-wire"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "The bytes of an Isthmus connection: the preamble, the Noise handshake and encrypted frames over any async stream"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-link-identity.workspace = true
+isthmus-link-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snafu.workspace = true
+snow.workspace = true
+tokio = { workspace = true, features = ["io-util", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

@@ -1,0 +1,20 @@
+[package]
+name = "isthmus-link-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "What two Isthmus devices say to each other: the messages, the entries of an offer, the versions and the limits, as plain data"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+sha2.workspace = true
+snafu.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

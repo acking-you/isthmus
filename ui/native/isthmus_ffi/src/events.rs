@@ -1,10 +1,7 @@
-//! Telling the window that something changed.
+//! Getting a change hint to the window.
 //!
-//! A change is an invalidation hint, not state: `{"kind": …, "seq": n}`,
-//! and the window re-reads through the normal ops. A dropped or coalesced
-//! hint therefore costs nothing, and the service's threads never serialize
-//! state for a window that may not be listening. `seq` rises by one per hint
-//! sent, so the window can drop one that arrives behind a slower re-read.
+//! What a hint says is `isthmus-app`'s ([`Hint`]). This module numbers the
+//! hints and posts them.
 //!
 //! A hint travels as a message to a Dart `ReceivePort`, posted with the
 //! VM's own `Dart_PostCObject`, never as a call into an isolate's function.
@@ -17,8 +14,7 @@
 use std::ffi::{CString, c_char};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use isthmus_input::Change;
-use serde::Serialize;
+use isthmus_app::Hint;
 
 use crate::callback::CallbackSlot;
 
@@ -77,36 +73,17 @@ static CHANGE_PORT: CallbackSlot<ChangePort> = CallbackSlot::empty();
 /// The next hint's `seq`.
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// The payload: an input service [`Change`], or [`LINK`].
-#[derive(Debug, Clone, Copy, Serialize)]
-struct ChangeHint<K> {
-    kind: K,
-    seq: u64,
-}
-
-/// The kind file sharing's hints carry: re-read `link_status`.
-const LINK: &str = "link";
-
-/// Tells the window that `change` happened. The service's change sink: it
-/// never blocks, and does nothing when no port is installed.
-pub(crate) fn emit(change: Change) {
-    emit_to(&CHANGE_PORT, &SEQ, change);
-}
-
-/// Tells the window that file sharing changed; file sharing's change sink.
-pub(crate) fn emit_link() {
-    emit_to(&CHANGE_PORT, &SEQ, LINK);
+/// Tells the window what to re-read. The services' change sink: it never
+/// blocks, and does nothing when no port is installed.
+pub(crate) fn emit(hint: Hint) {
+    emit_to(&CHANGE_PORT, &SEQ, hint);
 }
 
 /// [`emit`] on a given slot and counter, so the tests need not share the
 /// process's.
-fn emit_to<K: Serialize + Copy>(slot: &CallbackSlot<ChangePort>, seq: &AtomicU64, change: K) {
+fn emit_to(slot: &CallbackSlot<ChangePort>, seq: &AtomicU64, hint: Hint) {
     slot.with(|target| {
-        let hint = ChangeHint {
-            kind: change,
-            seq: seq.fetch_add(1, Ordering::Relaxed),
-        };
-        let Ok(json) = serde_json::to_string(&hint) else {
+        let Some(json) = hint.payload(seq.fetch_add(1, Ordering::Relaxed)) else {
             return;
         };
         let Ok(text) = CString::new(json) else {
@@ -147,6 +124,7 @@ fn change_port(post: Option<PostCObject>, port: i64) -> Option<ChangePort> {
 mod tests {
     use std::ffi::CStr;
 
+    use isthmus_input::Change;
     use parking_lot::Mutex;
     use serde_json::Value;
 
@@ -200,19 +178,19 @@ mod tests {
     fn hints_carry_the_kind_and_a_rising_sequence() {
         let slot = CallbackSlot::<ChangePort>::empty();
         let seq = AtomicU64::new(0);
-        emit_to(&slot, &seq, Change::Status);
+        emit_to(&slot, &seq, Hint::Input(Change::Status));
         assert_eq!(seq.load(Ordering::Relaxed), 0, "no listener, no hint");
 
         slot.store(Some(ChangePort {
             post: fake_post,
             port: 101,
         }));
-        emit_to(&slot, &seq, Change::Settings);
-        emit_to(&slot, &seq, Change::FrontApp);
-        emit_to(&slot, &seq, Change::Devices);
-        emit_to(&slot, &seq, LINK);
+        emit_to(&slot, &seq, Hint::Input(Change::Settings));
+        emit_to(&slot, &seq, Hint::Input(Change::FrontApp));
+        emit_to(&slot, &seq, Hint::Input(Change::Devices));
+        emit_to(&slot, &seq, Hint::Link);
         slot.store(None);
-        emit_to(&slot, &seq, Change::Status);
+        emit_to(&slot, &seq, Hint::Input(Change::Status));
 
         let expected: Vec<Value> = vec![
             serde_json::json!({"kind": "settings", "seq": 0}),
@@ -235,13 +213,13 @@ mod tests {
             post: fake_post,
             port: DEAD_PORT,
         }));
-        emit_to(&slot, &seq, Change::FrontApp);
+        emit_to(&slot, &seq, Hint::Input(Change::FrontApp));
 
         slot.store(Some(ChangePort {
             post: fake_post,
             port: 102,
         }));
-        emit_to(&slot, &seq, Change::Status);
+        emit_to(&slot, &seq, Hint::Input(Change::Status));
         assert_eq!(
             posted_to(102),
             vec![serde_json::json!({"kind": "status", "seq": 1})]

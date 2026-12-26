@@ -13,8 +13,8 @@ use crate::service::{LinkOptions, LinkService};
 use crate::status::{
     Direction, LinkStatus, PairFailure, PairRole, PairStage, TransferFailure, TransferState,
 };
-use crate::test_support::ScratchDir;
 use crate::wire::PROTOCOL_VERSION;
+use isthmus_core::test_support::ScratchDir;
 
 /// How long any one step may take before the test fails.
 const STEP: Duration = Duration::from_secs(20);
@@ -740,8 +740,9 @@ fn a_copy_reaches_the_paired_device_and_both_say_so() {
             .is_some_and(|event| event.direction == Direction::Receive)
     });
     assert_eq!(received.clipboard.last.unwrap().chars, 24);
-    // The session carried on after the clipboard.
-    assert!(online_with(&b.service.status(), &a_id));
+    // The two stay connected after the clipboard. They may still be settling
+    // on one connection, so the last one may be a moment away.
+    b.wait("the session to carry on", |s| online_with(s, &a_id));
 }
 
 /// Turned off on the receiving device, nothing lands there; turned off on

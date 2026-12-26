@@ -9,9 +9,9 @@ rules; [architecture.md](architecture.md) maps the code.
 
 | Layer | What it changes | Where | Needs |
 | --- | --- | --- | --- |
-| **HID key mapping** | Which modifier each physical key is, per keyboard | `UserKeyMapping` on the keyboard's HID services ([`hidmap.rs`](../crates/isthmus-input/src/hidmap.rs)) | Nothing; the keyboard tap must run for the Windows profile |
-| **Event tap** | Shortcuts one key cannot express, wheel and side buttons | One active `kCGHIDEventTap` on its own thread ([`engine/`](../crates/isthmus-input/src/engine)) | Accessibility |
-| **Pointer properties** | Pointer speed and acceleration, per mouse | HID event-system properties ([`pointer.rs`](../crates/isthmus-input/src/pointer.rs)) | Nothing |
+| **HID key mapping** | Which modifier each physical key is, per keyboard | `UserKeyMapping` on the keyboard's HID services ([`isthmus-input-hidmap`](../crates/isthmus-input-hidmap/src/lib.rs)) | Nothing; the keyboard tap must run for the Windows profile |
+| **Event tap** | Shortcuts one key cannot express, wheel and side buttons | One active `kCGHIDEventTap` on its own thread ([`isthmus-macos-tap`](../crates/isthmus-macos-tap/src/lib.rs), deciding through [`isthmus-input-engine`](../crates/isthmus-input-engine/src)) | Accessibility |
+| **Pointer properties** | Pointer speed and acceleration, per mouse | HID event-system properties ([`isthmus-input-pointer`](../crates/isthmus-input-pointer/src/lib.rs)) | Nothing |
 
 Ctrl acting as Command is done by the HID mapping, not by the tap: a mapped
 key is a real Command to every app, including password fields, where
@@ -96,7 +96,7 @@ services so F2, F5 and F11 are F-keys, as on Windows.
 
 ### App classes
 
-| Class | Who (built-in lists in [`context.rs`](../crates/isthmus-input/src/context.rs)) | Ctrl | Groups |
+| Class | Who (built-in lists in [`isthmus-input-apps`](../crates/isthmus-input-apps/src/lib.rs)) | Ctrl | Groups |
 | --- | --- | --- | --- |
 | Standard | everything else | acts as Command | all |
 | Terminal | Terminal, iTerm2, Warp, Ghostty, kitty, WezTerm, Alacritty, Hyper, Tabby, ... | stays Ctrl (Ctrl+C interrupts) | windows, start menu, system, input source, terminal |
@@ -109,7 +109,7 @@ built-in lists. Apple's Screen Sharing is standard: the other side is a Mac.
 ### Shortcut table
 
 Read "Ctrl", "Win" and "Alt" as the Windows keys, decoded from the side bits
-under the current profile ([`hidmap::decode`](../crates/isthmus-input/src/hidmap.rs)).
+under the current profile ([`hidmap::decode`](../crates/isthmus-input-hidmap/src/lib.rs)).
 An event with a modifier from a Mac-style keyboard is never translated. The
 first matching row wins, top to bottom. Every rewrite keeps the event's
 non-modifier bits; a changed keycode is sent as a new key event; a key's
@@ -302,7 +302,7 @@ monitor as it does on Windows.
 
 What Isthmus does is set in one file,
 `~/Library/Application Support/Isthmus/settings.json`
-([`settings.rs`](../crates/isthmus-input/src/settings.rs)):
+([`isthmus-input-settings`](../crates/isthmus-input-settings/src/lib.rs)):
 
 | Part | What it holds |
 | --- | --- |
@@ -312,7 +312,7 @@ What Isthmus does is set in one file,
 
 A device's entry follows it across replugs, KVM switches and restarts: its
 id is the transport, vendor, product, kind and serial number, or the USB
-port when there is no serial ([`device.rs`](../crates/isthmus-input/src/device.rs)).
+port when there is no serial ([`isthmus-input-device`](../crates/isthmus-input-device/src/lib.rs)).
 A device with an entry of its own is listed while disconnected too.
 
 Presets are values, not modes. Each applies to the keyboard, the mouse or

@@ -5,7 +5,7 @@ library;
 
 import 'dart:async';
 
-import 'package:isthmus_ui/src/shell/app_prefs.dart';
+import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/updates/release.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';
 

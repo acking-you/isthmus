@@ -1,0 +1,15 @@
+[package]
+name = "isthmus-input-device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "HID services grouped into keyboards, mice and trackpads with stable ids and layouts"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true

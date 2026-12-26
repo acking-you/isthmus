@@ -11,6 +11,10 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# Scratch directories for the tests of the crates above.
+test-support = []
+
 [dependencies]
 snafu.workspace = true
 

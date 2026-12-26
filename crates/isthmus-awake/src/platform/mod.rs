@@ -9,8 +9,14 @@ mod other;
 mod windows;
 
 #[cfg(target_os = "macos")]
+pub use macos::Held;
+#[cfg(target_os = "macos")]
 pub(crate) use macos::{SUPPORTED, hold};
 #[cfg(not(any(target_os = "macos", windows)))]
+pub use other::Held;
+#[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) use other::{SUPPORTED, hold};
+#[cfg(windows)]
+pub use windows::Held;
 #[cfg(windows)]
 pub(crate) use windows::{SUPPORTED, hold};

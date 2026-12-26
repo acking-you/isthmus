@@ -192,7 +192,7 @@ also from the last four receive folders used before.
 - The clipboard shares text, not images or files (send files with Send).
 - Each frame is authenticated in transit; there is no hash of a whole file.
   A file whose length changes while it is sent fails the transfer.
-- The Windows app has the Devices and Settings pages: the keyboard and
+- The Windows app has no Keyboard, Mouse or Overview page: the keyboard and
   mouse habits are a Mac's.
 
 ## Trying it on one computer
@@ -211,7 +211,7 @@ it from Terminal or iTerm, which have their own Local Network permission.
 
 ## The protocol
 
-For contributors; `crates/isthmus-link/src/wire.rs` is the reference.
+For contributors; `crates/isthmus-link-protocol` and `crates/isthmus-link-wire` are the reference.
 
 - A connection opens with the 8-byte preamble `ISTHMUS\x01`, which is also
   the Noise prologue, then the Noise XX handshake in length-prefixed frames.

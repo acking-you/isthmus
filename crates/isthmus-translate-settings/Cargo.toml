@@ -1,0 +1,20 @@
+[package]
+name = "isthmus-translate-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "translate.json: the translator's choices, their defaults and the rules they are tidied by"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-language.workspace = true
+isthmus-responses.workspace = true
+isthmus-translate-shortcut.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snafu.workspace = true

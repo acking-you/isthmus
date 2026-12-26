@@ -95,6 +95,8 @@ class MainFlutterWindow: NSWindow {
     // Notifications for clipboard copies while the window is hidden
     // (Notifier.swift).
     Notifier.register(with: flutterViewController.engine.binaryMessenger)
+    // The translator's shortcut and popup (Translator.swift).
+    Translator.register(with: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }

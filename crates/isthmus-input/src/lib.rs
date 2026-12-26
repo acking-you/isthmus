@@ -10,20 +10,29 @@
 //! in the tap, and Windows pointer speed as HID properties ([`pointer`](mod@pointer)).
 //!
 //! Everything above the operating system is plain data and tested on any
-//! host; macOS calls live only under `platform/macos`.
+//! host; macOS calls live only in the `isthmus-macos-*` crates.
+//!
+//! This crate is the service: it owns the settings file, the instance
+//! lock, the threads and the state, and joins the layers. It decides when
+//! Isthmus applies anything at all. What a key becomes, what a HID service
+//! carries and how the system is read are left to the crates re-exported
+//! here at their old paths.
 
-pub mod context;
-pub mod device;
-pub mod engine;
-pub mod error;
-pub mod hidmap;
-pub mod journal;
-pub mod keys;
 pub mod platform;
-pub mod pointer;
 pub mod service;
-pub mod settings;
-pub mod status;
+mod settings_file;
+mod state;
+
+pub use isthmus_input_apps as context;
+pub use isthmus_input_device as device;
+pub use isthmus_input_engine as engine;
+pub use isthmus_input_hidmap as hidmap;
+pub use isthmus_input_journal as journal;
+pub use isthmus_input_keys as keys;
+pub use isthmus_input_pointer as pointer;
+pub use isthmus_input_settings as settings;
+pub use isthmus_input_status as status;
+pub use isthmus_input_status::error;
 
 pub use error::Error;
 pub use service::{ChangeSink, InputService, ServiceOptions};

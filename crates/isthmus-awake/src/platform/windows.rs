@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Threading::{
     POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
 };
 
-use crate::Held;
+use crate::Refusal;
 
 pub(crate) const SUPPORTED: bool = true;
 
@@ -23,7 +23,7 @@ pub(crate) const SUPPORTED: bool = true;
 const POWER_REQUEST_CONTEXT_VERSION: u32 = 0;
 
 /// A set power request, cleared and closed on drop.
-pub(crate) struct Request {
+pub struct Held {
     handle: HANDLE,
     /// The reason's UTF-16, kept alive as long as the request that names it.
     _reason: Vec<u16>,
@@ -31,11 +31,9 @@ pub(crate) struct Request {
 
 // SAFETY: a power request handle is a kernel object handle, usable and
 // closable from any thread.
-unsafe impl Send for Request {}
+unsafe impl Send for Held {}
 
-impl Held for Request {}
-
-pub(crate) fn hold(reason: &str) -> Result<Request, String> {
+pub(crate) fn hold(reason: &str) -> Result<Held, Refusal> {
     let mut wide: Vec<u16> = reason.encode_utf16().chain(Some(0)).collect();
     let context = REASON_CONTEXT {
         Version: POWER_REQUEST_CONTEXT_VERSION,
@@ -48,25 +46,28 @@ pub(crate) fn hold(reason: &str) -> Result<Request, String> {
     // NUL-terminated and outlives the call.
     let handle = unsafe { PowerCreateRequest(&context) };
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
-        return Err(format!(
-            "PowerCreateRequest failed: {}",
-            std::io::Error::last_os_error()
-        ));
+        return Err(Refusal::Request {
+            step: "PowerCreateRequest",
+            source: std::io::Error::last_os_error(),
+        });
     }
     // SAFETY: `handle` is the power request just created.
     if unsafe { PowerSetRequest(handle, PowerRequestSystemRequired) } == 0 {
-        let error = std::io::Error::last_os_error();
+        let source = std::io::Error::last_os_error();
         // SAFETY: as above; it is closed once, here.
         unsafe { CloseHandle(handle) };
-        return Err(format!("PowerSetRequest failed: {error}"));
+        return Err(Refusal::Request {
+            step: "PowerSetRequest",
+            source,
+        });
     }
-    Ok(Request {
+    Ok(Held {
         handle,
         _reason: wide,
     })
 }
 
-impl Drop for Request {
+impl Drop for Held {
     fn drop(&mut self) {
         // SAFETY: the request set in `hold`, cleared and closed once, here.
         unsafe {

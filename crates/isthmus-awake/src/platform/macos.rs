@@ -11,7 +11,7 @@ use objc2_io_kit::{
     kIOReturnSuccess,
 };
 
-use crate::Held;
+use crate::Refusal;
 
 pub(crate) const SUPPORTED: bool = true;
 
@@ -20,11 +20,9 @@ pub(crate) const SUPPORTED: bool = true;
 const PREVENT_IDLE_SYSTEM_SLEEP: &str = "PreventUserIdleSystemSleep";
 
 /// A held assertion, released on drop.
-pub(crate) struct Assertion(IOPMAssertionID);
+pub struct Held(IOPMAssertionID);
 
-impl Held for Assertion {}
-
-pub(crate) fn hold(reason: &str) -> Result<Assertion, String> {
+pub(crate) fn hold(reason: &str) -> Result<Held, Refusal> {
     let kind = CFString::from_static_str(PREVENT_IDLE_SYSTEM_SLEEP);
     let name = CFString::from_str(reason);
     let mut id: IOPMAssertionID = 0;
@@ -34,13 +32,13 @@ pub(crate) fn hold(reason: &str) -> Result<Assertion, String> {
         IOPMAssertionCreateWithName(Some(&kind), kIOPMAssertionLevelOn, Some(&name), &mut id)
     };
     if result == kIOReturnSuccess {
-        Ok(Assertion(id))
+        Ok(Held(id))
     } else {
-        Err(format!("IOPMAssertionCreateWithName returned {result:#x}"))
+        Err(Refusal::Assertion { status: result })
     }
 }
 
-impl Drop for Assertion {
+impl Drop for Held {
     fn drop(&mut self) {
         let result = IOPMAssertionRelease(self.0);
         if result != kIOReturnSuccess {

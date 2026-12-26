@@ -1,39 +1,17 @@
-//! The JSON envelope every answer has, and reading C string arguments.
+//! Handing an answer across the C ABI, and reading C string arguments.
 //!
-//! `{"success": true, "data": …}`, `{"success": true, "message": …}` or
-//! `{"success": false, "message": …, "code": …}`. [`respond`] holds the one
-//! shape: the null-handle check, the call, a caught panic, the envelope.
-//! The caller frees the returned string with [`isthmus_free_string`].
+//! The envelope's shape is `isthmus-app`'s. [`respond`] is what the C side
+//! adds to it: the null-handle check, the call with a caught panic, and the
+//! envelope as a string the caller frees with [`isthmus_free_string`].
 
 use std::any::Any;
-use std::borrow::Cow;
 use std::ffi::{CStr, CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
-use serde::Serialize;
-use serde_json::{Value, json};
+use isthmus_app::{CtlError, Reply};
 
-use crate::error::CtlError;
 use crate::handle::IsthmusHandle;
-
-/// What an op answers with when it succeeds.
-pub(crate) enum Reply {
-    /// `{"success": true, "message": …}`, for an op that only did something.
-    Message(Cow<'static, str>),
-    /// `{"success": true, "data": …}`, for an op that returns a value.
-    Data(Value),
-}
-
-impl Reply {
-    /// `value` as a data reply. A value of this library's own types always
-    /// serializes; if one ever does not, that is a bug, so `INTERNAL`.
-    pub(crate) fn data(value: impl Serialize) -> Result<Reply, CtlError> {
-        serde_json::to_value(value)
-            .map(Reply::Data)
-            .map_err(|error| CtlError::internal(format!("could not encode the answer: {error}")))
-    }
-}
 
 /// Runs `call` with the handle, or answers that there is none, and turns
 /// what it returns into the envelope. A panic is an answer (`INTERNAL`),
@@ -42,28 +20,14 @@ pub(crate) fn respond(
     handle: Option<&IsthmusHandle>,
     call: impl FnOnce(&IsthmusHandle) -> Result<Reply, CtlError>,
 ) -> *mut c_char {
-    let Some(handle) = handle else {
-        return err_ctl(&CtlError::invalid_argument("handle is null"));
+    let outcome = match handle {
+        None => Err(CtlError::invalid_argument("handle is null")),
+        Some(handle) => catch_unwind(AssertUnwindSafe(|| call(handle))).unwrap_or_else(|payload| {
+            tracing::error!(panic = panic_text(payload.as_ref()), "an FFI call panicked");
+            Err(CtlError::internal("the call panicked"))
+        }),
     };
-    let outcome = catch_unwind(AssertUnwindSafe(|| call(handle))).unwrap_or_else(|payload| {
-        tracing::error!(panic = panic_text(payload.as_ref()), "an FFI call panicked");
-        Err(CtlError::internal("the call panicked"))
-    });
-    match outcome {
-        Ok(Reply::Message(message)) => to_c_string(json!({"success": true, "message": message})),
-        Ok(Reply::Data(data)) => to_c_string(json!({"success": true, "data": data})),
-        Err(error) => err_ctl(&error),
-    }
-}
-
-/// Every failure leaves through here, so `success: false` always arrives
-/// with a code and Dart never has to match on the sentence.
-pub(crate) fn err_ctl(error: &CtlError) -> *mut c_char {
-    to_c_string(json!({
-        "success": false,
-        "message": error.to_string(),
-        "code": error.code(),
-    }))
+    to_c_string(isthmus_app::envelope(&outcome))
 }
 
 /// A panic's message, when it has one, for the log.
@@ -75,13 +39,10 @@ pub(crate) fn panic_text(payload: &(dyn Any + Send)) -> &str {
         .unwrap_or("a panic without a message")
 }
 
-/// `value` as an owned C string; null if it does not serialize, which Dart
-/// reads as a failure of its own.
-fn to_c_string(value: Value) -> *mut c_char {
-    match serde_json::to_string(&value)
-        .ok()
-        .and_then(|text| CString::new(text).ok())
-    {
+/// `text` as an owned C string; null if there is none, which Dart reads as
+/// a failure of its own.
+fn to_c_string(text: Option<String>) -> *mut c_char {
+    match text.and_then(|text| CString::new(text).ok()) {
         Some(text) => text.into_raw(),
         None => ptr::null_mut(),
     }
@@ -118,41 +79,17 @@ pub unsafe extern "C" fn isthmus_free_string(s: *mut c_char) {
 
 #[cfg(test)]
 mod tests {
+    use isthmus_app::ErrorCode;
+    use isthmus_app::test_support::fake_host;
+
     use super::*;
-    use crate::error::ErrorCode;
     use crate::handle::IsthmusHandle;
-    use crate::test_support::{fake_host, take_reply};
+    use crate::test_support::take_reply;
 
-    /// Success has nothing to classify, and must not grow a code that Dart
-    /// would read as a failure.
+    /// A failure raised at the boundary, before any state is touched, says
+    /// what kind it is like every other.
     #[test]
-    fn success_responses_carry_no_code() {
-        let host = fake_host();
-        let handle = IsthmusHandle::new(host);
-        let message = take_reply(respond(Some(&handle), |_| {
-            Ok(Reply::Message("done".into()))
-        }));
-        assert_eq!(message["success"], true);
-        assert_eq!(message["message"], "done");
-        assert!(message.get("code").is_none(), "{message}");
-        assert!(message.get("data").is_none(), "{message}");
-
-        let data = take_reply(respond(Some(&handle), |_| Reply::data([1, 2])));
-        assert_eq!(data["success"], true);
-        assert_eq!(data["data"], json!([1, 2]));
-        assert!(data.get("code").is_none(), "{data}");
-        assert!(data.get("message").is_none(), "{data}");
-    }
-
-    /// Every failure says what kind it is, including the ones raised at the
-    /// boundary before any state is touched.
-    #[test]
-    fn every_failure_carries_a_code() {
-        let failed = take_reply(err_ctl(&CtlError::new(ErrorCode::Io, "disk full")));
-        assert_eq!(failed["success"], false);
-        assert_eq!(failed["message"], "disk full");
-        assert_eq!(failed["code"], "IO");
-
+    fn a_failure_at_the_boundary_carries_a_code() {
         let null_handle = take_reply(respond(None, |_| panic!("ran without a handle")));
         assert_eq!(null_handle["success"], false);
         assert_eq!(null_handle["code"], "INVALID_ARGUMENT");

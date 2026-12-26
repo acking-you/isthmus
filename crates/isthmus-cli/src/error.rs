@@ -2,7 +2,7 @@
 //! keeps the cause as its source; `main` prints the whole chain as
 //! `isthmus: <step>: <cause>: …` and exits with 1.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use snafu::Snafu;
 
@@ -68,14 +68,17 @@ pub(crate) enum CliError {
     NotMainThread,
 }
 
-/// `error` and every cause below it, joined with `: `, as `main` prints it.
-pub(crate) fn chain(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
+impl CliError {
+    /// A failure of the settings file at `path`, by the step that failed:
+    /// what to do about it differs between them.
+    pub(crate) fn from_settings_file(path: &Path, error: isthmus_state_file::Error) -> Self {
+        use isthmus_state_file::Error;
+        let path = path.to_owned();
+        match error {
+            Error::Read { source, .. } => CliError::ReadSettings { path, source },
+            Error::Parse { source, .. } => CliError::ParseSettings { path, source },
+            Error::Encode { source, .. } => CliError::EncodeSettings { source },
+            Error::Write { source } => CliError::SaveSettings { path, source },
+        }
     }
-    text
 }

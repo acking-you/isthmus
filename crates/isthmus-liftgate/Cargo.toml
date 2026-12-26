@@ -1,0 +1,21 @@
+[package]
+name = "isthmus-liftgate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Finding Liftgate (lg), the local model gateway, on this computer and starting it"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-responses.workspace = true
+serde_json.workspace = true
+snafu.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }

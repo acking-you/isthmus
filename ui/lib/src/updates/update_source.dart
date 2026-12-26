@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/updates/release.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 
 /// The user cancelled a download.
 class UpdateCancelled implements Exception {

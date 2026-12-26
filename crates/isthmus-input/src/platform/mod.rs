@@ -1,12 +1,11 @@
-//! Operating-system access. Only `macos/` names an OS API; every other OS
-//! gets `unsupported`, which reports [`crate::Error::Unsupported`].
+//! Operating-system access. Only the `isthmus-macos-*` crates name an OS
+//! API; every other OS gets `unsupported`, which reports
+//! [`crate::Error::Unsupported`].
 //!
 //! The public items here serve the CLI's diagnostics without starting the
 //! service: listing HID services, recovering a journal left by a crash, and
 //! watching raw events.
 
-#[cfg(target_os = "macos")]
-pub(crate) mod macos;
 #[cfg(not(target_os = "macos"))]
 mod unsupported;
 
@@ -22,7 +21,7 @@ use crate::error::Error;
 pub fn list_services() -> Result<Vec<HidService>, Error> {
     #[cfg(target_os = "macos")]
     {
-        macos::hid::list_services()
+        isthmus_macos_hid::list_services().map_err(hid_error)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -55,12 +54,40 @@ pub fn recover_journal(data_dir: &Path) -> Result<RecoveryReport, Error> {
     }
 }
 
+/// A failure of the event inspector as the service reports it.
+#[cfg(target_os = "macos")]
+fn inspect_error(error: isthmus_macos_tap::inspect::Error) -> Error {
+    match error {
+        isthmus_macos_tap::inspect::Error::NoRunLoop => Error::System {
+            what: "the current run loop",
+            status: 0,
+        },
+        isthmus_macos_tap::inspect::Error::NotPermitted => Error::PermissionMissing {
+            what: "Input Monitoring",
+        },
+        isthmus_macos_tap::inspect::Error::NoSource => Error::System {
+            what: "a run-loop source for the event tap",
+            status: 0,
+        },
+    }
+}
+
+/// A failure of the HID crate as the service reports it.
+#[cfg(target_os = "macos")]
+fn hid_error(error: isthmus_macos_hid::Error) -> Error {
+    match error {
+        isthmus_macos_hid::Error::Unavailable => Error::Unsupported {
+            what: "the HID event system",
+        },
+    }
+}
+
 /// The journal belongs to whoever holds the instance lock, so recovery
 /// takes it first; a journal from another boot is deleted unread, since the
 /// restart already undid it.
 #[cfg(target_os = "macos")]
 fn recover_journal_macos(data_dir: &Path) -> Result<RecoveryReport, Error> {
-    use crate::service::{JournalStart, discard_journal, journal_start, load_journal};
+    use crate::journal::{JournalStart, discard_journal, journal_start, load_journal};
     use isthmus_core::{boot, instance::InstanceLock, paths};
 
     if !data_dir.exists() {
@@ -80,8 +107,8 @@ fn recover_journal_macos(data_dir: &Path) -> Result<RecoveryReport, Error> {
         }
         JournalStart::Recover => {
             let mut store =
-                macos::devices::JournalStore::new(path, journal, boot.unwrap_or_default());
-            let report = macos::hid::recover_once(&mut store)?;
+                isthmus_input_hid_plan::JournalStore::new(path, journal, boot.unwrap_or_default());
+            let report = isthmus_macos_hid::recover_once(&mut store).map_err(hid_error)?;
             Ok(RecoveryReport {
                 restored: report.restored,
                 left: report.left,
@@ -97,7 +124,7 @@ fn recover_journal_macos(data_dir: &Path) -> Result<RecoveryReport, Error> {
 pub fn inspect_events(stop: Arc<AtomicBool>, sink: impl FnMut(String)) -> Result<(), Error> {
     #[cfg(target_os = "macos")]
     {
-        macos::inspect::run(stop, sink)
+        isthmus_macos_tap::inspect::run(stop, sink).map_err(inspect_error)
     }
     #[cfg(not(target_os = "macos"))]
     {

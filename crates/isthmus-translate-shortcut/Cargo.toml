@@ -1,0 +1,16 @@
+[package]
+name = "isthmus-translate-shortcut"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "The translator's global shortcut: a physical key by its W3C code name, its modifiers and the number each system registers it by"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

@@ -12,7 +12,11 @@
 //! the system's temp folder, apart from the app's; received files land in
 //! `Received` there.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a check by hand stops at the first failure"
+)]
 
 use std::collections::HashMap;
 use std::io::BufRead;

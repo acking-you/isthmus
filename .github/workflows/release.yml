@@ -39,6 +39,10 @@ env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: "1.100.0"
   FLUTTER_VERSION: "3.50.3"
+  # The Windows app needs a fix from Flutter's beta: with 3.50 the translator's
+  # popup crashes the app while the main window draws (flutter/flutter#197347).
+  # Go back to FLUTTER_VERSION once a stable release has the fix.
+  FLUTTER_VERSION_WINDOWS: "3.52.0-0.2.pre"
   PUBLISH: ${{ github.event_name == 'push' && !inputs.verify_only }}
 
 jobs:
@@ -69,7 +73,7 @@ jobs:
             echo "## Downloads"
             echo
             echo "- **macOS 13 or later**: \`Isthmus-macos-arm64.dmg\` (Apple silicon) or \`Isthmus-macos-x86_64.dmg\` (Intel), signed with Developer ID and notarized. Open the DMG, drag Isthmus to Applications, and allow Accessibility when it asks."
-            echo "- **Windows 10 or later**: \`Isthmus-windows-x86_64-setup.exe\`, the installer, which keeps Isthmus up to date from Settings › About; or \`Isthmus-windows-x86_64.zip\`, portable: unzip anywhere and run \`Isthmus.exe\`. Allow it through the firewall on private **and** public networks (a direct cable counts as public). The Windows app shares files and keeps the computer awake; the keyboard and mouse habits are a Mac's."
+            echo "- **Windows 10 or later**: \`Isthmus-windows-x86_64-setup.exe\`, the installer, which keeps Isthmus up to date from Settings › About; or \`Isthmus-windows-x86_64.zip\`, portable: unzip anywhere and run \`Isthmus.exe\`. Allow it through the firewall on private **and** public networks (a direct cable counts as public). The Windows app shares files, translates what you select and keeps the computer awake; the keyboard and mouse habits are a Mac's."
             echo
             echo "Isthmus 0.1.0 and later check this page for updates; each release's \`release-manifest.json\` lists every file's SHA-256 and is signed with the release key."
             echo
@@ -189,8 +193,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION_WINDOWS }}
+          channel: beta
           cache: true
       - name: Install Rust ${{ env.RUST_TOOLCHAIN }}
         run: rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal

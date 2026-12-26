@@ -1,0 +1,22 @@
+[package]
+name = "isthmus-key-vault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Where the translator's API key is kept: the macOS Keychain or the Windows Credential Manager, behind one trait"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-responses.workspace = true
+snafu.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { workspace = true, features = ["CFData"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Security_Credentials"] }

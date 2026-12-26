@@ -1,30 +1,15 @@
 //! What keeping the computer awake reports failing to its callers.
 
-use std::path::PathBuf;
+use std::sync::Arc;
 
 use snafu::Snafu;
 
 /// What went wrong, by the step that failed.
 #[derive(Debug, Snafu)]
-#[snafu(visibility(pub(crate)))]
 pub enum Error {
-    /// `awake.json` could not be read.
-    #[snafu(display("could not read {}", path.display()))]
-    ReadSettings {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-
-    /// `awake.json` is not what this version can read; it is left alone.
-    #[snafu(display("{} is not valid", path.display()))]
-    ParseSettings {
-        path: PathBuf,
-        source: serde_json::Error,
-    },
-
-    /// `awake.json` could not be replaced.
-    #[snafu(display("could not save the keep-awake choice"))]
-    WriteSettings { source: isthmus_core::Error },
+    /// `awake.json` could not be read, understood or replaced.
+    #[snafu(transparent)]
+    Settings { source: isthmus_state_file::Error },
 
     /// This system has no way to keep itself awake on request.
     #[snafu(display("keeping the computer awake is not available on this system"))]
@@ -32,10 +17,29 @@ pub enum Error {
 
     /// The system refused the request; the choice is saved and tried again
     /// at the next launch.
-    #[snafu(display("the system refused to stay awake: {reason}"))]
-    Refused { reason: String },
+    #[snafu(display("the system refused to stay awake"))]
+    Refused { source: Arc<Refusal> },
 
     /// The app is quitting and holds nothing more.
     #[snafu(display("Isthmus is quitting"))]
     ShutDown,
+}
+
+/// Why the system did not take the power request.
+#[derive(Debug, Snafu)]
+pub enum Refusal {
+    /// macOS answered with an IOKit status other than success.
+    #[snafu(display("IOPMAssertionCreateWithName returned {status:#x}"))]
+    Assertion { status: i32 },
+
+    /// Windows failed a step of the request.
+    #[snafu(display("{step} failed"))]
+    Request {
+        step: &'static str,
+        source: std::io::Error,
+    },
+
+    /// This system has no such request.
+    #[snafu(display("not available on this system"))]
+    Unavailable,
 }

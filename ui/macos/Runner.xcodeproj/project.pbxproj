@@ -30,6 +30,7 @@
 		3A1C0F0F2B6D4E1100A1B2C3 /* PermissionHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A1C0F0E2B6D4E1100A1B2C3 /* PermissionHelper.swift */; };
 		3A1C0F112B6D4E1100A1B2C3 /* Notifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A1C0F102B6D4E1100A1B2C3 /* Notifier.swift */; };
 		3A1C0F132B6D4E1100A1B2C3 /* DropCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A1C0F122B6D4E1100A1B2C3 /* DropCorner.swift */; };
+		3A1C0F152B6D4E1100A1B2C3 /* Translator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A1C0F142B6D4E1100A1B2C3 /* Translator.swift */; };
 		3C4B89132B6D4E1100A1B2C3 /* FilePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C4B89122B6D4E1100A1B2C3 /* FilePreview.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 /* End PBXBuildFile section */
@@ -78,6 +79,7 @@
 		3A1C0F0E2B6D4E1100A1B2C3 /* PermissionHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionHelper.swift; sourceTree = "<group>"; };
 		3A1C0F102B6D4E1100A1B2C3 /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
 		3A1C0F122B6D4E1100A1B2C3 /* DropCorner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropCorner.swift; sourceTree = "<group>"; };
+		3A1C0F142B6D4E1100A1B2C3 /* Translator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Translator.swift; sourceTree = "<group>"; };
 		3C4B89122B6D4E1100A1B2C3 /* FilePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePreview.swift; sourceTree = "<group>"; };
 		33CEB47222A05771004F2AC0 /* Flutter-Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Debug.xcconfig"; sourceTree = "<group>"; };
 		33CEB47422A05771004F2AC0 /* Flutter-Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Release.xcconfig"; sourceTree = "<group>"; };
@@ -179,6 +181,7 @@
 				3A1C0F0E2B6D4E1100A1B2C3 /* PermissionHelper.swift */,
 				3A1C0F102B6D4E1100A1B2C3 /* Notifier.swift */,
 				3A1C0F122B6D4E1100A1B2C3 /* DropCorner.swift */,
+				3A1C0F142B6D4E1100A1B2C3 /* Translator.swift */,
 				3C4B89122B6D4E1100A1B2C3 /* FilePreview.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
@@ -370,6 +373,7 @@
 				3A1C0F0F2B6D4E1100A1B2C3 /* PermissionHelper.swift in Sources */,
 				3A1C0F112B6D4E1100A1B2C3 /* Notifier.swift in Sources */,
 				3A1C0F132B6D4E1100A1B2C3 /* DropCorner.swift in Sources */,
+				3A1C0F152B6D4E1100A1B2C3 /* Translator.swift in Sources */,
 				3C4B89132B6D4E1100A1B2C3 /* FilePreview.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,

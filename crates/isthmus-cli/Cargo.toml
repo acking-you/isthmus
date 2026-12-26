@@ -19,6 +19,7 @@ workspace = true
 clap.workspace = true
 isthmus-core.workspace = true
 isthmus-input.workspace = true
+isthmus-state-file.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 snafu.workspace = true
@@ -38,3 +39,6 @@ objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-application-services.workspace = true
 objc2-foundation.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }

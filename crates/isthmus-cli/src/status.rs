@@ -11,17 +11,16 @@
 //! the lock held and run without changing anything, so the probe is kept as
 //! short as it can be; `flock` offers no way to ask without taking it.
 
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use isthmus_core::instance::InstanceLock;
-use isthmus_core::{boot, paths};
+use isthmus_core::{Causes, boot, paths};
 use isthmus_input::journal::Journal;
 use isthmus_input::settings::ProfileStyle;
 use serde::Serialize;
 use snafu::ResultExt;
 
-use crate::error::{CliError, DataDirSnafu, chain};
+use crate::error::{CliError, DataDirSnafu};
 use crate::output::{on_off, print_json};
 use crate::settings_file;
 
@@ -142,7 +141,10 @@ pub(crate) fn run(json: bool) -> Result<(), CliError> {
         settings_file: paths::settings_file(&dir),
         settings: settings_report(&dir),
         instance_lock: lock_report(&dir),
-        journal: journal_report(read_journal(&dir), boot::boot_session_id().as_deref()),
+        journal: journal_report(
+            isthmus_state_file::read(&paths::journal_file(&dir)),
+            boot::boot_session_id().as_deref(),
+        ),
         accessibility: accessibility(),
         data_dir: dir,
     };
@@ -176,7 +178,7 @@ fn settings_report(dir: &Path) -> SettingsReport {
             }
         }
         Err(error) => SettingsReport::Unreadable {
-            error: chain(&error),
+            error: Causes(&error).to_string(),
         },
     }
 }
@@ -190,41 +192,25 @@ fn lock_report(dir: &Path) -> LockReport {
         }
         Ok(None) => LockReport::Held,
         Err(error) => LockReport::Unknown {
-            error: chain(&error),
+            error: Causes(&error).to_string(),
         },
     }
 }
 
-/// The journal file's text, or why there is none.
-enum JournalFile {
-    Missing,
-    Text(String),
-    Unreadable(String),
-}
-
-fn read_journal(dir: &Path) -> JournalFile {
-    match std::fs::read_to_string(paths::journal_file(dir)) {
-        Ok(text) => JournalFile::Text(text),
-        Err(error) if error.kind() == ErrorKind::NotFound => JournalFile::Missing,
-        Err(error) => JournalFile::Unreadable(error.to_string()),
-    }
-}
-
 /// What the journal holds, against this boot's session.
-fn journal_report(file: JournalFile, current_boot: Option<&str>) -> JournalReport {
-    let text = match file {
-        JournalFile::Missing => return JournalReport::None,
-        JournalFile::Unreadable(error) => return JournalReport::Unreadable { error },
-        JournalFile::Text(text) => text,
-    };
-    match serde_json::from_str::<Journal>(&text) {
-        Ok(journal) => JournalReport::Present {
+fn journal_report(
+    journal: Result<Option<Journal>, isthmus_state_file::Error>,
+    current_boot: Option<&str>,
+) -> JournalReport {
+    match journal {
+        Ok(None) => JournalReport::None,
+        Ok(Some(journal)) => JournalReport::Present {
             entries: journal.entries.len(),
             same_boot: current_boot.map(|boot| boot == journal.boot_session),
             boot_session: journal.boot_session,
         },
         Err(error) => JournalReport::Unreadable {
-            error: error.to_string(),
+            error: Causes(&error).to_string(),
         },
     }
 }
@@ -347,18 +333,22 @@ fn section(summary: &SectionSummary) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TempDir;
+    use isthmus_core::test_support::ScratchDir;
 
     const JOURNAL: &str = r#"{"version": 1, "bootSession": "boot-a", "entries": [
         {"registryId": 7, "vendorId": 1, "productId": 2, "locationId": 3,
          "key": "UserKeyMapping", "original": {"type": "absent"},
          "applied": {"type": "keyMapping", "value": [[1, 2]]}}]}"#;
 
+    fn journal() -> Journal {
+        serde_json::from_str(JOURNAL).unwrap()
+    }
+
     /// A journal of this boot still has changes to put back; one from an
     /// earlier boot was undone by the restart, and the report says which.
     #[test]
     fn a_journal_is_judged_against_this_boot() {
-        let this_boot = journal_report(JournalFile::Text(JOURNAL.into()), Some("boot-a"));
+        let this_boot = journal_report(Ok(Some(journal())), Some("boot-a"));
         assert_eq!(
             this_boot,
             JournalReport::Present {
@@ -367,7 +357,7 @@ mod tests {
                 same_boot: Some(true)
             }
         );
-        let earlier = journal_report(JournalFile::Text(JOURNAL.into()), Some("boot-b"));
+        let earlier = journal_report(Ok(Some(journal())), Some("boot-b"));
         assert!(matches!(
             earlier,
             JournalReport::Present {
@@ -375,7 +365,7 @@ mod tests {
                 ..
             }
         ));
-        let unknown = journal_report(JournalFile::Text(JOURNAL.into()), None);
+        let unknown = journal_report(Ok(Some(journal())), None);
         assert!(matches!(
             unknown,
             JournalReport::Present {
@@ -389,7 +379,7 @@ mod tests {
     /// variants included, so a script reads the same names as the app.
     #[test]
     fn json_fields_are_camel_case() {
-        let report = journal_report(JournalFile::Text(JOURNAL.into()), Some("boot-a"));
+        let report = journal_report(Ok(Some(journal())), Some("boot-a"));
         let json = serde_json::to_value(report).unwrap();
         assert_eq!(json["state"], "present");
         assert_eq!(json["bootSession"], "boot-a");
@@ -400,11 +390,14 @@ mod tests {
     #[test]
     fn a_missing_or_broken_journal_is_reported_not_fatal() {
         assert_eq!(
-            journal_report(JournalFile::Missing, Some("boot-a")),
+            journal_report(Ok(None), Some("boot-a")),
             JournalReport::None
         );
+        let dir = ScratchDir::new("cli-status-journal");
+        let path = paths::journal_file(dir.path());
+        std::fs::write(&path, "[").unwrap();
         assert!(matches!(
-            journal_report(JournalFile::Text("[".into()), Some("boot-a")),
+            journal_report(isthmus_state_file::read(&path), Some("boot-a")),
             JournalReport::Unreadable { .. }
         ));
     }
@@ -413,7 +406,7 @@ mod tests {
     /// it, so the rest of the status is still visible.
     #[test]
     fn a_broken_settings_file_is_part_of_the_report() {
-        let dir = TempDir::new("status-settings");
+        let dir = ScratchDir::new("cli-status-settings");
         assert!(matches!(
             settings_report(dir.path()),
             SettingsReport::Missing(SettingsSummary { enabled: false, .. })

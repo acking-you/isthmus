@@ -1,0 +1,32 @@
+[package]
+name = "isthmus-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "The desktop app without its C ABI: the one host per process, the JSON operations the window calls, their error codes and sentences, and the change hints as data"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# The fakes and hosts this crate's tests use, for the tests of the C ABI.
+test-support = ["isthmus-core/test-support"]
+
+[dependencies]
+isthmus-awake.workspace = true
+isthmus-clipboard.workspace = true
+isthmus-core.workspace = true
+isthmus-input.workspace = true
+isthmus-link.workspace = true
+isthmus-translate.workspace = true
+isthmus-update-signature.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }

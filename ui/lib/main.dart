@@ -7,6 +7,8 @@ import 'package:isthmus_ui/src/app.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_service.dart';
 import 'package:isthmus_ui/src/shell/window_chrome.dart';
+import 'package:isthmus_ui/src/translate/popup_app.dart';
+import 'package:isthmus_ui/src/translate/popup_host.dart';
 import 'package:window_manager/window_manager.dart';
 
 /// The bundled faces are under the SIL Open Font License, which asks that the
@@ -27,7 +29,10 @@ void _registerFontLicenses() {
   }
 }
 
-Future<void> main() async {
+/// The app, or the translator's popup: the runners start that as a second
+/// engine of this process, which runs the same entry point.
+Future<void> main(List<String> arguments) async {
+  if (arguments.contains(translatorPopupArgument)) return runTranslatorPopup();
   WidgetsFlutterBinding.ensureInitialized();
   _registerFontLicenses();
   await windowManager.ensureInitialized();

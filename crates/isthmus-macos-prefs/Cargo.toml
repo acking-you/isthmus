@@ -1,0 +1,19 @@
+[package]
+name = "isthmus-macos-prefs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "macOS: what the user has set up, read only: system hotkeys, input sources and the main display scale"
+publish = false
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+isthmus-input-engine.workspace = true
+isthmus-input-keys.workspace = true
+isthmus-input-pointer.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true

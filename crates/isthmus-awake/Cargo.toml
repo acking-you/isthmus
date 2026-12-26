@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 isthmus-core.workspace = true
+isthmus-state-file.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -25,3 +26,6 @@ objc2-io-kit.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }

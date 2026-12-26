@@ -18,7 +18,14 @@ Future<void> showUpdateDialog(BuildContext context, UpdateController updates) {
     UpdateStage.available || UpdateStage.noPackage => true,
     UpdateStage.failed =>
       updates.plan != null || updates.failure?.kind != UpdateFailure.network,
-    _ => false,
+    UpdateStage.idle ||
+    UpdateStage.checking ||
+    UpdateStage.upToDate ||
+    UpdateStage.downloading ||
+    UpdateStage.verifying ||
+    UpdateStage.installing ||
+    UpdateStage.saved ||
+    UpdateStage.verifiedOnly => false,
   };
   if (!updates.busy && !settled) updates.check();
   return showDialog<void>(

@@ -210,6 +210,8 @@ bool FlutterWindow::OnCreate() {
     result->Success(flutter::EncodableValue(shown));
   });
 
+  translator_ = std::make_unique<Translator>(project_, messenger);
+
   flutter_controller_->engine()->SetNextFrameCallback([this]() { Show(); });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -259,6 +261,8 @@ void FlutterWindow::HandleTrayEvent(WPARAM wparam, LPARAM lparam) {
 }
 
 void FlutterWindow::OnDestroy() {
+  // The popup's engine goes before the main one, whose channel it uses.
+  translator_ = nullptr;
   drop_corner_.Disable();
   drop_channel_ = nullptr;
   files_channel_ = nullptr;

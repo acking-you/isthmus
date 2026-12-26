@@ -7,21 +7,17 @@
 //! and is never replaced: overwriting it would silently throw away whatever
 //! the user had, and the service would not have started from it either.
 
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use isthmus_core::{durable_file, paths};
+use isthmus_core::paths;
 use isthmus_input::context::AppClass;
 use isthmus_input::settings::{
     FunctionKeys, KeyboardStyle, LayoutChoice, MouseProfile, PointerMode, ProfileStyle,
     ShortcutGroups,
 };
 use isthmus_input::{Preset, PresetTarget, Settings};
-use snafu::ResultExt;
 
-use crate::error::{
-    CliError, EncodeSettingsSnafu, ParseSettingsSnafu, ReadSettingsSnafu, SaveSettingsSnafu,
-};
+use crate::error::CliError;
 use crate::output::on_off;
 
 /// The settings as read from the data directory.
@@ -37,15 +33,10 @@ pub(crate) struct SettingsFile {
 /// Reads `settings.json` in `dir`.
 pub(crate) fn load(dir: &Path) -> Result<SettingsFile, CliError> {
     let path = paths::settings_file(dir);
-    let (settings, exists) = match std::fs::read_to_string(&path) {
-        Ok(text) => {
-            let settings =
-                Settings::from_json(&text).context(ParseSettingsSnafu { path: &path })?;
-            (settings, true)
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => (Settings::default(), false),
-        Err(error) => return Err(error).context(ReadSettingsSnafu { path }),
-    };
+    let read = isthmus_state_file::read::<Settings>(&path)
+        .map_err(|error| CliError::from_settings_file(&path, error))?;
+    let exists = read.is_some();
+    let settings = read.map(Settings::normalized).unwrap_or_default();
     Ok(SettingsFile {
         path,
         settings,
@@ -56,9 +47,8 @@ pub(crate) fn load(dir: &Path) -> Result<SettingsFile, CliError> {
 /// Replaces the file with `settings`, atomically, so a crash or a full
 /// disk leaves the old file rather than half of the new one.
 pub(crate) fn save(path: &Path, settings: &Settings) -> Result<(), CliError> {
-    let mut text = settings.to_json_pretty().context(EncodeSettingsSnafu)?;
-    text.push('\n');
-    durable_file::replace_contents(path, text.as_bytes()).context(SaveSettingsSnafu { path })
+    isthmus_state_file::write(path, settings)
+        .map_err(|error| CliError::from_settings_file(path, error))
 }
 
 /// Applies `preset` to `target` in the file in `dir` and saves it; nothing
@@ -252,13 +242,13 @@ fn profile_text(profile: &MouseProfile) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::TempDir;
+    use isthmus_core::test_support::ScratchDir;
 
     /// No file yet is not an error: the service starts from the defaults,
     /// Windows habits switched off, and so does the command line.
     #[test]
     fn a_missing_file_reads_as_the_defaults() {
-        let dir = TempDir::new("missing");
+        let dir = ScratchDir::new("cli-missing");
         let file = load(dir.path()).unwrap();
         assert!(!file.exists);
         assert_eq!(file.settings, Settings::default());
@@ -268,7 +258,7 @@ mod tests {
     /// What is on disk is read normalized, as the service applies it.
     #[test]
     fn an_existing_file_is_read_normalized() {
-        let dir = TempDir::new("existing");
+        let dir = ScratchDir::new("cli-existing");
         let text = r#"{"enabled": true, "keyboard": {"defaultStyle": "mac"},
                       "mouse": {"defaults": {"linesPerNotch": 200}}}"#;
         std::fs::write(paths::settings_file(dir.path()), text).unwrap();
@@ -283,7 +273,7 @@ mod tests {
     /// user's file is never replaced by defaults.
     #[test]
     fn a_preset_refuses_an_invalid_file_and_leaves_it_alone() {
-        let dir = TempDir::new("invalid");
+        let dir = ScratchDir::new("cli-invalid");
         let path = paths::settings_file(dir.path());
         std::fs::write(&path, "{ not json").unwrap();
         let error = apply_preset(dir.path(), Preset::Windows, PresetTarget::All).unwrap_err();
@@ -295,7 +285,7 @@ mod tests {
     /// defaults.
     #[test]
     fn an_unreadable_file_is_an_error_not_the_defaults() {
-        let dir = TempDir::new("unreadable");
+        let dir = ScratchDir::new("cli-unreadable");
         std::fs::create_dir(paths::settings_file(dir.path())).unwrap();
         let error = load(dir.path()).unwrap_err();
         assert!(matches!(error, CliError::ReadSettings { .. }), "{error:?}");

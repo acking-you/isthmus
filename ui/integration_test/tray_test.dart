@@ -13,9 +13,9 @@ import 'package:flutter/services.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:isthmus_ui/src/app.dart';
-import 'package:isthmus_ui/src/common/system_notice.dart';
-import 'package:isthmus_ui/src/common/tray/tray_service.dart';
-import 'package:isthmus_ui/src/shell/app_prefs.dart';
+import 'package:isthmus_ui/src/desktop/system_notice.dart';
+import 'package:isthmus_ui/src/desktop/tray/tray_service.dart';
+import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/shell/window_chrome.dart';
 import 'package:material_ui/material_ui.dart';

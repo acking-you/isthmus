@@ -1,0 +1,24 @@
+[package]
+name = "isthmus-macos-hid"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "macOS: the HID event-system client, its property reads and writes, and the thread that owns them"
+publish = false
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+isthmus-input-device.workspace = true
+isthmus-input-hid-plan.workspace = true
+isthmus-input-journal.workspace = true
+isthmus-input-status.workspace = true
+objc2-core-foundation.workspace = true
+objc2-io-kit.workspace = true
+parking_lot.workspace = true
+snafu.workspace = true
+tracing.workspace = true

@@ -1,11 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show MethodChannel;
-import 'package:material_ui/material_ui.dart';
 import 'package:isthmus_ui/src/theme/metrics.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
-
-/// The runner owns window presentation and Windows' notification area.
-const desktopWindow = MethodChannel('isthmus/window');
 
 /// The native title bar is hidden (see `main.dart`), so the app draws one
 /// continuous surface: the rail sits on the backdrop up to the window's edge,

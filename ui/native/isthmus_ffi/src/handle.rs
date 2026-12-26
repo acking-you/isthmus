@@ -7,7 +7,9 @@
 //! creates new ones, and finds the same running service. Destroying a handle
 //! never stops the service; `isthmus_shutdown` does.
 
-use crate::host::{self, Host};
+use isthmus_app::Host;
+
+use crate::host;
 use crate::logging;
 
 /// Opaque to Dart, which passes its address between isolates.

@@ -1,8 +1,9 @@
 # Roadmap
 
 Isthmus today is the keyboard and mouse
-([keyboard-and-mouse.md](keyboard-and-mouse.md)) and file sharing between
-computers ([file-sharing.md](file-sharing.md)). This page is the plan for
+([keyboard-and-mouse.md](keyboard-and-mouse.md)), file sharing between
+computers ([file-sharing.md](file-sharing.md)) and the translator
+([translator.md](translator.md)). This page is the plan for
 the rest, in the order it is meant to come: what each step does, the
 decisions already made, and the questions still open. A step gets its own
 page when work on it starts, and reaches the [changelog](../CHANGELOG.md)
@@ -19,16 +20,17 @@ keeps; [architecture.md](architecture.md) maps the code they extend.
 
 ## How new features fit
 
-Each step is a sibling crate of `isthmus-input` on `isthmus-core`, with its
-own `platform/<os>/` and its own ops of the one FFI export,
-`isthmus_call_json`. Discovery, pairing and file sharing turned out to be
-one crate, `isthmus-link`: a transfer is a connection of the same protocol.
-The display crate's name is a placeholder.
+Each step is a family of crates beside `isthmus-input` on `isthmus-core`,
+[data at the bottom and one service on top](architecture.md#crates), with its
+own ops of the one FFI export, `isthmus_call_json`. Discovery, pairing and
+file sharing turned out to be one family, `isthmus-link`: a transfer is a
+connection of the same protocol. The display family's name is a placeholder.
 
 ```text
-isthmus-cli ─┐   ┌─► isthmus-input    built: keyboard and mouse ─────────────┐
-             ├───┼─► isthmus-link     built: discovery, pairing, files ──────├─► isthmus-core
-isthmus-ffi ─┘   └─► isthmus-display  planned: display alignment ────────────┘
+isthmus-ffi ─► isthmus-app ─┬─► isthmus-input    built: keyboard and mouse ─────────┐
+isthmus-cli ────────────────┘                                                   │
+               isthmus-app ─┬─► isthmus-link     built: discovery, pairing, files ──┼─► isthmus-core
+                            └─► isthmus-display  planned: display alignment ────────┘
 ```
 
 What carries over from the keyboard and mouse:
@@ -44,7 +46,8 @@ What carries over from the keyboard and mouse:
   under `~/Library/Application Support/Isthmus/`, written atomically, with
   fields added with defaults and unknown keys kept.
 - **The app adds ops, not exports.** Each call changes the Rust op, the Dart
-  client interface, its implementation and the test fake together.
+  client interface, its implementation, the test fake and the
+  [op table](architecture.md#ops) together.
 
 ## 1. Finding devices on the local network
 
@@ -61,7 +64,7 @@ and a query lost before macOS granted Local Network access would otherwise
 hide a device for long. A paired device is also dialled at the address it
 was last reached at, so it reconnects on networks that block multicast. The
 first Windows peer came with this step rather than later: the Windows build
-of the app has the Devices and Settings pages.
+of the app has the Devices, Translate and Settings pages.
 
 On such a network the first pairing starts from an address typed by hand;
 only IPv4, since that is what a paired device is remembered by.
@@ -140,9 +143,9 @@ the keys are typed: input that arrives from a peer is posted as Isthmus's
 own events, and the local event tap must tell it from hardware. Input from a
 peer stops at once when the connection drops, with every held key released.
 
-**Open.** The PC side needs its own program; the Rust core above
-`platform/` is portable, so that program is a `platform/windows/`, built and
-tested only on Windows. How the two ends agree on screen edges when the
+**Open.** The PC side needs its own program; the data and
+decision crates are portable, so that program needs `isthmus-windows-*`
+adapters beside the `isthmus-macos-*` ones, built and tested on Windows. How the two ends agree on screen edges when the
 displays have different scales (step 4).
 
 ## Not planned
