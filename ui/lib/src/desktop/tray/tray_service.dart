@@ -3,7 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:isthmus_ui/src/shell/window_chrome.dart' show desktopWindow;
+import 'package:isthmus_ui/src/desktop/window_channel.dart';
 import 'package:tray_manager/tray_manager.dart';
 
 /// What the menu bar item shows, words included: the tray is not a widget,
