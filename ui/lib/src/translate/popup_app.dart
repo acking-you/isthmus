@@ -8,9 +8,9 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:isthmus_ui/l10n/app_localizations.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/theme/app_theme.dart';
+import 'package:isthmus_ui/src/translate/popup/popup_view.dart';
 import 'package:isthmus_ui/src/translate/popup_controller.dart';
 import 'package:isthmus_ui/src/translate/popup_host.dart';
-import 'package:isthmus_ui/src/translate/popup_view.dart';
 import 'package:isthmus_ui/src/translate/translate_client.dart';
 import 'package:material_ui/material_ui.dart';
 
