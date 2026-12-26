@@ -111,7 +111,7 @@ isthmus-ffi ─► isthmus-app ─┬─► isthmus-input ────► input-
                             │        └─ on a Mac ─► macos-*
 isthmus-cli ────────────────┼─► isthmus-input
                             ├─► isthmus-link ─────► link-* ──► isthmus-state-file
-                            ├─► isthmus-translate ► language, responses, liftgate, key-vault, keystroke, translate-*
+                            ├─► isthmus-translate ► language, responses, liftgate, key-vault, keystroke, translate-*, isthmus-state-file
                             ├─► isthmus-clipboard ► pasteboard
                             ├─► isthmus-awake ────► isthmus-state-file
                             └─► isthmus-update-signature

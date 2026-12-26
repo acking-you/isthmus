@@ -403,23 +403,39 @@ mod tests {
         }
     }
 
-    fn service(scratch: &ScratchDir) -> (TranslateService<FakeVault>, FakeVault) {
-        let vault = FakeVault::default();
-        let service = TranslateService::start(
+    fn start(scratch: &ScratchDir, vault: FakeVault) -> Result<TranslateService<FakeVault>, Error> {
+        TranslateService::start(
             TranslateOptions {
                 data_dir: scratch.path().into(),
                 on_change: None,
                 remote_desktops: vec!["remote.exe".into()],
                 code_editors: vec!["code.exe".into()],
             },
-            vault.clone(),
+            vault,
             Environment {
                 home: Some(scratch.path().into()),
                 ..Environment::default()
             },
         )
-        .unwrap();
-        (service, vault)
+    }
+
+    fn service(scratch: &ScratchDir) -> (TranslateService<FakeVault>, FakeVault) {
+        let vault = FakeVault::default();
+        (start(scratch, vault.clone()).unwrap(), vault)
+    }
+
+    /// A file this version cannot read stops the translator and stays as it
+    /// is. The defaults would overwrite it at the next change.
+    #[test]
+    fn a_broken_settings_file_is_an_error_and_is_left_alone() {
+        let scratch = ScratchDir::new("translate-broken");
+        let path = scratch.path().join(SETTINGS_FILE);
+        std::fs::write(&path, "{not json").unwrap();
+        assert!(matches!(
+            start(&scratch, FakeVault::default()),
+            Err(Error::Settings { .. })
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), b"{not json");
     }
 
     fn custom(url: &str) -> TranslateSettings {
