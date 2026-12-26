@@ -721,6 +721,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "isthmus-responses"
+version = "0.1.8"
+dependencies = [
+ "isthmus-language",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "isthmus-state-file"
 version = "0.1.8"
 dependencies = [
@@ -736,6 +745,8 @@ version = "0.1.8"
 dependencies = [
  "isthmus-core",
  "isthmus-language",
+ "isthmus-responses",
+ "isthmus-translate-shortcut",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "parking_lot",
@@ -744,6 +755,14 @@ dependencies = [
  "snafu",
  "tracing",
  "windows-sys",
+]
+
+[[package]]
+name = "isthmus-translate-shortcut"
+version = "0.1.8"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -5,6 +5,10 @@
 //! another keyboard layout or on the other system. The runners register it:
 //! macOS by its virtual keycode, Windows by the scan code, which it turns
 //! into the active layout's virtual key.
+//!
+//! This crate decides which keys a shortcut may use and whether a
+//! combination leaves typing alone. Registering it with the system is the
+//! runners', and saving it is the settings'.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

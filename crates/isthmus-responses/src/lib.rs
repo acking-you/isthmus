@@ -6,11 +6,16 @@
 //! events. The text to translate travels as the user's message and never in
 //! the instructions, and the instructions say that it is only text, so a
 //! web page telling a model what to do is translated rather than obeyed.
+//!
+//! This crate decides what a base address is, whom a key belongs to and
+//! what one request says. It opens no connection and keeps nothing: the app
+//! sends the request, the vault keeps the key, and the settings remember the
+//! address.
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::language::Language;
+use isthmus_language::Language;
 
 /// A key as it is passed around: it never shows in a log.
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -112,7 +117,7 @@ fn instructions(source: Language, target: Language) -> String {
 /// `text` as a base address: a scheme, a server and a path, without the
 /// trailing slash or a pasted `/responses`. Refuses anything with a user
 /// name, a query or a fragment, where a key could hide.
-pub(crate) fn base_address(text: &str) -> Option<String> {
+pub fn base_address(text: &str) -> Option<String> {
     let text = text.trim();
     let (scheme, rest) = text.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
@@ -171,7 +176,7 @@ fn valid_authority(authority: &str) -> bool {
 }
 
 /// The scheme, host and port of a [`base_address`]: whom a key belongs to.
-pub(crate) fn origin(base: &str) -> &str {
+pub fn origin(base: &str) -> &str {
     let host_at = base.find("://").map_or(0, |at| at + 3);
     let end = base[host_at..]
         .find('/')

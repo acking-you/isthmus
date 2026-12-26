@@ -14,6 +14,8 @@ workspace = true
 [dependencies]
 isthmus-core.workspace = true
 isthmus-language.workspace = true
+isthmus-responses.workspace = true
+isthmus-translate-shortcut.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
