@@ -16,6 +16,7 @@ isthmus-core.workspace = true
 isthmus-input-apps.workspace = true
 isthmus-input-device.workspace = true
 isthmus-input-engine.workspace = true
+isthmus-input-hid-plan.workspace = true
 isthmus-input-hidmap.workspace = true
 isthmus-input-journal.workspace = true
 isthmus-input-keys.workspace = true

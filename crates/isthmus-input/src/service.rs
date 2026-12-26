@@ -29,19 +29,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use isthmus_input_hid_plan::{HidSummary, effective_layout};
 use isthmus_state_file::set_aside;
 use parking_lot::Mutex;
 use tracing::{info, warn};
 
 use crate::context::{self, FrontApp};
-use crate::device::{self, Confidence, Device, DeviceId, DeviceKind, HidService, Layout};
+use crate::device::{self, Confidence, Device, DeviceId, DeviceKind, Layout};
 use crate::engine::SystemHotkeys;
 use crate::error::Error;
 use crate::hidmap::HidProfile;
 use crate::settings::{KeyboardStyle, LayoutChoice, Preset, PresetTarget, Settings};
 use crate::status::{
-    Change, DeviceEntry, HidBackend, HidStatus, Issue, LoginItem, PermissionKind, PermissionState,
-    Permissions, SettingsPane, Status, TapState,
+    Change, DeviceEntry, HidStatus, Issue, LoginItem, PermissionKind, PermissionState, Permissions,
+    SettingsPane, Status, TapState,
 };
 
 /// Receives change hints, on an arbitrary thread. It must not block.
@@ -87,44 +88,6 @@ fn with_keyboard_unmapped(mut settings: Settings, id: &str) -> Settings {
             }),
     }
     settings
-}
-
-/// What the HID thread last made true, for the status and the device
-/// lists.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct HidSummary {
-    /// Which client the HID thread has, if any.
-    pub backend: HidBackend,
-    /// Keyboard and pointer services, as read.
-    pub services: Vec<HidService>,
-    /// The services grouped into devices.
-    pub devices: Vec<Device>,
-    /// Registry ids of the services carrying Isthmus's mapping or speed.
-    pub applied: BTreeSet<u64>,
-    /// Keyboard services carrying a Windows mapping.
-    pub keyboards_mapped: u32,
-    /// Pointer services carrying a Windows speed.
-    pub mice_tuned: u32,
-    /// Karabiner, System Settings modifier keys.
-    pub issues: Vec<Issue>,
-    /// Journalled changes that could not be put back yet.
-    pub restore_pending: u32,
-}
-
-impl Default for HidSummary {
-    /// Nothing known yet.
-    fn default() -> Self {
-        HidSummary {
-            backend: HidBackend::Unavailable,
-            services: Vec::new(),
-            devices: Vec::new(),
-            applied: BTreeSet::new(),
-            keyboards_mapped: 0,
-            mice_tuned: 0,
-            issues: Vec::new(),
-            restore_pending: 0,
-        }
-    }
 }
 
 /// Everything the status and the tap snapshot are made from.
@@ -306,15 +269,6 @@ fn remembered(id: &str, name: &str, kind: DeviceKind, layout: Layout) -> Device 
         layout_confidence: Confidence::Low,
         via_kvm: false,
         has_mode_switch: false,
-    }
-}
-
-/// The layout a keyboard is treated as: the user's choice, else detection.
-pub(crate) fn effective_layout(choice: LayoutChoice, detected: Layout) -> Layout {
-    match choice {
-        LayoutChoice::Mac => Layout::Mac,
-        LayoutChoice::Pc => Layout::Pc,
-        LayoutChoice::Auto => detected,
     }
 }
 
@@ -1975,16 +1929,6 @@ mod tests {
                 ("away-mouse", false, Layout::Pc, false),
                 ("away-kbd", false, Layout::Mac, false),
             ]
-        );
-    }
-
-    /// The user's layout choice wins over detection; Auto takes detection.
-    #[test]
-    fn a_chosen_layout_wins_over_the_detected_one() {
-        assert_eq!(effective_layout(LayoutChoice::Pc, Layout::Mac), Layout::Pc);
-        assert_eq!(
-            effective_layout(LayoutChoice::Auto, Layout::Mac),
-            Layout::Mac
         );
     }
 

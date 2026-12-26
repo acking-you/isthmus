@@ -48,11 +48,12 @@ use parking_lot::Mutex;
 use tracing::{debug, error, info, warn};
 
 use super::cf::{self, CfValue, RunLoopHandle};
-use super::devices::{self, Desired, ExecReport, JournalStore, Observed, PropKey, PropertyIo};
+use super::devices::{
+    self, Desired, ExecReport, HidSummary, JournalStore, Observed, PropKey, PropertyIo,
+};
 use crate::device::{self, HidService};
 use crate::error::Error;
 use crate::journal::{self, PropertyValue};
-use crate::service::HidSummary;
 use crate::status::HidBackend;
 
 /// The private client type that may read and set service properties

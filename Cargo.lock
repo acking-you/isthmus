@@ -505,6 +505,7 @@ dependencies = [
  "isthmus-input-apps",
  "isthmus-input-device",
  "isthmus-input-engine",
+ "isthmus-input-hid-plan",
  "isthmus-input-hidmap",
  "isthmus-input-journal",
  "isthmus-input-keys",
@@ -548,6 +549,20 @@ dependencies = [
  "isthmus-input-hidmap",
  "isthmus-input-keys",
  "isthmus-input-settings",
+]
+
+[[package]]
+name = "isthmus-input-hid-plan"
+version = "0.1.8"
+dependencies = [
+ "isthmus-input-device",
+ "isthmus-input-hidmap",
+ "isthmus-input-journal",
+ "isthmus-input-keys",
+ "isthmus-input-pointer",
+ "isthmus-input-settings",
+ "isthmus-input-status",
+ "tracing",
 ]
 
 [[package]]

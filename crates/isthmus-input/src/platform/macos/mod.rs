@@ -9,7 +9,7 @@
 
 pub(crate) mod actions;
 pub(crate) mod cf;
-pub(crate) mod devices;
+pub(crate) use isthmus_input_hid_plan as devices;
 pub(crate) mod display;
 pub(crate) mod hid;
 pub(crate) mod hotkeys;
