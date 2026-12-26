@@ -421,6 +421,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
+name = "isthmus-app"
+version = "0.1.8"
+dependencies = [
+ "isthmus-awake",
+ "isthmus-clipboard",
+ "isthmus-core",
+ "isthmus-input",
+ "isthmus-link",
+ "isthmus-translate",
+ "isthmus-update-signature",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "isthmus-awake"
 version = "0.1.8"
 dependencies = [
@@ -477,15 +494,9 @@ dependencies = [
 name = "isthmus-ffi"
 version = "0.1.8"
 dependencies = [
- "isthmus-awake",
- "isthmus-clipboard",
- "isthmus-core",
+ "isthmus-app",
  "isthmus-input",
- "isthmus-link",
- "isthmus-translate",
- "isthmus-update-signature",
  "parking_lot",
- "serde",
  "serde_json",
  "tracing",
  "tracing-subscriber",

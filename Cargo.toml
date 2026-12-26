@@ -53,6 +53,7 @@ isthmus-translate-apps = { path = "crates/isthmus-translate-apps", version = "0.
 isthmus-liftgate = { path = "crates/isthmus-liftgate", version = "0.1.0" }
 isthmus-pasteboard = { path = "crates/isthmus-pasteboard", version = "0.1.0" }
 isthmus-update-signature = { path = "crates/isthmus-update-signature", version = "0.1.0" }
+isthmus-app = { path = "crates/isthmus-app", version = "0.1.0" }
 
 clap = { version = "4.5", features = ["derive"] }
 libc = "0.2.190"

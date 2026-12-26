@@ -16,7 +16,7 @@ use isthmus_translate::{Keystroke, SystemVault, TranslateOptions, TranslateServi
 use serde::Serialize;
 
 use crate::error::CtlError;
-use crate::events;
+use crate::events::{Hint, HintSink};
 use crate::host::ClipboardAccess;
 
 /// A request's text that must not show in a log: a key, or what the user
@@ -107,8 +107,8 @@ fn clipboard_error(error: ClipboardError) -> CtlError {
 }
 
 /// Starts the translator on the user's data directory, with its change
-/// hints going to Dart's change port.
-pub(crate) fn start() -> Result<Arc<TranslateService>, CtlError> {
+/// hints going to `on_hint`.
+pub(crate) fn start(on_hint: HintSink) -> Result<Arc<TranslateService>, CtlError> {
     let data_dir = isthmus_core::paths::data_dir()
         .map_err(|error| CtlError::new(crate::error::ErrorCode::Io, error.to_string()))?;
     let owned = |list: &[&str]| list.iter().map(|&id| id.to_owned()).collect();
@@ -121,7 +121,7 @@ pub(crate) fn start() -> Result<Arc<TranslateService>, CtlError> {
     let service = TranslateService::start(
         TranslateOptions {
             data_dir,
-            on_change: Some(Arc::new(events::emit_translate)),
+            on_change: Some(Arc::new(move || on_hint(Hint::Translate))),
             remote_desktops: owned(remote_desktops),
             code_editors: owned(code_editors),
         },
