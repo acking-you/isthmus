@@ -9,11 +9,26 @@ use std::path::Path;
 use objc2::runtime::AnyClass;
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
-use crate::error::Error;
-use crate::status::LoginItem;
+use isthmus_input_status::LoginItem;
+use snafu::Snafu;
+
+/// Why the login item could not be changed.
+#[derive(Debug, Snafu)]
+pub enum Error {
+    /// The process is not an app bundle's executable, so there is nothing
+    /// a login item could point at.
+    #[snafu(display("launch at login needs an app bundle"))]
+    NotBundled,
+    /// `SMAppService` refused to register the app.
+    #[snafu(display("macOS refused to register the login item (status {status})"))]
+    Register { status: i64 },
+    /// `SMAppService` refused to unregister the app.
+    #[snafu(display("macOS refused to remove the login item (status {status})"))]
+    Remove { status: i64 },
+}
 
 /// The login item's state as the UI shows it.
-pub(crate) fn from_status(status: SMAppServiceStatus) -> LoginItem {
+fn from_status(status: SMAppServiceStatus) -> LoginItem {
     match status {
         SMAppServiceStatus::Enabled => LoginItem::Enabled,
         SMAppServiceStatus::NotRegistered => LoginItem::Disabled,
@@ -23,7 +38,7 @@ pub(crate) fn from_status(status: SMAppServiceStatus) -> LoginItem {
 }
 
 /// Whether `executable` is the main executable of an app bundle.
-pub(crate) fn is_bundle_executable(executable: &Path) -> bool {
+fn is_bundle_executable(executable: &Path) -> bool {
     let mut parts = executable.ancestors().skip(1);
     let macos = parts.next().and_then(Path::file_name);
     let contents = parts.next().and_then(Path::file_name);
@@ -44,7 +59,7 @@ fn main_app() -> Option<objc2::rc::Retained<SMAppService>> {
     Some(unsafe { SMAppService::mainAppService() })
 }
 
-pub(crate) fn state() -> LoginItem {
+pub fn state() -> LoginItem {
     // SAFETY: a status query on a valid service.
     main_app().map_or(LoginItem::Unavailable, |service| {
         from_status(unsafe { service.status() })
@@ -53,10 +68,8 @@ pub(crate) fn state() -> LoginItem {
 
 /// Registers or unregisters the app as a login item, then reports the new
 /// state. Asking for what is already true changes nothing.
-pub(crate) fn set(enabled: bool) -> Result<LoginItem, Error> {
-    let service = main_app().ok_or(Error::Unsupported {
-        what: "launch at login outside an app bundle",
-    })?;
+pub fn set(enabled: bool) -> Result<LoginItem, Error> {
+    let service = main_app().ok_or(Error::NotBundled)?;
     // SAFETY: status, register and unregister on a valid main-app service.
     unsafe {
         let status = service.status();
@@ -66,13 +79,13 @@ pub(crate) fn set(enabled: bool) -> Result<LoginItem, Error> {
             (false, SMAppServiceStatus::NotRegistered | SMAppServiceStatus::NotFound) => Ok(()),
             (false, _) => service.unregisterAndReturnError(),
         };
-        result.map_err(|error| Error::System {
-            what: if enabled {
-                "registering the login item"
+        result.map_err(|error| {
+            let status = i64::try_from(error.code()).unwrap_or(i64::MIN);
+            if enabled {
+                Error::Register { status }
             } else {
-                "removing the login item"
-            },
-            status: i64::try_from(error.code()).unwrap_or(i64::MIN),
+                Error::Remove { status }
+            }
         })?;
         Ok(from_status(service.status()))
     }

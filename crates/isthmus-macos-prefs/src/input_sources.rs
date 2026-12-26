@@ -12,8 +12,8 @@
 //! Sources API, which must run on the main thread. Its enabled list does
 //! not always name a third-party input method that is in use, so the
 //! selected source and the recent history count too. Reading is split like
-//! [`super::hotkeys`]: [`read_kinds`] copies the kinds into plain data and
-//! [`any_input_method`] decides on them.
+//! [`super::hotkeys`]: `read_kinds` copies the kinds into plain data and
+//! `any_input_method` decides on them.
 
 use objc2_core_foundation::{CFArray, CFDictionary, CFPreferencesCopyAppValue, CFString, CFType};
 
@@ -31,7 +31,7 @@ const LISTS: [&str; 3] = [
 ];
 
 /// Whether any of the kinds is an input method's.
-pub(crate) fn any_input_method(kinds: &[String]) -> bool {
+fn any_input_method(kinds: &[String]) -> bool {
     kinds
         .iter()
         .any(|kind| METHOD_KINDS.contains(&kind.as_str()))
@@ -39,12 +39,12 @@ pub(crate) fn any_input_method(kinds: &[String]) -> bool {
 
 /// Whether this user has an input method; false when the preferences
 /// cannot be read.
-pub(crate) fn has_input_method() -> bool {
+pub fn has_input_method() -> bool {
     any_input_method(&read_kinds())
 }
 
 /// Every `InputSourceKind` in the three lists, in no particular order.
-pub(crate) fn read_kinds() -> Vec<String> {
+fn read_kinds() -> Vec<String> {
     let domain = CFString::from_static_str("com.apple.HIToolbox");
     let kind_key = CFString::from_static_str("InputSourceKind");
     let mut kinds = Vec::new();

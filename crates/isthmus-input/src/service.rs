@@ -1415,7 +1415,19 @@ mod runtime {
 
     /// Registers or removes the login item.
     pub(super) fn set_login_item(enabled: bool) -> Result<LoginItem, Error> {
-        login::set(enabled)
+        login::set(enabled).map_err(|error| match error {
+            login::Error::NotBundled => Error::Unsupported {
+                what: "launch at login outside an app bundle",
+            },
+            login::Error::Register { status } => Error::System {
+                what: "registering the login item",
+                status,
+            },
+            login::Error::Remove { status } => Error::System {
+                what: "removing the login item",
+                status,
+            },
+        })
     }
 
     #[cfg(test)]

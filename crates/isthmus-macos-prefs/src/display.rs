@@ -20,13 +20,13 @@ const NATIVE_MODE_FLAG: u32 = 0x0200_0000;
 /// Panel pixels per point on the main display, or 1.0 when macOS will not
 /// say (no display, no native mode listed). Read-only; cheap enough to call
 /// on every reconcile.
-pub(crate) fn main_display_scale() -> f64 {
+pub fn main_display_scale() -> f64 {
     let display = CGMainDisplayID();
     let points = CGDisplayBounds(display).size.width;
     let Some(panel) = native_pixel_width(display) else {
         return 1.0;
     };
-    crate::pointer::display_scale(panel as f64, points)
+    isthmus_input_pointer::display_scale(panel as f64, points)
 }
 
 /// The widest native mode's pixel width. Duplicate low-resolution modes are

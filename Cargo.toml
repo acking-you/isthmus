@@ -47,6 +47,8 @@ isthmus-input-status = { path = "crates/isthmus-input-status", version = "0.1.0"
 isthmus-input-hid-plan = { path = "crates/isthmus-input-hid-plan", version = "0.1.0" }
 isthmus-macos-hid = { path = "crates/isthmus-macos-hid", version = "0.1.0" }
 isthmus-macos-tap = { path = "crates/isthmus-macos-tap", version = "0.1.0" }
+isthmus-macos-session = { path = "crates/isthmus-macos-session", version = "0.1.0" }
+isthmus-macos-prefs = { path = "crates/isthmus-macos-prefs", version = "0.1.0" }
 
 clap = { version = "4.5", features = ["derive"] }
 libc = "0.2.190"

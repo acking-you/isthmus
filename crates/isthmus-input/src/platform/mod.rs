@@ -1,12 +1,23 @@
-//! Operating-system access. Only `macos/` names an OS API; every other OS
-//! gets `unsupported`, which reports [`crate::Error::Unsupported`].
+//! Operating-system access. Only the `isthmus-macos-*` crates name an OS
+//! API; every other OS gets `unsupported`, which reports
+//! [`crate::Error::Unsupported`].
 //!
 //! The public items here serve the CLI's diagnostics without starting the
 //! service: listing HID services, recovering a journal left by a crash, and
 //! watching raw events.
 
+/// The macOS crates, under the names the service knows them by.
 #[cfg(target_os = "macos")]
-pub(crate) mod macos;
+pub(crate) mod macos {
+    pub(crate) use isthmus_input_hid_plan as devices;
+    pub(crate) use isthmus_macos_hid as hid;
+    pub(crate) use isthmus_macos_prefs::{display, hotkeys, input_sources};
+    pub(crate) use isthmus_macos_session::{login, permissions, secure, workspace};
+    pub(crate) use isthmus_macos_tap as tap;
+    pub(crate) use isthmus_macos_tap::{TapShared, TapStates, inspect};
+
+    pub(crate) use crate::engine::TapSnapshot;
+}
 #[cfg(not(target_os = "macos"))]
 mod unsupported;
 

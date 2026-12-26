@@ -28,7 +28,7 @@ use tracing::debug;
 
 /// A running app as the observers report it, before classification.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RunningApp {
+pub struct RunningApp {
     pub bundle_id: String,
     pub name: String,
     pub pid: i32,
@@ -36,7 +36,7 @@ pub(crate) struct RunningApp {
 
 /// What the observers report.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum WorkspaceEvent {
+pub enum WorkspaceEvent {
     /// An app came to the front (also sent once at registration, for the
     /// app in front then). An app without a bundle id has an empty one.
     Activated(RunningApp),
@@ -48,7 +48,8 @@ pub(crate) enum WorkspaceEvent {
 }
 
 /// Receives workspace events on the main thread. It must not block.
-pub(crate) type WorkspaceSink = Arc<dyn Fn(WorkspaceEvent) + Send + Sync>;
+/// A stored callback of a type only the service knows, hence `dyn`.
+pub type WorkspaceSink = Arc<dyn Fn(WorkspaceEvent) + Send + Sync>;
 
 type Token = Retained<ProtocolObject<dyn NSObjectProtocol>>;
 
@@ -58,14 +59,14 @@ thread_local! {
 }
 
 /// The installed observers; dropping this does not remove them, [`Self::remove`] does.
-pub(crate) struct Observers {
+pub struct Observers {
     removed: Arc<AtomicBool>,
 }
 
 impl Observers {
     /// Registers the observers on the main thread, asynchronously, and
     /// reports the app in front right after.
-    pub(crate) fn install(sink: WorkspaceSink) -> Observers {
+    pub fn install(sink: WorkspaceSink) -> Observers {
         let removed = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&removed);
         DispatchQueue::main().exec_async(move || {
@@ -80,7 +81,7 @@ impl Observers {
     /// app's quit hook runs there, and the queue may not turn again),
     /// otherwise on the main queue's next turn. Registration that has not
     /// run yet is cancelled.
-    pub(crate) fn remove(&self) {
+    pub fn remove(&self) {
         if self.removed.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -183,7 +184,7 @@ fn running_app(app: &NSRunningApplication) -> RunningApp {
 
 /// Running apps that have a bundle id and a Dock presence (Regular
 /// activation policy): the ones a user would write an app rule for.
-pub(crate) fn running_apps() -> Vec<RunningApp> {
+pub fn running_apps() -> Vec<RunningApp> {
     NSWorkspace::sharedWorkspace()
         .runningApplications()
         .to_vec()

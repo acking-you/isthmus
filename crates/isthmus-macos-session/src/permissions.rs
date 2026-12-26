@@ -13,11 +13,11 @@ use std::ffi::{CStr, c_char, c_int};
 
 use objc2_io_kit::{IOHIDAccessType, IOHIDCheckAccess, IOHIDRequestType};
 
-use crate::status::{PermissionState, TapState};
+use isthmus_input_status::{PermissionState, TapState};
 
 /// What tccd says about posting events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PostAccess {
+pub enum PostAccess {
     Granted,
     Denied,
     /// Never asked, or the entry was removed.
@@ -26,7 +26,7 @@ pub(crate) enum PostAccess {
 
 /// One reading of both signals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RawAccess {
+pub struct RawAccess {
     /// `AXIsProcessTrusted()`, a hint.
     pub trusted: bool,
     pub post: PostAccess,
@@ -34,7 +34,7 @@ pub(crate) struct RawAccess {
 
 /// Reads both signals. Blocking IPC to tccd; never call it on the tap
 /// thread. Never prompts.
-pub(crate) fn probe() -> RawAccess {
+pub fn probe() -> RawAccess {
     // SAFETY: a plain query with no arguments.
     let trusted = unsafe { AXIsProcessTrusted() };
     let post = match IOHIDCheckAccess(IOHIDRequestType::PostEvent) {
@@ -55,7 +55,7 @@ pub(crate) fn probe() -> RawAccess {
 /// back to "denied" (switched off) or "unknown" (entry removed) is a
 /// revocation, even while the stale AX cache still says trusted. Neither
 /// saying yes is a denial when tccd says so, else unknown.
-pub(crate) fn assess(previous: Option<RawAccess>, now: RawAccess) -> PermissionState {
+pub fn assess(previous: Option<RawAccess>, now: RawAccess) -> PermissionState {
     let revoked =
         now.post != PostAccess::Granted && previous.is_some_and(|p| p.post == PostAccess::Granted);
     match (now.post, now.trusted) {
@@ -73,7 +73,7 @@ pub(crate) fn assess(previous: Option<RawAccess>, now: RawAccess) -> PermissionS
 /// restarts the tap. So the "granted" reading is carried forward while
 /// tccd says anything else: the revocation holds until tccd says "granted"
 /// again.
-pub(crate) fn carried(previous: RawAccess, reading: RawAccess) -> RawAccess {
+pub fn carried(previous: RawAccess, reading: RawAccess) -> RawAccess {
     if reading.post != PostAccess::Granted && previous.post == PostAccess::Granted {
         previous
     } else {
@@ -83,7 +83,7 @@ pub(crate) fn carried(previous: RawAccess, reading: RawAccess) -> RawAccess {
 
 /// What a permission change asks of the tap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TapAction {
+pub enum TapAction {
     Nothing,
     /// Granted now: install whatever is missing.
     Retry,
@@ -91,11 +91,7 @@ pub(crate) enum TapAction {
     Stop,
 }
 
-pub(crate) fn on_change(
-    previous: PermissionState,
-    now: PermissionState,
-    tap_running: bool,
-) -> TapAction {
+pub fn on_change(previous: PermissionState, now: PermissionState, tap_running: bool) -> TapAction {
     match (
         previous == PermissionState::Granted,
         now == PermissionState::Granted,
@@ -109,7 +105,7 @@ pub(crate) fn on_change(
 /// How far the tap's retry after a grant has got, for judging whether a
 /// relaunch is needed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RetryStage {
+pub enum RetryStage {
     /// No grant has been followed by a retry yet.
     NotYet,
     /// This poll queued a retry on the tap thread, which has not run it:
@@ -125,7 +121,7 @@ pub(crate) enum RetryStage {
 /// the retry is only queued: the states predate it, so judging them would
 /// ask for a relaunch after every grant, even one the retry applies; the
 /// previous judgment stands until the next poll.
-pub(crate) fn relaunch_needed(
+pub fn relaunch_needed(
     state: PermissionState,
     wanted: bool,
     retry: RetryStage,
@@ -147,7 +143,7 @@ pub(crate) fn relaunch_needed(
 /// event-posting preflight. Either one is reason enough to try: the tap's
 /// creation is the real answer, and after a grant the two do not always
 /// turn true together. Asks tccd, so never on the tap thread.
-pub(crate) fn preflight() -> bool {
+pub fn preflight() -> bool {
     // SAFETY: a plain query with no arguments.
     let trusted = unsafe { AXIsProcessTrusted() };
     trusted || objc2_core_graphics::CGPreflightPostEventAccess()
@@ -157,7 +153,7 @@ pub(crate) fn preflight() -> bool {
 /// posts right after any permission is written: a grant is seen at once
 /// instead of at the next poll. Checking it is a read of shared memory,
 /// cheap enough for every turn of the utility loop.
-pub(crate) struct TccWatch {
+pub struct TccWatch {
     token: c_int,
 }
 
@@ -177,7 +173,7 @@ const NOTIFY_OK: u32 = 0;
 impl TccWatch {
     /// Registers for the notification, or `None` when libnotify refuses
     /// (the polls then catch the grant on their own).
-    pub(crate) fn new() -> Option<TccWatch> {
+    pub fn new() -> Option<TccWatch> {
         let mut token: c_int = 0;
         // SAFETY: a NUL-terminated static name and a valid out pointer.
         let status = unsafe { notify_register_check(TCC_CHANGED.as_ptr(), &mut token) };
@@ -192,7 +188,7 @@ impl TccWatch {
     }
 
     /// Whether tccd posted a change since the last call.
-    pub(crate) fn changed(&self) -> bool {
+    pub fn changed(&self) -> bool {
         let mut check: c_int = 0;
         // SAFETY: a token this watch registered and a valid out pointer.
         let status = unsafe { notify_check(self.token, &mut check) };
@@ -211,7 +207,7 @@ impl Drop for TccWatch {
 /// it, it is not running, and a no-prompt check says macOS may allow it.
 /// A tap is only ever tried after such a check, since creating one can
 /// raise the system prompt on macOS 27.
-pub(crate) fn should_retry(wanted: bool, keyboard: TapState, may_be_allowed: bool) -> bool {
+pub fn should_retry(wanted: bool, keyboard: TapState, may_be_allowed: bool) -> bool {
     wanted && may_be_allowed && matches!(keyboard, TapState::NeedsPermission | TapState::Failed)
 }
 

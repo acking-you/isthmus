@@ -499,8 +499,6 @@ dependencies = [
 name = "isthmus-input"
 version = "0.1.8"
 dependencies = [
- "block2",
- "dispatch2",
  "isthmus-core",
  "isthmus-input-apps",
  "isthmus-input-device",
@@ -513,16 +511,10 @@ dependencies = [
  "isthmus-input-settings",
  "isthmus-input-status",
  "isthmus-macos-hid",
+ "isthmus-macos-prefs",
+ "isthmus-macos-session",
  "isthmus-macos-tap",
  "isthmus-state-file",
- "objc2",
- "objc2-app-kit",
- "objc2-application-services",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-io-kit",
- "objc2-service-management",
  "parking_lot",
  "tracing",
 ]
@@ -758,6 +750,35 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-io-kit",
  "parking_lot",
+ "snafu",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-macos-prefs"
+version = "0.1.8"
+dependencies = [
+ "isthmus-input-engine",
+ "isthmus-input-keys",
+ "isthmus-input-pointer",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+]
+
+[[package]]
+name = "isthmus-macos-session"
+version = "0.1.8"
+dependencies = [
+ "block2",
+ "dispatch2",
+ "isthmus-input-status",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-io-kit",
+ "objc2-service-management",
  "snafu",
  "tracing",
 ]

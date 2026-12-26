@@ -11,7 +11,7 @@ unsafe extern "C" {
 }
 
 /// Whether some process has Secure Event Input on now.
-pub(crate) fn enabled() -> bool {
+pub fn enabled() -> bool {
     // SAFETY: a query with no arguments and no preconditions.
     unsafe { IsSecureEventInputEnabled() != 0 }
 }

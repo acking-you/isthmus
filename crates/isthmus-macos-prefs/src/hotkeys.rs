@@ -6,9 +6,9 @@
 //! them working after a rebind, and a hotkey the user switched off then does
 //! nothing, as it would on that Mac.
 //!
-//! Reading is split in two. [`read_stored`] copies the preference into plain
+//! Reading is split in two. `read_stored` copies the preference into plain
 //! Rust data; it is the only OS call, and it only reads.
-//! [`resolve`] turns that data into [`SystemHotkeys`], filling in the macOS
+//! `resolve` turns that data into [`SystemHotkeys`], filling in the macOS
 //! defaults for every hotkey the user never touched (macOS stores only
 //! customised ids). The tests pin `resolve` on hand-built maps.
 
@@ -19,40 +19,40 @@ use objc2_core_foundation::{
     CFType,
 };
 
-use crate::engine::{Chord, SystemHotkeys};
-use crate::keys::{KeyCode, Mods, kc};
+use isthmus_input_engine::{Chord, SystemHotkeys};
+use isthmus_input_keys::{KeyCode, Mods, kc};
 
 /// The symbolic-hotkey ids Isthmus posts, as `com.apple.symbolichotkeys`
 /// numbers them (`DefaultShortcutsTable.xml` on macOS 27).
-pub(crate) mod id {
+mod id {
     /// Mission Control ("All windows").
-    pub(crate) const MISSION_CONTROL: u32 = 32;
+    pub(super) const MISSION_CONTROL: u32 = 32;
     /// Show Desktop.
-    pub(crate) const SHOW_DESKTOP: u32 = 36;
+    pub(super) const SHOW_DESKTOP: u32 = 36;
     /// Select the previous input source.
-    pub(crate) const PREVIOUS_INPUT_SOURCE: u32 = 60;
+    pub(super) const PREVIOUS_INPUT_SOURCE: u32 = 60;
     /// Select the next source in the Input menu.
-    pub(crate) const NEXT_INPUT_SOURCE: u32 = 61;
+    pub(super) const NEXT_INPUT_SOURCE: u32 = 61;
     /// Show Spotlight search.
-    pub(crate) const SPOTLIGHT: u32 = 64;
+    pub(super) const SPOTLIGHT: u32 = 64;
     /// Move left a Space.
-    pub(crate) const SPACE_LEFT: u32 = 79;
+    pub(super) const SPACE_LEFT: u32 = 79;
     /// Move right a Space.
-    pub(crate) const SPACE_RIGHT: u32 = 81;
+    pub(super) const SPACE_RIGHT: u32 = 81;
     /// Window › Fill (macOS 15+ tiling).
-    pub(crate) const TILE_FILL: u32 = 237;
+    pub(super) const TILE_FILL: u32 = 237;
     /// Window › Return to Previous Size.
-    pub(crate) const TILE_RESTORE: u32 = 239;
+    pub(super) const TILE_RESTORE: u32 = 239;
     /// Window › Move & Resize › Left.
-    pub(crate) const TILE_LEFT: u32 = 240;
+    pub(super) const TILE_LEFT: u32 = 240;
     /// Window › Move & Resize › Right.
-    pub(crate) const TILE_RIGHT: u32 = 241;
+    pub(super) const TILE_RIGHT: u32 = 241;
 
     /// The tiling hotkeys, which macOS stores as Fn+Ctrl+key. On these
     /// alone a stored Fn on an arrow means Fn held, so the Fn layer's key
     /// (Fn+Left is Home): read as the arrow, Tile Left would be the Space
     /// switch's Ctrl+Left, since hardware sends every arrow with Fn.
-    pub(crate) const fn on_fn_layer(hotkey: u32) -> bool {
+    pub(super) const fn on_fn_layer(hotkey: u32) -> bool {
         matches!(hotkey, TILE_FILL | TILE_RESTORE | TILE_LEFT | TILE_RIGHT)
     }
 }
@@ -75,7 +75,7 @@ const MAX_KEYCODE: i64 = 0x7F;
 /// One hotkey as `com.apple.symbolichotkeys` stores it, copied into plain
 /// data: `{enabled, value: {parameters: [char, keycode, modifiers]}}`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct StoredHotkey {
+struct StoredHotkey {
     /// `enabled`; missing means enabled, as System Settings treats it.
     pub enabled: Option<bool>,
     /// `value.parameters`; missing means the default chord is in effect
@@ -150,7 +150,7 @@ fn entry_chord(hotkey: u32, entry: &StoredHotkey, default: Option<Chord>) -> Opt
 
 /// The hotkeys in effect: each stored entry where there is one, else the
 /// macOS default.
-pub(crate) fn resolve(stored: &BTreeMap<u32, StoredHotkey>) -> SystemHotkeys {
+fn resolve(stored: &BTreeMap<u32, StoredHotkey>) -> SystemHotkeys {
     let pick = |hotkey: u32, default: Option<Chord>| match stored.get(&hotkey) {
         Some(entry) => entry_chord(hotkey, entry, default),
         None => default,
@@ -188,7 +188,7 @@ pub(crate) fn resolve(stored: &BTreeMap<u32, StoredHotkey>) -> SystemHotkeys {
 /// every hotkey the user has not customised. A hotkey stored with
 /// `enabled = false` becomes `None`. Never fails: unreadable preferences
 /// give the defaults.
-pub(crate) fn load() -> SystemHotkeys {
+pub fn load() -> SystemHotkeys {
     let stored = read_stored().unwrap_or_default();
     resolve(&stored)
 }
@@ -196,7 +196,7 @@ pub(crate) fn load() -> SystemHotkeys {
 /// Copies the stored hotkeys into plain data. `None` when the preference is
 /// missing or not a dictionary; entries that do not parse are skipped, so
 /// one odd entry cannot hide the others.
-pub(crate) fn read_stored() -> Option<BTreeMap<u32, StoredHotkey>> {
+fn read_stored() -> Option<BTreeMap<u32, StoredHotkey>> {
     let key = CFString::from_static_str("AppleSymbolicHotKeys");
     let domain = CFString::from_static_str("com.apple.symbolichotkeys");
     let value = CFPreferencesCopyAppValue(&key, &domain)?;
