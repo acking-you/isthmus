@@ -1,7 +1,7 @@
 //! The translator as the app uses it: its choices, its key, and one text at
 //! a time turned into a request.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use isthmus_core::Causes;
@@ -13,7 +13,7 @@ use crate::error::{Error, VaultSnafu};
 use crate::language::{Direction, Language, direction};
 use crate::liftgate::{self, Environment, Liftgate};
 use crate::request::{Endpoint, Key, Request, origin};
-use crate::settings::{self, Provider, SETTINGS_FILE, TranslateSettings};
+use crate::settings::{Provider, SETTINGS_FILE, TranslateSettings};
 use crate::{SystemVault, Vault, VaultError};
 
 /// Called after anything the window shows has changed.
@@ -140,7 +140,7 @@ impl<V: Vault> TranslateService<V> {
         environment: Environment,
     ) -> Result<Self, Error> {
         let file = options.data_dir.join(SETTINGS_FILE);
-        let settings = settings::load(&file)?;
+        let settings: TranslateSettings = isthmus_state_file::read(&file)?.unwrap_or_default();
         Ok(Self {
             file,
             vault,
@@ -204,7 +204,7 @@ impl<V: Vault> TranslateService<V> {
                     forgotten = self.vault.load().ok().flatten();
                     self.forget_key(&mut state)?;
                 }
-                if let Err(source) = settings::save(&self.file, &next) {
+                if let Err(source) = save(&self.file, &next) {
                     // The old address stays, so its key does too.
                     if forgotten.is_some_and(|key| self.vault.save(&key).is_ok()) {
                         state.key_saved = Some(Ok(true));
@@ -345,6 +345,15 @@ impl<V: Vault> TranslateService<V> {
             on_change();
         }
     }
+}
+
+/// Replaces `path` with `settings`, atomically.
+fn save(path: &Path, settings: &TranslateSettings) -> Result<(), isthmus_state_file::Error> {
+    if let Some(dir) = path.parent() {
+        // The data directory exists once anything ran; a fresh one is made.
+        let _ = std::fs::create_dir_all(dir);
+    }
+    isthmus_state_file::write(path, settings)
 }
 
 #[cfg(test)]

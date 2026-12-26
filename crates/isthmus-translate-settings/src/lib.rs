@@ -6,11 +6,8 @@
 //! API key is not in here.
 //!
 //! This crate decides what the file holds, its defaults and what a saved
-//! choice is tidied to. `isthmus-state-file` does the reading and the
-//! atomic replacing, and the service decides when to save and what a change
-//! of address does to the key.
-
-use std::path::Path;
+//! choice is tidied to. The service reads and replaces the file, and decides
+//! when to save and what a change of address does to the key.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -178,33 +175,15 @@ impl TranslateSettings {
     }
 }
 
-/// The settings at `path`, or the defaults when there is no file yet.
-pub fn load(path: &Path) -> Result<TranslateSettings, isthmus_state_file::Error> {
-    Ok(isthmus_state_file::read(path)?.unwrap_or_default())
-}
-
-/// Replaces `path` with `settings`, atomically.
-pub fn save(path: &Path, settings: &TranslateSettings) -> Result<(), isthmus_state_file::Error> {
-    if let Some(dir) = path.parent() {
-        // The data directory exists once anything ran; a fresh one is made.
-        let _ = std::fs::create_dir_all(dir);
-    }
-    isthmus_state_file::write(path, settings)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use isthmus_core::test_support::ScratchDir;
 
-    /// A later version's keys survive a rewrite at every level, its new
-    /// choices read as today's defaults, and a broken file is an error.
+    /// A later version's keys survive a rewrite at every level, and its new
+    /// choices read as today's defaults.
     #[test]
-    fn unknown_keys_survive_and_a_broken_file_is_an_error() {
-        let scratch = ScratchDir::new("settings");
-        let path = scratch.path().join(SETTINGS_FILE);
-        std::fs::write(
-            &path,
+    fn unknown_keys_survive_and_new_choices_read_as_the_defaults() {
+        let settings: TranslateSettings = serde_json::from_str(
             r#"{
                 "glossary": ["Isthmus"],
                 "provider": "somethingNew",
@@ -217,24 +196,17 @@ mod tests {
             }"#,
         )
         .unwrap();
-        let settings = load(&path).unwrap();
         assert!(settings.enabled && settings.liftgate.auto_start);
         assert_eq!(settings.provider, Provider::Liftgate);
         assert_eq!(settings.without_selection, WithoutSelection::Ask);
         let settings = settings.normalized().unwrap();
         assert_eq!(settings.target, None);
         assert!(!settings.shortcut.control && settings.shortcut.option);
-        save(&path, &settings).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
+        let text = serde_json::to_string(&settings).unwrap();
         for key in ["glossary", "twice", "effort", "headers", "since"] {
             assert!(text.contains(key), "{key} was lost: {text}");
         }
-        assert_eq!(load(&path).unwrap(), settings);
-
-        std::fs::write(&path, "{not json").unwrap();
-        assert!(matches!(
-            load(&path),
-            Err(isthmus_state_file::Error::Parse { .. })
-        ));
+        let again: TranslateSettings = serde_json::from_str(&text).unwrap();
+        assert_eq!(again, settings);
     }
 }

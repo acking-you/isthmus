@@ -34,4 +34,5 @@ isthmus-macos-session.workspace = true
 isthmus-macos-tap.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 isthmus-core = { workspace = true, features = ["test-support"] }

@@ -83,8 +83,8 @@ mod tests {
         let scratch = ScratchDir::new("settings-round-trip");
         let dir = scratch.path();
         let path = dir.join("settings.json");
-        let mut settings =
-            Settings::from_json(r#"{"enabled": true, "fromTheFuture": [1, 2]}"#).unwrap();
+        let mut settings: Settings =
+            serde_json::from_str(r#"{"enabled": true, "fromTheFuture": [1, 2]}"#).unwrap();
         settings.mouse.defaults.lines_per_notch = 5;
         save_settings(&path, &settings).unwrap();
         let back = load_settings(&path).unwrap().unwrap();

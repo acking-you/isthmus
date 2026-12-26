@@ -512,6 +512,8 @@ impl HidThread {
     /// with the first summary once it is ready (or after `wait`, with
     /// whatever is known). `None` when the thread could not be started.
     pub fn start(start: HidStart, wait: Duration) -> Option<(HidThread, HidSummary)> {
+        // Unbounded: only the service sends, and each command replaces or
+        // follows a change of the user's, the front app or the session.
         let (commands, receiver) = mpsc::channel();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<RunLoopHandle>(1);
         let (first_tx, first_rx) = mpsc::sync_channel::<HidSummary>(1);

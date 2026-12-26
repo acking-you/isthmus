@@ -93,7 +93,9 @@ pub(super) struct Runtime {
 impl Runtime {
     /// The channels and the tap's shared state; no thread yet. The
     /// tap's state callback only queues a message: it runs on the tap
-    /// thread, which must never wait.
+    /// thread, which must never wait. So the queue is unbounded; it holds
+    /// changes of state and the HID thread's debounced summaries, which the
+    /// coordinator takes as they come.
     pub(super) fn new() -> Runtime {
         let (sender, inbox) = mpsc::channel();
         let to_coordinator = sender.clone();

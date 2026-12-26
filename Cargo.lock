@@ -525,6 +525,7 @@ dependencies = [
  "isthmus-macos-tap",
  "isthmus-state-file",
  "parking_lot",
+ "serde_json",
  "tracing",
 ]
 
@@ -910,10 +911,8 @@ dependencies = [
 name = "isthmus-translate-settings"
 version = "0.1.8"
 dependencies = [
- "isthmus-core",
  "isthmus-language",
  "isthmus-responses",
- "isthmus-state-file",
  "isthmus-translate-shortcut",
  "serde",
  "serde_json",

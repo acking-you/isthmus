@@ -484,16 +484,6 @@ impl Settings {
         }
         self
     }
-
-    /// Reads a settings file's text. Anything unreadable is an error the
-    /// caller reports; it never silently becomes the defaults.
-    pub fn from_json(text: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str::<Settings>(text).map(Settings::normalized)
-    }
-
-    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
-    }
 }
 
 impl KeyboardSettings {
@@ -605,6 +595,11 @@ fn dedup_by_key<T, K: Eq + std::hash::Hash>(items: &mut Vec<T>, key: impl Fn(&T)
 mod tests {
     use super::*;
 
+    /// A settings file as the service reads it.
+    fn from_json(text: &str) -> Result<Settings, serde_json::Error> {
+        serde_json::from_str::<Settings>(text).map(Settings::normalized)
+    }
+
     /// A file from a newer version keeps its extra keys through a rewrite,
     /// and an enum value this version does not know changes nothing.
     #[test]
@@ -614,12 +609,12 @@ mod tests {
             "keyboard": {"defaultStyle": "linux", "futureKey": 3},
             "mouse": {"defaults": {"pointer": "warp", "linesPerNotch": 99}}
         }"#;
-        let settings = Settings::from_json(text).unwrap();
+        let settings = from_json(text).unwrap();
         assert_eq!(settings.version, SETTINGS_VERSION);
         assert_eq!(settings.keyboard.default_style, KeyboardStyle::Mac);
         assert_eq!(settings.mouse.defaults.pointer, PointerMode::System);
         assert_eq!(settings.mouse.defaults.lines_per_notch, 12);
-        let again = settings.to_json_pretty().unwrap();
+        let again = serde_json::to_string_pretty(&settings).unwrap();
         assert!(again.contains("futureThing"));
         assert!(again.contains("futureKey"));
     }
@@ -639,7 +634,7 @@ mod tests {
                 "devices": [{"id": "mouse:1", "profile": {"pointerSpeed": 4}, "futureMouseKey": {"on": true}}]
             }
         }"#;
-        let mut settings = Settings::from_json(text).unwrap();
+        let mut settings = from_json(text).unwrap();
         assert_eq!(settings.keyboard.devices[0].layout, LayoutChoice::Pc);
         assert_eq!(settings.keyboard.devices[0].unknown.len(), 1);
         assert_eq!(settings.keyboard.app_rules[0].class, AppClass::Passthrough);
@@ -648,7 +643,7 @@ mod tests {
         assert_eq!(settings.mouse.devices[0].unknown.len(), 1);
 
         settings.apply_preset(Preset::Mac, PresetTarget::Keyboard);
-        let rewritten = settings.to_json_pretty().unwrap();
+        let rewritten = serde_json::to_string_pretty(&settings).unwrap();
 
         let value: Value = serde_json::from_str(&rewritten).unwrap();
         assert_eq!(
@@ -667,13 +662,13 @@ mod tests {
             value.pointer("/mouse/devices/0/futureMouseKey"),
             Some(&serde_json::json!({"on": true}))
         );
-        assert_eq!(Settings::from_json(&rewritten).unwrap(), settings);
+        assert_eq!(from_json(&rewritten).unwrap(), settings);
     }
 
     /// A new or emptied file is Windows habits, ready but switched off.
     #[test]
     fn an_empty_file_is_windows_habits_switched_off() {
-        let settings = Settings::from_json("{}").unwrap();
+        let settings = from_json("{}").unwrap();
         assert!(!settings.enabled);
         assert_eq!(settings.keyboard.style(), ProfileStyle::Windows);
         assert_eq!(settings.mouse.style(), ProfileStyle::Windows);
@@ -719,8 +714,8 @@ mod tests {
     /// user's choices back to Windows habits).
     #[test]
     fn unreadable_settings_are_an_error_not_the_defaults() {
-        assert!(Settings::from_json("").is_err());
-        assert!(Settings::from_json(r#"{"enabled": "yes"}"#).is_err());
+        assert!(from_json("").is_err());
+        assert!(from_json(r#"{"enabled": "yes"}"#).is_err());
     }
 
     /// An app class a newer version wrote reads as Standard, so one unknown
@@ -729,7 +724,7 @@ mod tests {
     fn an_unknown_app_class_reads_as_standard() {
         let text =
             r#"{"keyboard": {"appRules": [{"bundleId": "com.example.app", "class": "hologram"}]}}"#;
-        let settings = Settings::from_json(text).unwrap();
+        let settings = from_json(text).unwrap();
         assert_eq!(settings.keyboard.app_rules[0].class, AppClass::Standard);
     }
 
@@ -804,7 +799,7 @@ mod tests {
     /// makes the keyboard Custom rather than Windows.
     #[test]
     fn the_shift_switch_defaults_on_and_follows_the_presets() {
-        let old = Settings::from_json(r#"{"keyboard": {"enabled": true}}"#).unwrap();
+        let old = from_json(r#"{"keyboard": {"enabled": true}}"#).unwrap();
         assert!(old.keyboard.shift_switches_input);
         let mut settings = Settings::default();
         settings.apply_preset(Preset::Mac, PresetTarget::Keyboard);
@@ -824,7 +819,7 @@ mod tests {
     /// with the profile makes the mouse Custom.
     #[test]
     fn middle_drag_scroll_follows_the_style_until_set() {
-        let old = Settings::from_json(r#"{"mouse": {"enabled": true}}"#).unwrap();
+        let old = from_json(r#"{"mouse": {"enabled": true}}"#).unwrap();
         assert!(old.mouse.drag_scroll());
         assert_eq!(old.mouse.style(), ProfileStyle::Windows);
         let mut old_mac = old.clone();

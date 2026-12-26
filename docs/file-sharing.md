@@ -192,7 +192,7 @@ also from the last four receive folders used before.
 - The clipboard shares text, not images or files (send files with Send).
 - Each frame is authenticated in transit; there is no hash of a whole file.
   A file whose length changes while it is sent fails the transfer.
-- The Windows app has the Devices and Settings pages: the keyboard and
+- The Windows app has no Keyboard, Mouse or Overview page: the keyboard and
   mouse habits are a Mac's.
 
 ## Trying it on one computer
