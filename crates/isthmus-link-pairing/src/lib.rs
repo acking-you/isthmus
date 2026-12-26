@@ -19,12 +19,15 @@
 //! two handshakes with different hashes, fails the confirmation unless they
 //! guessed the code, one guess per attempt; an eavesdropper learns nothing
 //! to test codes against. Each code serves one attempt.
+//!
+//! This crate decides the codes, the nonces and the proofs, as values. It
+//! leaves the messages that carry them, the order of the steps, the waiting
+//! for a user and the pinning of a key to the service.
 
 use hmac::{Hmac, Mac};
+use isthmus_link_identity::DeviceId;
 use sha2::{Digest, Sha256};
 use spake2::{Ed25519Group, Identity as SpakeIdentity, Password, Spake2};
-
-use crate::identity::DeviceId;
 
 /// How many digits a code has.
 pub const CODE_DIGITS: usize = 6;

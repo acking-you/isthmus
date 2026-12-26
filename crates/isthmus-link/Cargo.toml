@@ -14,20 +14,18 @@ workspace = true
 [dependencies]
 isthmus-core.workspace = true
 isthmus-link-identity.workspace = true
+isthmus-link-pairing.workspace = true
 isthmus-link-protocol.workspace = true
 isthmus-link-wire.workspace = true
 isthmus-state-file.workspace = true
 getrandom.workspace = true
-hmac.workspace = true
 if-addrs.workspace = true
 mdns-sd.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 snafu.workspace = true
 socket2.workspace = true
-spake2.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "fs", "io-util", "time", "sync", "macros"] }
 tracing.workspace = true
 
