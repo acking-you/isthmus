@@ -30,6 +30,7 @@ final _whitespace = RegExp(r'\s+');
 class _PopupInputState extends State<PopupInput> {
   final _text = TextEditingController();
   final _focus = FocusNode(debugLabel: 'translator input');
+  late bool _wasEmpty;
 
   PopupController get _popup => widget.popup;
   bool get _empty => _text.text.trim().isEmpty;
@@ -40,10 +41,18 @@ class _PopupInputState extends State<PopupInput> {
     super.initState();
     // Stopped while waiting: the text is still what the user typed.
     _text.text = _popup.source;
-    _text.addListener(() => setState(() {}));
+    _wasEmpty = _empty;
+    _text.addListener(_onText);
     // Asked for rather than an autofocus, which leaves the keyboard with
     // the plate around it.
     _focus.requestFocus();
+  }
+
+  /// The view shows only whether there is text, so typing rebuilds it when
+  /// that changes and not at every letter.
+  void _onText() {
+    final empty = _empty;
+    if (empty != _wasEmpty) setState(() => _wasEmpty = empty);
   }
 
   @override
