@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 isthmus-input-apps.workspace = true
+isthmus-input-device.workspace = true
 isthmus-input-hidmap.workspace = true
 isthmus-input-keys.workspace = true
 isthmus-input-settings.workspace = true

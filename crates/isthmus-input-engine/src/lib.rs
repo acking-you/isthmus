@@ -8,16 +8,23 @@
 //!
 //! The engine runs on the tap thread for every key and wheel event, so the
 //! pass-through path allocates nothing and takes no lock.
+//!
+//! The snapshot the callback reads ([`TapSnapshot`]) is defined and built
+//! here too. The engine leaves every OS call to the platform: reading the
+//! event, posting keys, and the threads.
 
 pub mod drag_scroll;
 pub mod keyboard;
 pub mod mouse;
 mod rules;
+mod snapshot;
 
 use isthmus_input_apps::AppProfile;
 use isthmus_input_hidmap::HidProfile;
 use isthmus_input_keys::{Flags, KeyCode, Mods, kc};
 use isthmus_input_settings::{MouseProfile, ShortcutGroups};
+
+pub use snapshot::{TapSnapshot, build_snapshot};
 
 /// What happened to a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -546,6 +546,7 @@ name = "isthmus-input-engine"
 version = "0.1.8"
 dependencies = [
  "isthmus-input-apps",
+ "isthmus-input-device",
  "isthmus-input-hidmap",
  "isthmus-input-keys",
  "isthmus-input-settings",

@@ -688,7 +688,6 @@ impl InputService {
 /// The macOS shell: the threads and what moves between them.
 #[cfg(target_os = "macos")]
 mod runtime {
-    use std::collections::HashMap;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -700,10 +699,9 @@ mod runtime {
 
     use super::{HidSummary, Shared, State, classified};
     use crate::context::{AppClass, AppProfile};
-    use crate::device::{Device, DeviceKind};
-    use crate::engine::SystemHotkeys;
+    use crate::engine::build_snapshot;
     use crate::error::Error;
-    use crate::hidmap::{self, HidProfile};
+    use crate::hidmap;
     use crate::journal::JournalStart;
     use crate::platform::macos::devices::{Desired, JournalStore};
     use crate::platform::macos::hid::{AFTER_WAKE, HidStart, HidThread};
@@ -713,7 +711,6 @@ mod runtime {
     use crate::platform::macos::{
         TapShared, TapSnapshot, TapStates, hotkeys, input_sources, login, secure,
     };
-    use crate::settings::{KeyboardStyle, MouseProfile, Settings};
     use crate::status::{Change, LoginItem, PermissionState, TapState};
 
     /// How long start waits for the HID thread's first reconcile.
@@ -798,47 +795,6 @@ mod runtime {
                 tap_held: AtomicBool::new(false),
                 tap_retried: AtomicBool::new(false),
             }
-        }
-    }
-
-    /// The tap's view of everything: what to translate, for which app, and
-    /// each mouse's profile by the service that sends its events.
-    pub(crate) fn build_snapshot(
-        active: bool,
-        settings: &Settings,
-        app: AppProfile,
-        hid_profile: HidProfile,
-        hotkeys: SystemHotkeys,
-        input_method: bool,
-        devices: &[Device],
-    ) -> TapSnapshot {
-        let any_windows_keyboard = devices
-            .iter()
-            .filter(|d| d.kind == DeviceKind::Keyboard)
-            .any(|d| settings.keyboard.style_of(d.id.as_str()) == KeyboardStyle::Windows);
-        let mut mouse_by_sender = HashMap::new();
-        for device in devices {
-            let profile = match device.kind {
-                DeviceKind::Mouse => settings.mouse.profile_of(device.id.as_str()),
-                // Never changed: an explicit Mac profile, not the defaults.
-                DeviceKind::Trackpad => MouseProfile::MAC,
-                DeviceKind::Keyboard => continue,
-            };
-            for service in &device.services {
-                mouse_by_sender.insert(*service, profile);
-            }
-        }
-        TapSnapshot {
-            keyboard: active && settings.keyboard.enabled && any_windows_keyboard,
-            mouse: active && settings.mouse.enabled,
-            app,
-            hid_profile,
-            groups: settings.keyboard.groups,
-            hotkeys,
-            shift_switches_input: settings.keyboard.shift_switches_input && input_method,
-            drag_scroll: settings.mouse.drag_scroll(),
-            mouse_default: settings.mouse.defaults,
-            mouse_by_sender,
         }
     }
 
@@ -1465,71 +1421,7 @@ mod runtime {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::device::{Confidence, DeviceId, Layout};
-        use crate::settings::{KeyboardDeviceSettings, MouseDeviceSettings};
-
-        fn device(id: &str, kind: DeviceKind, services: Vec<u64>) -> Device {
-            Device {
-                id: DeviceId(id.into()),
-                kind,
-                name: id.into(),
-                manufacturer: String::new(),
-                vendor_id: 0,
-                product_id: 0,
-                transport: "USB".into(),
-                built_in: false,
-                services,
-                detected_layout: Layout::Pc,
-                layout_confidence: Confidence::Medium,
-                via_kvm: false,
-                has_mode_switch: false,
-            }
-        }
-
-        fn snapshot(active: bool, settings: &Settings, devices: &[Device]) -> TapSnapshot {
-            build_snapshot(
-                active,
-                settings,
-                AppProfile::default(),
-                HidProfile::Windows,
-                SystemHotkeys::default(),
-                true,
-                devices,
-            )
-        }
-
-        /// Every service of a wheel mouse maps to that mouse's own profile,
-        /// a trackpad's services to the Mac profile, and keyboards to
-        /// nothing; an unknown sender falls back to the defaults.
-        #[test]
-        fn the_snapshot_maps_each_pointer_service_to_its_devices_profile() {
-            let mut settings = Settings {
-                enabled: true,
-                ..Settings::default()
-            };
-            let mut slow = MouseProfile::WINDOWS;
-            slow.pointer_speed = 4;
-            settings.mouse.devices.push(MouseDeviceSettings {
-                id: "mouse-a".into(),
-                name: "A".into(),
-                profile: slow,
-                ..MouseDeviceSettings::default()
-            });
-            let devices = [
-                device("mouse-a", DeviceKind::Mouse, vec![1, 2]),
-                device("mouse-b", DeviceKind::Mouse, vec![3]),
-                device("pad", DeviceKind::Trackpad, vec![4]),
-                device("kbd", DeviceKind::Keyboard, vec![5]),
-            ];
-            let snap = snapshot(true, &settings, &devices);
-            assert_eq!(snap.mouse_by_sender.get(&1), Some(&slow));
-            assert_eq!(snap.mouse_by_sender.get(&2), Some(&slow));
-            assert_eq!(snap.mouse_by_sender.get(&3), Some(&MouseProfile::WINDOWS));
-            assert_eq!(snap.mouse_by_sender.get(&4), Some(&MouseProfile::MAC));
-            assert_eq!(snap.mouse_by_sender.get(&5), None);
-            assert_eq!(snap.mouse_default, settings.mouse.defaults);
-            assert!(snap.mouse);
-        }
+        use crate::settings::Settings;
 
         /// A keyboard tap that comes up running clears a relaunch flagged
         /// earlier at once, rather than at the next permission poll: the
@@ -1561,28 +1453,6 @@ mod runtime {
                 mouse: TapState::Running,
             });
             assert!(!shared.state.lock().relaunch_needed);
-        }
-
-        /// Keys are translated only while Isthmus is active, the keyboard
-        /// section is on, and some connected keyboard is in Windows style.
-        #[test]
-        fn keys_are_translated_only_with_a_windows_style_keyboard_while_active() {
-            let mut settings = Settings {
-                enabled: true,
-                ..Settings::default()
-            };
-            let keyboard = [device("kbd", DeviceKind::Keyboard, vec![5])];
-            assert!(snapshot(true, &settings, &keyboard).keyboard);
-            assert!(!snapshot(false, &settings, &keyboard).keyboard);
-            assert!(!snapshot(true, &settings, &[]).keyboard);
-            settings.keyboard.devices.push(KeyboardDeviceSettings {
-                id: "kbd".into(),
-                style: KeyboardStyle::Mac,
-                ..KeyboardDeviceSettings::default()
-            });
-            assert!(!snapshot(true, &settings, &keyboard).keyboard);
-            let off = snapshot(false, &settings, &keyboard);
-            assert!(!off.mouse && !off.keyboard);
         }
     }
 }
