@@ -32,3 +32,6 @@ isthmus-macos-hid.workspace = true
 isthmus-macos-prefs.workspace = true
 isthmus-macos-session.workspace = true
 isthmus-macos-tap.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }

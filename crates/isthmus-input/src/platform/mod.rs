@@ -6,18 +6,6 @@
 //! service: listing HID services, recovering a journal left by a crash, and
 //! watching raw events.
 
-/// The macOS crates, under the names the service knows them by.
-#[cfg(target_os = "macos")]
-pub(crate) mod macos {
-    pub(crate) use isthmus_input_hid_plan as devices;
-    pub(crate) use isthmus_macos_hid as hid;
-    pub(crate) use isthmus_macos_prefs::{display, hotkeys, input_sources};
-    pub(crate) use isthmus_macos_session::{login, permissions, secure, workspace};
-    pub(crate) use isthmus_macos_tap as tap;
-    pub(crate) use isthmus_macos_tap::{TapShared, TapStates, inspect};
-
-    pub(crate) use crate::engine::TapSnapshot;
-}
 #[cfg(not(target_os = "macos"))]
 mod unsupported;
 
@@ -33,7 +21,7 @@ use crate::error::Error;
 pub fn list_services() -> Result<Vec<HidService>, Error> {
     #[cfg(target_os = "macos")]
     {
-        macos::hid::list_services().map_err(hid_error)
+        isthmus_macos_hid::list_services().map_err(hid_error)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -68,16 +56,16 @@ pub fn recover_journal(data_dir: &Path) -> Result<RecoveryReport, Error> {
 
 /// A failure of the event inspector as the service reports it.
 #[cfg(target_os = "macos")]
-fn inspect_error(error: macos::inspect::Error) -> Error {
+fn inspect_error(error: isthmus_macos_tap::inspect::Error) -> Error {
     match error {
-        macos::inspect::Error::NoRunLoop => Error::System {
+        isthmus_macos_tap::inspect::Error::NoRunLoop => Error::System {
             what: "the current run loop",
             status: 0,
         },
-        macos::inspect::Error::NotPermitted => Error::PermissionMissing {
+        isthmus_macos_tap::inspect::Error::NotPermitted => Error::PermissionMissing {
             what: "Input Monitoring",
         },
-        macos::inspect::Error::NoSource => Error::System {
+        isthmus_macos_tap::inspect::Error::NoSource => Error::System {
             what: "a run-loop source for the event tap",
             status: 0,
         },
@@ -86,9 +74,9 @@ fn inspect_error(error: macos::inspect::Error) -> Error {
 
 /// A failure of the HID crate as the service reports it.
 #[cfg(target_os = "macos")]
-fn hid_error(error: macos::hid::Error) -> Error {
+fn hid_error(error: isthmus_macos_hid::Error) -> Error {
     match error {
-        macos::hid::Error::Unavailable => Error::Unsupported {
+        isthmus_macos_hid::Error::Unavailable => Error::Unsupported {
             what: "the HID event system",
         },
     }
@@ -119,8 +107,8 @@ fn recover_journal_macos(data_dir: &Path) -> Result<RecoveryReport, Error> {
         }
         JournalStart::Recover => {
             let mut store =
-                macos::devices::JournalStore::new(path, journal, boot.unwrap_or_default());
-            let report = macos::hid::recover_once(&mut store).map_err(hid_error)?;
+                isthmus_input_hid_plan::JournalStore::new(path, journal, boot.unwrap_or_default());
+            let report = isthmus_macos_hid::recover_once(&mut store).map_err(hid_error)?;
             Ok(RecoveryReport {
                 restored: report.restored,
                 left: report.left,
@@ -136,7 +124,7 @@ fn recover_journal_macos(data_dir: &Path) -> Result<RecoveryReport, Error> {
 pub fn inspect_events(stop: Arc<AtomicBool>, sink: impl FnMut(String)) -> Result<(), Error> {
     #[cfg(target_os = "macos")]
     {
-        macos::inspect::run(stop, sink).map_err(inspect_error)
+        isthmus_macos_tap::inspect::run(stop, sink).map_err(inspect_error)
     }
     #[cfg(not(target_os = "macos"))]
     {
