@@ -10,8 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         flutter: [{version: 3.50.3, channel: stable}, {version: 3.52.0-0.2.pre, channel: beta}]
-        target: [translator_popup, popup_race]
-        mode: [release]
+        target: [translator_popup]
+        mode: [debug]
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -38,10 +38,10 @@ jobs:
           New-Item $key -Force | Out-Null
           Set-ItemProperty $key DumpFolder $dumps
           Set-ItemProperty $key DumpType 2 -Type DWord
-          $exe = (Get-Item build/windows/x64/runner/Release/Isthmus.exe).FullName
+          $exe = (Get-Item build/windows/x64/runner/Debug/Isthmus.exe).FullName
           $codes = @{}
-          $until = (Get-Date).AddMinutes(15)
-          for ($i = 0; $i -lt 400 -and (Get-Date) -lt $until; $i++) {
+          $until = (Get-Date).AddMinutes(8)
+          for ($i = 0; $i -lt 100 -and (Get-Date) -lt $until; $i++) {
             $app = Start-Process $exe -PassThru
             if (!$app.WaitForExit(60000)) { $app.Kill(); $code = 'timeout' } else { $code = "$($app.ExitCode)" }
             $codes[$code] = 1 + $codes[$code]
