@@ -4,13 +4,15 @@
 use std::path::PathBuf;
 
 use isthmus_link::DeviceId;
-use serde_json::{Value, json};
+use isthmus_link::LinkStatus;
+use serde::Serialize;
+use serde_json::json;
 
-use super::{arg, optional_arg};
+use super::{Args, arg, optional_arg};
 use crate::envelope::Reply;
-use crate::error::{CtlError, ErrorCode};
+use crate::error::CtlError;
 use crate::host::Host;
-use crate::link::Link;
+use crate::link::{ClipboardState, Link};
 
 /// One variant per row of this subject in the ops table of
 /// docs/architecture.md, carrying that op's arguments.
@@ -51,7 +53,7 @@ pub(super) enum Op {
 impl Op {
     /// `name` as one of these ops, with its arguments read from `request`.
     /// `None` when it names none of them.
-    pub(super) fn parse(name: &str, request: &Value) -> Result<Option<Op>, CtlError> {
+    pub(super) fn parse(name: &str, request: &mut Args) -> Result<Option<Op>, CtlError> {
         let op = match name {
             "link_status" => Op::Status,
             "link_pair" => Op::Pair(arg(request, name, "peerId")?),
@@ -159,14 +161,18 @@ impl Op {
 /// beside it (`clipboardAccess`): one read for the Devices page, and a
 /// choice made in System Settings shows as a change of it.
 fn link_status(link: &dyn Link) -> Result<Reply, CtlError> {
-    let mut status = serde_json::to_value(link.status())
-        .map_err(|error| CtlError::new(ErrorCode::Internal, error.to_string()))?;
-    let access = serde_json::to_value(link.clipboard())
-        .map_err(|error| CtlError::new(ErrorCode::Internal, error.to_string()))?;
-    if let Value::Object(fields) = &mut status {
-        fields.insert("clipboardAccess".into(), access);
+    /// The snapshot's own fields, with one more beside them.
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct WithClipboard {
+        #[serde(flatten)]
+        status: LinkStatus,
+        clipboard_access: ClipboardState,
     }
-    Reply::data(status)
+    Reply::data(WithClipboard {
+        status: link.status(),
+        clipboard_access: link.clipboard(),
+    })
 }
 
 #[cfg(test)]
@@ -174,7 +180,10 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
 
+    use serde_json::Value;
+
     use super::*;
+    use crate::error::ErrorCode;
     use crate::test_support::{FakeLink, FakeService, host_with_link, reply};
 
     /// The link ops reach file sharing with their arguments and answer with

@@ -4,9 +4,9 @@
 //! malformed one is refused with. It needs no running service.
 
 use isthmus_update_signature::{Error, PublicKey};
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::arg;
+use super::{Args, arg};
 use crate::envelope::Reply;
 use crate::error::CtlError;
 
@@ -25,10 +25,10 @@ pub(super) enum Op {
 impl Op {
     /// `name` as one of these ops, with its arguments read from `request`.
     /// `None` when it names none of them.
-    pub(super) fn parse(name: &str, request: &Value) -> Result<Option<Op>, CtlError> {
+    pub(super) fn parse(name: &str, request: &mut Args) -> Result<Option<Op>, CtlError> {
         let op = match name {
             "update_verify" => {
-                let bytes = |field: &str| -> Result<Vec<u8>, CtlError> {
+                let mut bytes = |field: &str| -> Result<Vec<u8>, CtlError> {
                     let text: String = arg(request, name, field)?;
                     decode(field, &text)
                 };

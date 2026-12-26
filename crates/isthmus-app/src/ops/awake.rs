@@ -1,8 +1,6 @@
 //! The keep-awake ops: the choice and whether it is in effect.
 
-use serde_json::Value;
-
-use super::arg;
+use super::{Args, arg};
 use crate::envelope::Reply;
 use crate::error::CtlError;
 use crate::host::Host;
@@ -20,7 +18,7 @@ pub(super) enum Op {
 impl Op {
     /// `name` as one of these ops, with its arguments read from `request`.
     /// `None` when it names none of them.
-    pub(super) fn parse(name: &str, request: &Value) -> Result<Option<Op>, CtlError> {
+    pub(super) fn parse(name: &str, request: &mut Args) -> Result<Option<Op>, CtlError> {
         let op = match name {
             "awake_status" => Op::Status,
             "awake_set" => Op::Set(arg(request, name, "enabled")?),

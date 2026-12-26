@@ -18,7 +18,7 @@ mod translate;
 mod update;
 
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::envelope::Reply;
 use crate::error::CtlError;
@@ -46,11 +46,14 @@ impl Op {
         let request: Value = serde_json::from_str(text).map_err(|error| {
             CtlError::invalid_argument(format!("the request is not JSON: {error}"))
         })?;
-        let name = request
-            .get("op")
-            .and_then(Value::as_str)
-            .ok_or_else(|| CtlError::invalid_argument("the request has no `op`"))?;
-        let request = &request;
+        let no_op = || CtlError::invalid_argument("the request has no `op`");
+        let Value::Object(mut request) = request else {
+            return Err(no_op());
+        };
+        let Some(Value::String(name)) = request.remove("op") else {
+            return Err(no_op());
+        };
+        let (name, request) = (name.as_str(), &mut request);
         let op = match name {
             "start" => Op::Start,
             "shutdown" => Op::Shutdown,
@@ -75,9 +78,12 @@ impl Op {
     }
 }
 
+/// A request's arguments by name, once its `op` is taken out.
+pub(super) type Args = Map<String, Value>;
+
 /// A required argument of `op`.
 pub(super) fn arg<T: DeserializeOwned>(
-    request: &Value,
+    request: &mut Args,
     op: &str,
     name: &str,
 ) -> Result<T, CtlError> {
@@ -85,14 +91,16 @@ pub(super) fn arg<T: DeserializeOwned>(
         .ok_or_else(|| CtlError::invalid_argument(format!("`{op}` needs `{name}`")))
 }
 
-/// An argument that may be left out; present but malformed is an error.
+/// An argument that may be left out; present but malformed is an error. It
+/// is taken out of the request, so a long text or the whole settings move
+/// into the op and are not copied. An op reads each argument once.
 pub(super) fn optional_arg<T: DeserializeOwned>(
-    request: &Value,
+    request: &mut Args,
     name: &str,
 ) -> Result<Option<T>, CtlError> {
-    match request.get(name) {
+    match request.remove(name) {
         None | Some(Value::Null) => Ok(None),
-        Some(value) => T::deserialize(value)
+        Some(value) => serde_json::from_value(value)
             .map(Some)
             .map_err(|error| CtlError::invalid_argument(format!("`{name}` is not valid: {error}"))),
     }

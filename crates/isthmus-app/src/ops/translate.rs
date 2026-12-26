@@ -2,9 +2,9 @@
 //! and the clipboard borrowed for a copy or a paste.
 
 use isthmus_translate::{Language, TranslateSettings};
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::{arg, optional_arg};
+use super::{Args, arg, optional_arg};
 use crate::envelope::Reply;
 use crate::error::CtlError;
 use crate::host::Host;
@@ -45,7 +45,7 @@ pub(super) enum Op {
 impl Op {
     /// `name` as one of these ops, with its arguments read from `request`.
     /// `None` when it names none of them.
-    pub(super) fn parse(name: &str, request: &Value) -> Result<Option<Op>, CtlError> {
+    pub(super) fn parse(name: &str, request: &mut Args) -> Result<Option<Op>, CtlError> {
         let op = match name {
             "translate_status" => Op::Status,
             "translate_settings_set" => Op::SettingsSet(Box::new(arg(request, name, "settings")?)),
@@ -128,6 +128,8 @@ impl Op {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+
+    use serde_json::Value;
 
     use super::*;
     use crate::test_support::{FakeLink, FakeService, host_with_link, reply};
