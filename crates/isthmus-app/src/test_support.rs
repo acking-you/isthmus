@@ -39,6 +39,7 @@ use crate::host::Host;
 use crate::input::Service;
 use crate::link::{ClipboardAccess, ClipboardState, Link};
 use crate::ops::call;
+use crate::translate::Translator;
 
 /// A service that keeps its settings in memory and records what it was
 /// asked, with switches for the failures a test needs.
@@ -440,12 +441,12 @@ pub fn host_with_parts(
                     remote_desktops: Vec::new(),
                     code_editors: Vec::new(),
                 },
-                Box::new(FakeVault::default()),
+                FakeVault::default(),
                 // Nowhere to find a real Liftgate, or its key, on the
                 // machine running the tests.
                 Environment::default(),
             )
-            .map(Arc::new)
+            .map(|service| -> Arc<dyn Translator> { Arc::new(service) })
             .map_err(CtlError::from_translate)
         }),
     );

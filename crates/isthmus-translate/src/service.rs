@@ -14,7 +14,7 @@ use crate::language::{Direction, Language, direction};
 use crate::liftgate::{self, Environment, Liftgate};
 use crate::request::{Endpoint, Key, Request, origin};
 use crate::settings::{self, Provider, SETTINGS_FILE, TranslateSettings};
-use crate::{Vault, VaultError};
+use crate::{SystemVault, Vault, VaultError};
 
 /// Called after anything the window shows has changed.
 pub type ChangeSink = Arc<dyn Fn() + Send + Sync>;
@@ -97,10 +97,11 @@ pub struct ServiceView {
     pub auto_start: bool,
 }
 
-/// The translator's choices and key.
-pub struct TranslateService {
+/// The translator's choices and key. Generic over where the key is kept,
+/// so the tests keep it in memory and the app pays for no indirection.
+pub struct TranslateService<V: Vault = SystemVault> {
     file: PathBuf,
-    vault: Box<dyn Vault>,
+    vault: V,
     environment: Environment,
     on_change: Option<ChangeSink>,
     remote_desktops: Vec<String>,
@@ -117,12 +118,12 @@ struct State {
     stopped: bool,
 }
 
-impl TranslateService {
+impl<V: Vault> TranslateService<V> {
     /// Reads the choices in the data directory. A file that cannot be read
     /// is an error: the defaults would overwrite it.
     pub fn start(
         options: TranslateOptions,
-        vault: Box<dyn Vault>,
+        vault: V,
         environment: Environment,
     ) -> Result<Self, Error> {
         let file = options.data_dir.join(SETTINGS_FILE);
@@ -382,7 +383,7 @@ mod tests {
         }
     }
 
-    fn service(scratch: &ScratchDir) -> (TranslateService, FakeVault) {
+    fn service(scratch: &ScratchDir) -> (TranslateService<FakeVault>, FakeVault) {
         let vault = FakeVault::default();
         let service = TranslateService::start(
             TranslateOptions {
@@ -391,7 +392,7 @@ mod tests {
                 remote_desktops: vec!["remote.exe".into()],
                 code_editors: vec!["code.exe".into()],
             },
-            Box::new(vault.clone()),
+            vault.clone(),
             Environment {
                 home: Some(scratch.path().into()),
                 ..Environment::default()

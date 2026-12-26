@@ -12,12 +12,60 @@ use isthmus_clipboard::borrow::{Borrowed, COPY_PATIENCE, PASTE_PATIENCE};
 use isthmus_clipboard::{Access, Contents, Error as ClipboardError, Pasteboard};
 use isthmus_core::Causes;
 use isthmus_translate::liftgate::Environment;
-use isthmus_translate::{Keystroke, SystemVault, TranslateOptions, TranslateService, apps};
+use isthmus_translate::{
+    Error as TranslateError, Keystroke, Language, SystemVault, TranslateOptions, TranslateService,
+    TranslateSettings, TranslateStatus, Translation, Vault, apps,
+};
 use serde::Serialize;
 
 use crate::error::CtlError;
 use crate::events::{Hint, HintSink};
 use crate::link::ClipboardAccess;
+
+/// What the translate ops need: [`TranslateService`]'s methods, as a trait
+/// so the tests keep the key in memory, never in the user's Keychain. Used
+/// as `Arc<dyn Translator>`: the service is generic over its vault, this is
+/// a test seam crossed once per operation of the window, and the type
+/// parameter would otherwise run through the host and the handle.
+pub(crate) trait Translator: Send + Sync {
+    fn status(&self) -> TranslateStatus;
+    fn update(&self, next: TranslateSettings) -> Result<TranslateStatus, TranslateError>;
+    fn set_key(&self, key: Option<&str>) -> Result<TranslateStatus, TranslateError>;
+    fn prepare(&self, text: &str, once: Option<Language>) -> Result<Translation, TranslateError>;
+    fn probe(&self) -> Result<Translation, TranslateError>;
+    fn start_liftgate(&self) -> Result<(), TranslateError>;
+    fn shutdown(&self);
+}
+
+impl<V: Vault> Translator for TranslateService<V> {
+    fn status(&self) -> TranslateStatus {
+        TranslateService::status(self)
+    }
+
+    fn update(&self, next: TranslateSettings) -> Result<TranslateStatus, TranslateError> {
+        TranslateService::update(self, next)
+    }
+
+    fn set_key(&self, key: Option<&str>) -> Result<TranslateStatus, TranslateError> {
+        TranslateService::set_key(self, key)
+    }
+
+    fn prepare(&self, text: &str, once: Option<Language>) -> Result<Translation, TranslateError> {
+        TranslateService::prepare(self, text, once)
+    }
+
+    fn probe(&self) -> Result<Translation, TranslateError> {
+        TranslateService::probe(self)
+    }
+
+    fn start_liftgate(&self) -> Result<(), TranslateError> {
+        TranslateService::start_liftgate(self)
+    }
+
+    fn shutdown(&self) {
+        TranslateService::shutdown(self)
+    }
+}
 
 /// A request's text that must not show in a log: a key, or what the user
 /// is translating.
@@ -108,7 +156,7 @@ fn clipboard_error(error: ClipboardError) -> CtlError {
 
 /// Starts the translator on the user's data directory, with its change
 /// hints going to `on_hint`.
-pub(crate) fn start(on_hint: HintSink) -> Result<Arc<TranslateService>, CtlError> {
+pub(crate) fn start(on_hint: HintSink) -> Result<Arc<dyn Translator>, CtlError> {
     let data_dir = isthmus_core::paths::data_dir()
         .map_err(|error| CtlError::new(crate::error::ErrorCode::Io, error.to_string()))?;
     let owned = |list: &[&str]| list.iter().map(|&id| id.to_owned()).collect();
@@ -125,7 +173,7 @@ pub(crate) fn start(on_hint: HintSink) -> Result<Arc<TranslateService>, CtlError
             remote_desktops: owned(remote_desktops),
             code_editors: owned(code_editors),
         },
-        Box::new(SystemVault),
+        SystemVault,
         Environment::current(),
     )
     .map_err(CtlError::from_translate)?;

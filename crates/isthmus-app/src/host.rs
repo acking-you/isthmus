@@ -21,15 +21,14 @@
 //! not start because another Isthmus holds its lock is tried again on the
 //! next link op, so quitting the other copy is enough. Keeping the computer
 //! awake (through the [`Awake`] trait) starts and stops with them the same
-//! way, and so does the translator ([`TranslateService`]), whose vault and
-//! environment the tests replace.
+//! way, and so does the translator (through the [`Translator`] trait),
+//! whose vault and environment the tests replace.
 
 use std::sync::Arc;
 
 use isthmus_clipboard::borrow::Borrowed;
 use isthmus_clipboard::{Pasteboard, SystemPasteboard};
 use isthmus_input::Error as ServiceError;
-use isthmus_translate::TranslateService;
 use parking_lot::Mutex;
 
 use crate::awake::{self, Awake};
@@ -37,7 +36,7 @@ use crate::error::{CtlError, ErrorCode};
 use crate::events::HintSink;
 use crate::input::{self, Service};
 use crate::link::{self, Link};
-use crate::translate;
+use crate::translate::{self, Translator};
 
 /// Starts the service; the host calls it at most once per process. Boxed,
 /// like the three starters below: each is a stored callback, the real start
@@ -54,7 +53,7 @@ pub(crate) type AwakeStarter = Box<dyn Fn() -> Result<Arc<dyn Awake>, CtlError> 
 /// Reads the translator's choices, answering its failure as the translate
 /// ops will.
 pub(crate) type TranslateStarter =
-    Box<dyn Fn() -> Result<Arc<TranslateService>, CtlError> + Send + Sync>;
+    Box<dyn Fn() -> Result<Arc<dyn Translator>, CtlError> + Send + Sync>;
 
 /// Where the service is in its life.
 enum Lifecycle {
@@ -74,7 +73,7 @@ struct Running {
     /// Keeping the computer awake, or why its choice could not be read.
     awake: Result<Arc<dyn Awake>, CtlError>,
     /// The translator, or why its choices could not be read.
-    translate: Result<Arc<TranslateService>, CtlError>,
+    translate: Result<Arc<dyn Translator>, CtlError>,
 }
 
 /// What a shutdown found, so the op can say what happened.
@@ -194,7 +193,7 @@ impl Host {
 
     /// The translator, for the translate ops: why its choices could not be
     /// read when they could not.
-    pub(crate) fn translate(&self) -> Result<Arc<TranslateService>, CtlError> {
+    pub(crate) fn translate(&self) -> Result<Arc<dyn Translator>, CtlError> {
         match &*self.lifecycle.lock() {
             Lifecycle::Running(running) => running.translate.clone(),
             Lifecycle::Idle => Err(CtlError::not_running("Isthmus has not started yet")),
