@@ -148,7 +148,7 @@ class PopupController extends ChangeNotifier {
         'Liftgate',
         settings!.liftgateModel.isEmpty ? found.model : settings.liftgateModel,
       ),
-      _ => ('', ''),
+      TranslateProvider.liftgate || null => ('', ''),
     };
   }
 

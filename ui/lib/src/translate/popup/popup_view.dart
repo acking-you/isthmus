@@ -180,7 +180,13 @@ class _PopupViewState extends State<PopupView> {
         popup,
         failure,
       ),
-      _ => null,
+      PopupPhase.closed ||
+      PopupPhase.input ||
+      PopupPhase.starting ||
+      PopupPhase.waiting ||
+      PopupPhase.streaming ||
+      PopupPhase.done ||
+      PopupPhase.failed => null,
     };
     // Where there is little room only the header and the actions stay put,
     // and all between them can be scrolled to.

@@ -22,7 +22,7 @@ class TestRow extends StatelessWidget {
     final result = switch (store.test) {
       ServiceTest.ok => l10n.translateTestOk,
       ServiceTest.failed when failure != null => describeFailure(l10n, failure),
-      _ => null,
+      ServiceTest.none || ServiceTest.testing || ServiceTest.failed => null,
     };
     return Padding(
       padding: const EdgeInsets.only(top: 12),

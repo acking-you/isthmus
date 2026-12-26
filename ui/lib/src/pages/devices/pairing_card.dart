@@ -143,7 +143,10 @@ class _PairingCardState extends State<PairingCard> {
     final color = switch (pairing.stage) {
       PairStage.paired => successColor(scheme),
       PairStage.failed => cautionColor(scheme),
-      _ => signalColor(scheme),
+      PairStage.connecting ||
+      PairStage.code ||
+      PairStage.confirm ||
+      PairStage.verifying => signalColor(scheme),
     };
     final code = pairing.code;
     return GroupCard(

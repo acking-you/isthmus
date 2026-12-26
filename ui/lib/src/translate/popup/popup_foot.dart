@@ -134,7 +134,13 @@ class PopupFoot extends StatelessWidget {
               ? scheme.outline
               : successColor(scheme),
         TranslateFailureKind.quota => cautionColor(scheme),
-        _ => scheme.error,
+        TranslateFailureKind.notConfigured ||
+        TranslateFailureKind.badKey ||
+        TranslateFailureKind.noResponses ||
+        TranslateFailureKind.network ||
+        TranslateFailureKind.refused ||
+        TranslateFailureKind.liftgate ||
+        TranslateFailureKind.internal => scheme.error,
       },
     );
   }
