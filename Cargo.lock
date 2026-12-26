@@ -528,6 +528,7 @@ dependencies = [
  "isthmus-core",
  "isthmus-link-identity",
  "isthmus-link-protocol",
+ "isthmus-link-wire",
  "isthmus-state-file",
  "mdns-sd",
  "parking_lot",
@@ -535,7 +536,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "snafu",
- "snow",
  "socket2",
  "spake2",
  "tokio",
@@ -562,6 +562,19 @@ version = "0.1.8"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "isthmus-link-wire"
+version = "0.1.8"
+dependencies = [
+ "isthmus-link-identity",
+ "isthmus-link-protocol",
+ "serde",
+ "serde_json",
+ "snafu",
+ "snow",
+ "tokio",
 ]
 
 [[package]]

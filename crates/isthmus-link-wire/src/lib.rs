@@ -11,6 +11,12 @@
 //!
 //! The preamble is also the Noise prologue: a peer speaking another version
 //! fails the handshake rather than misreading the frames.
+//!
+//! This crate decides how a message or a piece of a file becomes bytes on
+//! any stream that reads and writes, and what counts as a broken
+//! connection. It leaves what the messages mean to `isthmus-link-protocol`,
+//! whose key to expect to the service, and sockets to whoever opens them:
+//! the tests here run over an in-memory pipe.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,8 +35,7 @@ pub use isthmus_link_protocol::{
 };
 
 pub use isthmus_link_identity::NOISE_PARAMS;
-
-use crate::identity::{Identity, PublicKey};
+use isthmus_link_identity::{Identity, PublicKey};
 
 /// The protocol's name and version, sent first and bound into the
 /// handshake.

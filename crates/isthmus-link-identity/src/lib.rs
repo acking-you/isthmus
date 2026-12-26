@@ -26,6 +26,10 @@ use snafu::{ResultExt, Snafu};
 /// ChaCha20-Poly1305, BLAKE2s.
 pub const NOISE_PARAMS: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 
+/// Why Noise could not make a key: the cause inside [`Error::Key`], named
+/// here so a crate above can carry it without depending on snow.
+pub use snow::Error as KeyError;
+
 /// What went wrong with this device's identity, by the step that failed.
 #[derive(Debug, Snafu)]
 pub enum Error {
@@ -35,7 +39,7 @@ pub enum Error {
 
     /// The key could not be made.
     #[snafu(display("could not create this device's key"))]
-    Key { source: snow::Error },
+    Key { source: KeyError },
 }
 
 /// The length of an X25519 key.

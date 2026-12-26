@@ -20,7 +20,9 @@ pub enum Error {
 
     /// The identity key could not be made.
     #[snafu(display("could not create this device's key"))]
-    Key { source: snow::Error },
+    Key {
+        source: isthmus_link_identity::KeyError,
+    },
 
     /// The link's own lock file could not be opened.
     #[snafu(display("could not take the file sharing lock"))]

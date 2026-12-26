@@ -34,13 +34,13 @@ mod platform;
 pub mod service;
 pub mod status;
 pub mod store;
-pub mod wire;
 
 #[cfg(test)]
 mod tests;
 
 pub use isthmus_link_identity as identity;
 use isthmus_link_protocol::hex;
+pub use isthmus_link_wire as wire;
 
 pub use error::Error;
 pub use identity::DeviceId;

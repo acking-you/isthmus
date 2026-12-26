@@ -25,6 +25,7 @@ isthmus-input = { path = "crates/isthmus-input", version = "0.1.0" }
 isthmus-link = { path = "crates/isthmus-link", version = "0.1.0" }
 isthmus-link-identity = { path = "crates/isthmus-link-identity", version = "0.1.0" }
 isthmus-link-protocol = { path = "crates/isthmus-link-protocol", version = "0.1.0" }
+isthmus-link-wire = { path = "crates/isthmus-link-wire", version = "0.1.0" }
 isthmus-awake = { path = "crates/isthmus-awake", version = "0.1.0" }
 isthmus-clipboard = { path = "crates/isthmus-clipboard", version = "0.1.0" }
 isthmus-translate = { path = "crates/isthmus-translate", version = "0.1.0" }
@@ -43,7 +44,7 @@ tracing-subscriber = { version = "0.3.18", features = ["env-filter", "fmt"] }
 # the Windows build type-checks from a Mac. snow's `std` feature would pull in
 # ring through a non-optional feature edge, so it stays off; snow is then
 # no_std with alloc and its errors implement `core::error::Error`.
-tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "net", "fs", "io-util", "time", "sync", "macros"] }
+tokio = { version = "1.54.1", default-features = false }
 snow = { version = "0.10.0", default-features = false, features = ["use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
 spake2 = "0.4.0"
 hmac = "0.12.1"
