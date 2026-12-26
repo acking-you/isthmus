@@ -73,7 +73,7 @@ jobs:
             echo "## Downloads"
             echo
             echo "- **macOS 13 or later**: \`Isthmus-macos-arm64.dmg\` (Apple silicon) or \`Isthmus-macos-x86_64.dmg\` (Intel), signed with Developer ID and notarized. Open the DMG, drag Isthmus to Applications, and allow Accessibility when it asks."
-            echo "- **Windows 10 or later**: \`Isthmus-windows-x86_64-setup.exe\`, the installer, which keeps Isthmus up to date from Settings › About; or \`Isthmus-windows-x86_64.zip\`, portable: unzip anywhere and run \`Isthmus.exe\`. Allow it through the firewall on private **and** public networks (a direct cable counts as public). The Windows app shares files and keeps the computer awake; the keyboard and mouse habits are a Mac's."
+            echo "- **Windows 10 or later**: \`Isthmus-windows-x86_64-setup.exe\`, the installer, which keeps Isthmus up to date from Settings › About; or \`Isthmus-windows-x86_64.zip\`, portable: unzip anywhere and run \`Isthmus.exe\`. Allow it through the firewall on private **and** public networks (a direct cable counts as public). The Windows app shares files, translates what you select and keeps the computer awake; the keyboard and mouse habits are a Mac's."
             echo
             echo "Isthmus 0.1.0 and later check this page for updates; each release's \`release-manifest.json\` lists every file's SHA-256 and is signed with the release key."
             echo

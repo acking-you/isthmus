@@ -422,7 +422,7 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
 name = "isthmus-app"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-awake",
  "isthmus-clipboard",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-awake"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-state-file",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-cli"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "block2",
  "clap",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-clipboard"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-pasteboard",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-core"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "libc",
  "snafu",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-ffi"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-app",
  "isthmus-input",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-input"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-input-apps",
@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-input-apps"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-input-settings",
  "serde",
@@ -539,14 +539,14 @@ dependencies = [
 
 [[package]]
 name = "isthmus-input-device"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "isthmus-input-engine"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-input-apps",
  "isthmus-input-device",
@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-input-hid-plan"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-input-device",
  "isthmus-input-hidmap",
@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-input-hidmap"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-input-device",
  "isthmus-input-keys",
@@ -581,7 +581,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-input-journal"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-state-file",
@@ -593,11 +593,11 @@ dependencies = [
 
 [[package]]
 name = "isthmus-input-keys"
-version = "0.1.8"
+version = "0.1.9"
 
 [[package]]
 name = "isthmus-input-pointer"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-input-settings",
  "serde",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-input-settings"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-input-status"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-input-apps",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-key-vault"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-responses",
  "objc2-core-foundation",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-keystroke"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "objc2-core-graphics",
@@ -646,14 +646,14 @@ dependencies = [
 
 [[package]]
 name = "isthmus-language"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "isthmus-liftgate"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-responses",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-link"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-link-discovery",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-link-discovery"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-link-protocol",
  "mdns-sd",
@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-link-files"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "getrandom 0.3.4",
  "isthmus-core",
@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-link-identity"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-link-protocol",
@@ -722,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-link-pairing"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "getrandom 0.3.4",
  "hmac",
@@ -734,14 +734,14 @@ dependencies = [
 
 [[package]]
 name = "isthmus-link-path"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "isthmus-link-platform"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "if-addrs",
  "isthmus-link-path",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-link-protocol"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -762,7 +762,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-link-store"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-link-protocol",
@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-link-wire"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-link-identity",
  "isthmus-link-protocol",
@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-macos-hid"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "block2",
  "isthmus-input-device",
@@ -803,7 +803,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-macos-prefs"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-input-engine",
  "isthmus-input-keys",
@@ -814,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-macos-session"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "block2",
  "dispatch2",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-macos-tap"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "block2",
  "isthmus-core",
@@ -850,7 +850,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-pasteboard"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "objc2",
  "objc2-app-kit",
@@ -861,7 +861,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-responses"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-language",
  "serde",
@@ -870,7 +870,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-state-file"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "serde",
@@ -881,7 +881,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-translate"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-core",
  "isthmus-key-vault",
@@ -901,7 +901,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-translate-apps"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "windows-sys",
@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-translate-settings"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "isthmus-language",
  "isthmus-responses",
@@ -921,7 +921,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-translate-shortcut"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -929,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "isthmus-update-signature"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "base64",
  "ed25519-dalek",
