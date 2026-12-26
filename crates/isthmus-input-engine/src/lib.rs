@@ -190,7 +190,6 @@ impl KeyOutcome {
         action: None,
     };
 
-    #[inline]
     pub fn is_pass(&self) -> bool {
         *self == KeyOutcome::PASS
     }
