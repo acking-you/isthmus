@@ -224,6 +224,12 @@ fn title_model(state: &Path) -> String {
 
 /// A state file as JSON. A broken one counts as missing, since Liftgate
 /// says what is wrong with it better than Isthmus could.
+///
+/// Read as a tree and not into a struct, on purpose: the files are another
+/// program's, at most [`MAX_FILE`] long, and each field is taken or passed
+/// over by itself. A struct would refuse the whole file for one field of
+/// another type, or for a file that is not an object, where today the rest
+/// is still used.
 fn read_json(path: &Path) -> Option<Value> {
     let bytes = read_bounded(path)?;
     match serde_json::from_slice(&bytes) {

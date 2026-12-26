@@ -16,7 +16,9 @@ use crate::error::CtlError;
 pub enum Reply {
     /// `{"success": true, "message": …}`, for an op that only did something.
     Message(Cow<'static, str>),
-    /// `{"success": true, "data": …}`, for an op that returns a value.
+    /// `{"success": true, "data": …}`, for an op that returns a value. Kept
+    /// as a tree, which writes an object's keys in alphabetical order: the
+    /// envelope's bytes are what they have always been.
     Data(Value),
 }
 
