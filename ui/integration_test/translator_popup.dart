@@ -44,7 +44,9 @@ Future<void> main(List<String> arguments) async {
   if (Platform.environment['ISTHMUS_POPUP_CHECK'] == 'drawing') {
     await windowManager.show();
   } else {
-    // A hidden window need not draw, so wait on native answers alone.
+    // The Windows runner shows the window at the first frame. On macOS it
+    // starts hidden and need not draw one.
+    if (Platform.isWindows) await WidgetsBinding.instance.endOfFrame;
     await windowManager.hide();
   }
   final state = await _translator.invokeMethod<String>('configure', {
