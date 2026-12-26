@@ -511,6 +511,7 @@ dependencies = [
  "isthmus-input-pointer",
  "isthmus-input-settings",
  "isthmus-input-status",
+ "isthmus-state-file",
  "libc",
  "objc2",
  "objc2-app-kit",
@@ -521,7 +522,6 @@ dependencies = [
  "objc2-io-kit",
  "objc2-service-management",
  "parking_lot",
- "serde_json",
  "tracing",
 ]
 
@@ -564,8 +564,12 @@ dependencies = [
 name = "isthmus-input-journal"
 version = "0.1.8"
 dependencies = [
+ "isthmus-core",
+ "isthmus-state-file",
  "serde",
  "serde_json",
+ "snafu",
+ "tracing",
 ]
 
 [[package]]
@@ -733,6 +737,7 @@ dependencies = [
  "serde",
  "serde_json",
  "snafu",
+ "tracing",
 ]
 
 [[package]]

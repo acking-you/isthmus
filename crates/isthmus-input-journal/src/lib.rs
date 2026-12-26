@@ -5,11 +5,21 @@
 //! until the device is replugged or the Mac restarts. So each change is
 //! journalled first (the original value, and what Isthmus wrote), and the
 //! next start puts back whatever is still as Isthmus left it. A value that
-//! someone else changed meanwhile is never overwritten. This module is the
-//! pure part: the file format and the decisions. The platform reads and
-//! writes the properties.
+//! someone else changed meanwhile is never overwritten.
+//!
+//! This crate decides the file format, what to do with each entry at start
+//! ([`recover`]), what a journal found at start means ([`journal_start`])
+//! and how the file is read, written and discarded. It leaves reading and
+//! writing the properties to the platform, and the order of journalling
+//! and writing to the HID plan.
+
+mod file;
 
 use serde::{Deserialize, Serialize};
+
+pub use file::{
+    JournalStart, SaveError, discard_journal, journal_start, load_journal, write_journal,
+};
 
 /// The journal file.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

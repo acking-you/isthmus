@@ -6,7 +6,8 @@
 //! read or parsed is an error, never quietly the defaults, because the next
 //! save would overwrite what the user had. A write goes through
 //! [`isthmus_core::durable_file`], so a reader sees the old file or the new
-//! one.
+//! one. A file that turned out unreadable is moved aside by [`set_aside`]
+//! before the next save, so what it held can still be recovered by hand.
 //!
 //! What a file holds, its defaults and the keys it keeps for later versions
 //! belong to the crate that owns the type.
@@ -16,6 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use snafu::{ResultExt, Snafu};
+use tracing::warn;
 
 /// What went wrong with a state file, by the step that failed.
 #[derive(Debug, Snafu)]
@@ -62,6 +64,21 @@ pub fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), Error> {
     let mut bytes = serde_json::to_vec_pretty(value).context(EncodeSnafu { path })?;
     bytes.push(b'\n');
     Ok(isthmus_core::durable_file::replace_contents(path, &bytes)?)
+}
+
+/// Moves an unreadable state file out of the way rather than overwriting
+/// it, so whatever it held can still be recovered by hand.
+pub fn set_aside(path: &Path) -> Option<PathBuf> {
+    let aside = path.with_extension("unreadable.json");
+    match std::fs::rename(path, &aside) {
+        Ok(()) => Some(aside),
+        // Nothing there: an earlier save already set it aside, then failed.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            warn!(?error, path = %path.display(), "could not set an unreadable file aside");
+            None
+        }
+    }
 }
 
 #[cfg(test)]

@@ -60,7 +60,7 @@ pub fn recover_journal(data_dir: &Path) -> Result<RecoveryReport, Error> {
 /// restart already undid it.
 #[cfg(target_os = "macos")]
 fn recover_journal_macos(data_dir: &Path) -> Result<RecoveryReport, Error> {
-    use crate::service::{JournalStart, discard_journal, journal_start, load_journal};
+    use crate::journal::{JournalStart, discard_journal, journal_start, load_journal};
     use isthmus_core::{boot, instance::InstanceLock, paths};
 
     if !data_dir.exists() {

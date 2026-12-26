@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use isthmus_state_file::set_aside;
 use parking_lot::Mutex;
 use tracing::{info, warn};
 
@@ -37,7 +38,6 @@ use crate::device::{self, Confidence, Device, DeviceId, DeviceKind, HidService, 
 use crate::engine::SystemHotkeys;
 use crate::error::Error;
 use crate::hidmap::HidProfile;
-use crate::journal::Journal;
 use crate::settings::{KeyboardStyle, LayoutChoice, Preset, PresetTarget, Settings};
 use crate::status::{
     Change, DeviceEntry, HidBackend, HidStatus, Issue, LoginItem, PermissionKind, PermissionState,
@@ -246,84 +246,6 @@ fn save_settings(path: &Path, settings: &Settings) -> Result<(), Error> {
         path: path.to_owned(),
         source,
     })
-}
-
-/// Moves an unreadable state file out of the way rather than overwriting
-/// it, so whatever it held can still be recovered by hand.
-pub(crate) fn set_aside(path: &Path) -> Option<PathBuf> {
-    let aside = path.with_extension("unreadable.json");
-    match std::fs::rename(path, &aside) {
-        Ok(()) => Some(aside),
-        // Nothing there: an earlier save already set it aside, then failed.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => {
-            warn!(?error, path = %path.display(), "could not set an unreadable file aside");
-            None
-        }
-    }
-}
-
-/// What a journal found at start means.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(dead_code, reason = "only macOS writes a journal")
-)]
-pub(crate) enum JournalStart {
-    /// Nothing journalled.
-    Fresh,
-    /// A previous run of this boot left changes: put them back.
-    Recover,
-    /// Written in another boot (or the boot is unknown): the restart
-    /// already undid every change, and a registry id from then may name a
-    /// different service now.
-    Discard,
-}
-
-/// What to do with a journal found at start, given this boot's session.
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(dead_code, reason = "only macOS writes a journal")
-)]
-pub(crate) fn journal_start(journal: &Journal, boot_session: Option<&str>) -> JournalStart {
-    if journal.entries.is_empty() {
-        return JournalStart::Fresh;
-    }
-    match boot_session {
-        Some(boot) if !boot.is_empty() && boot == journal.boot_session => JournalStart::Recover,
-        Some(_) | None => JournalStart::Discard,
-    }
-}
-
-/// Reads the journal; a missing one is empty, an unreadable one is set
-/// aside and read as empty (nothing it says can be trusted).
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(dead_code, reason = "only macOS writes a journal")
-)]
-pub(crate) fn load_journal(path: &Path) -> Journal {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
-            warn!(?error, "the journal is unreadable; setting it aside");
-            set_aside(path);
-            Journal::default()
-        }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Journal::default(),
-        Err(error) => {
-            warn!(?error, "could not read the journal");
-            Journal::default()
-        }
-    }
-}
-
-/// Deletes a journal whose changes are already gone.
-#[cfg(target_os = "macos")]
-pub(crate) fn discard_journal(path: &Path) {
-    match std::fs::remove_file(path) {
-        Ok(()) => info!("discarded a journal from another boot"),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => warn!(?error, "could not delete a stale journal"),
-    }
 }
 
 /// The status as the UI shows it.
@@ -834,6 +756,7 @@ mod runtime {
     use crate::engine::SystemHotkeys;
     use crate::error::Error;
     use crate::hidmap::{self, HidProfile};
+    use crate::journal::JournalStart;
     use crate::platform::macos::devices::{Desired, JournalStore};
     use crate::platform::macos::hid::{AFTER_WAKE, HidStart, HidThread};
     use crate::platform::macos::permissions::{self, RawAccess, RetryStage, TapAction};
@@ -987,13 +910,13 @@ mod runtime {
         shared.refresh();
 
         let journal_path = isthmus_core::paths::journal_file(dir);
-        let journal = super::load_journal(&journal_path);
+        let journal = crate::journal::load_journal(&journal_path);
         let boot = isthmus_core::boot::boot_session_id();
-        let recover = match super::journal_start(&journal, boot.as_deref()) {
-            super::JournalStart::Fresh => false,
-            super::JournalStart::Recover => true,
-            super::JournalStart::Discard => {
-                super::discard_journal(&journal_path);
+        let recover = match crate::journal::journal_start(&journal, boot.as_deref()) {
+            JournalStart::Fresh => false,
+            JournalStart::Recover => true,
+            JournalStart::Discard => {
+                crate::journal::discard_journal(&journal_path);
                 false
             }
         };
@@ -1779,7 +1702,6 @@ mod tests {
     use std::sync::atomic::AtomicU32;
 
     use super::*;
-    use crate::journal::{JournalEntry, PropertyValue};
     use crate::settings::{KeyboardDeviceSettings, MouseDeviceSettings};
 
     /// A fresh directory under the system temp dir, unique per test.
@@ -1831,64 +1753,6 @@ mod tests {
         let back = load_settings(&path).unwrap().unwrap();
         assert_eq!(back, settings);
         assert!(back.unknown.contains_key("fromTheFuture"));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    fn journal_with(boot: &str, entries: usize) -> Journal {
-        let entry = JournalEntry {
-            registry_id: 1,
-            vendor_id: 0,
-            product_id: 0,
-            location_id: 0,
-            key: "UserKeyMapping".into(),
-            original: PropertyValue::Absent,
-            applied: PropertyValue::KeyMapping(vec![(1, 2)]),
-        };
-        Journal {
-            version: Journal::VERSION,
-            boot_session: boot.into(),
-            entries: vec![entry; entries],
-        }
-    }
-
-    /// A journal of this boot is recovered; one of another boot, or of a
-    /// boot that cannot be told, is discarded (the restart undid it and its
-    /// registry ids may name other services now); an empty one is nothing.
-    #[test]
-    fn only_a_journal_of_this_boot_is_recovered() {
-        assert_eq!(
-            journal_start(&journal_with("A", 1), Some("A")),
-            JournalStart::Recover
-        );
-        assert_eq!(
-            journal_start(&journal_with("A", 1), Some("B")),
-            JournalStart::Discard
-        );
-        assert_eq!(
-            journal_start(&journal_with("", 1), None),
-            JournalStart::Discard
-        );
-        assert_eq!(
-            journal_start(&journal_with("", 1), Some("")),
-            JournalStart::Discard
-        );
-        assert_eq!(
-            journal_start(&journal_with("A", 0), Some("B")),
-            JournalStart::Fresh
-        );
-    }
-
-    /// A journal that does not parse is set aside and read as empty, so the
-    /// next record never mixes with what it held.
-    #[test]
-    fn an_unreadable_journal_is_set_aside_and_read_as_empty() {
-        let dir = scratch("journal");
-        let path = dir.join("journal.json");
-        assert_eq!(load_journal(&path), Journal::default());
-        std::fs::write(&path, b"[").unwrap();
-        assert_eq!(load_journal(&path), Journal::default());
-        assert!(!path.exists());
-        assert!(dir.join("journal.unreadable.json").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -20,14 +20,13 @@
 //! the journal says Isthmus wrote, or absent when Isthmus never wrote it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use tracing::{debug, warn};
 
 use crate::device::{self, Device, DeviceKind, HidService};
-use crate::error::Error;
 use crate::hidmap::{self, HidProfile, KeyMapping};
-use crate::journal::{Journal, JournalEntry, PropertyValue, Recovery};
+use crate::journal::{self, Journal, JournalEntry, PropertyValue, Recovery, SaveError};
 use crate::pointer::{self, PointerPlan};
 use crate::service::effective_layout;
 use crate::settings::{FunctionKeys, KeyboardStyle, LayoutChoice, Settings};
@@ -502,7 +501,7 @@ pub(crate) trait PropertyIo {
 /// `Ok`: the property write follows only then.
 pub(crate) trait JournalSink {
     /// Notes that `entry.key` is about to become `entry.applied`, on disk.
-    fn record(&mut self, entry: JournalEntry) -> Result<(), Error>;
+    fn record(&mut self, entry: JournalEntry) -> Result<(), SaveError>;
     /// The property is back (or someone else owns it now).
     fn forget(&mut self, registry_id: u64, key: &str);
     /// The service is gone, with every property Isthmus set on it.
@@ -696,23 +695,20 @@ impl JournalStore {
 
     /// Writes the journal, or removes the file once nothing is journalled:
     /// an empty journal is the same as none, and no file is less to explain.
-    fn save(&mut self) -> Result<(), Error> {
+    fn save(&mut self) -> Result<(), SaveError> {
         if self.journal.entries.is_empty() {
             return match std::fs::remove_file(&self.path) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(source) => Err(Error::WriteFile {
+                Err(source) => Err(SaveError::Remove {
                     path: self.path.clone(),
-                    source: isthmus_core::Error::Write {
-                        path: self.path.clone(),
-                        source,
-                    },
+                    source,
                 }),
             };
         }
         self.journal.version = Journal::VERSION;
         self.journal.boot_session.clone_from(&self.boot_session);
-        write_journal(&self.path, &self.journal)
+        journal::write_journal(&self.path, &self.journal)
     }
 }
 
@@ -721,7 +717,7 @@ impl JournalSink for JournalStore {
     /// would make the next record of the same value look like no change,
     /// skip the save and let the write through with nothing on disk; and an
     /// unreadable key would be taken to hold the unsaved `applied` already.
-    fn record(&mut self, entry: JournalEntry) -> Result<(), Error> {
+    fn record(&mut self, entry: JournalEntry) -> Result<(), SaveError> {
         let before = self.journal.entries.clone();
         if self.journal.record(entry)
             && let Err(error) = self.save()
@@ -747,19 +743,6 @@ impl JournalSink for JournalStore {
             warn!(?error, "could not save the journal after a service left");
         }
     }
-}
-
-/// Writes `journal` to `path` atomically.
-pub(crate) fn write_journal(path: &Path, journal: &Journal) -> Result<(), Error> {
-    let mut bytes = serde_json::to_vec_pretty(journal).map_err(|source| Error::Encode {
-        what: "the journal",
-        source,
-    })?;
-    bytes.push(b'\n');
-    isthmus_core::durable_file::replace_contents(path, &bytes).map_err(|source| Error::WriteFile {
-        path: path.to_owned(),
-        source,
-    })
 }
 
 #[cfg(test)]
@@ -1313,9 +1296,12 @@ mod tests {
     }
 
     impl JournalSink for FakeJournal {
-        fn record(&mut self, entry: JournalEntry) -> Result<(), Error> {
+        fn record(&mut self, entry: JournalEntry) -> Result<(), SaveError> {
             if self.broken {
-                return Err(Error::NotRunning);
+                return Err(SaveError::Remove {
+                    path: PathBuf::from("journal.json"),
+                    source: std::io::ErrorKind::PermissionDenied.into(),
+                });
             }
             self.log.push(format!("record {}", entry.key));
             Ok(())
