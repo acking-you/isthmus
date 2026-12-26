@@ -7,8 +7,8 @@ import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/shell/page_frame.dart';
 import 'package:isthmus_ui/src/state/app_store.dart';
 import 'package:isthmus_ui/src/theme/app_icons.dart';
-import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/theme/glass.dart';
+import 'package:isthmus_ui/src/widgets/quiet_text.dart';
 import 'package:isthmus_ui/src/widgets/setting_rows.dart';
 import 'package:isthmus_ui/src/widgets/surfaces.dart';
 
@@ -44,7 +44,7 @@ class MousePage extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _Quiet(l10n.mouseDefaultsHint),
+                    QuietText(l10n.mouseDefaultsHint),
                     const SizedBox(height: 8),
                     ProfileEditor(
                       keyPrefix: 'mouse-defaults',
@@ -75,7 +75,7 @@ class MousePage extends StatelessWidget {
                       children: [
                         DeviceHeader(device: trackpad, icon: AppIcons.trackpad),
                         const SizedBox(height: 8),
-                        _Quiet(l10n.trackpadLeftAlone),
+                        QuietText(l10n.trackpadLeftAlone),
                       ],
                     ),
                   ),
@@ -83,24 +83,6 @@ class MousePage extends StatelessWidget {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-/// A quiet line of help under a title.
-class _Quiet extends StatelessWidget {
-  const _Quiet(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Text(
-      text,
-      style: theme.textTheme.bodySmall?.copyWith(
-        color: quietText(theme.colorScheme),
       ),
     );
   }
@@ -130,7 +112,7 @@ class _StyleCard extends StatelessWidget {
                 store.applyPreset(preset, PresetTarget.mouse),
           ),
           const SizedBox(height: 10),
-          _Quiet(l10n.mouseStyleHint),
+          QuietText(l10n.mouseStyleHint),
           const SizedBox(height: 8),
           SwitchRow(
             switchKey: const Key('mouse-middle-drag'),

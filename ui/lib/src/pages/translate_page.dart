@@ -16,6 +16,7 @@ import 'package:isthmus_ui/src/translate/shortcut_recorder.dart';
 import 'package:isthmus_ui/src/translate/translate_client.dart';
 import 'package:isthmus_ui/src/translate/translator_runner.dart';
 import 'package:isthmus_ui/src/widgets/copyable_text.dart';
+import 'package:isthmus_ui/src/widgets/quiet_text.dart';
 import 'package:isthmus_ui/src/widgets/setting_rows.dart';
 import 'package:isthmus_ui/src/widgets/status.dart';
 import 'package:isthmus_ui/src/widgets/surfaces.dart';
@@ -112,7 +113,7 @@ class _Row extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(title, style: theme.textTheme.bodyMedium),
-        if (hint != null) _Quiet(hint),
+        if (hint != null) QuietText(hint),
       ],
     );
     final wide = MediaQuery.textScalerOf(context).scale(440);
@@ -141,23 +142,6 @@ class _Row extends StatelessWidget {
                   ),
                 ],
               ),
-      ),
-    );
-  }
-}
-
-class _Quiet extends StatelessWidget {
-  const _Quiet(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Text(
-      text,
-      style: theme.textTheme.bodySmall?.copyWith(
-        color: quietText(theme.colorScheme),
       ),
     );
   }
@@ -315,7 +299,7 @@ class _PopupCardState extends State<_PopupCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Quiet(l10n.translateEnableHint),
+          QuietText(l10n.translateEnableHint),
           const SizedBox(height: 6),
           _Row(
             title: l10n.translateShortcut,
@@ -758,7 +742,7 @@ class _LiftgateService extends StatelessWidget {
                 store.update((s) => s.withLiftgate(autoStart: on)),
           ),
         const SizedBox(height: 6),
-        _Quiet(l10n.translateLiftgateNote),
+        QuietText(l10n.translateLiftgateNote),
       ],
     );
   }
