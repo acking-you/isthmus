@@ -4,34 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_service.dart';
 import 'package:isthmus_ui/src/state/link_store.dart';
+import 'package:isthmus_ui/src/state/store_action.dart';
 import 'package:isthmus_ui/src/state/translate_store.dart';
 import 'package:isthmus_ui/src/translate/translate_client.dart';
 import 'package:isthmus_ui/src/translate/translator_runner.dart';
-
-/// What the store was doing when a call failed, so the app can say so in the
-/// user's language without the store knowing any words.
-enum StoreAction {
-  saveSettings,
-  applyPreset,
-  restore,
-  requestPermission,
-  openSettingsPane,
-  loginItem,
-  awake,
-  runningApps,
-  linkPair,
-  linkUnpair,
-  linkSend,
-  linkTransfer,
-  linkRename,
-  linkReveal,
-  linkReceiveDir,
-  linkClipboard,
-  translateSave,
-  translateKey,
-  translateStart,
-  translateApps,
-}
 
 /// One settings change waiting its turn: how it looks right away, and how it
 /// is sent once the writes before it have landed.

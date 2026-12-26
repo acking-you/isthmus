@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show File, Platform, Process, ProcessStartMode, pid;
+import 'dart:io' show Platform;
 import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
@@ -9,9 +9,10 @@ import 'package:isthmus_ui/l10n/app_localizations.dart';
 import 'package:isthmus_ui/src/desktop/drop_corner.dart';
 import 'package:isthmus_ui/src/desktop/file_drop.dart';
 import 'package:isthmus_ui/src/desktop/permission_card.dart';
+import 'package:isthmus_ui/src/desktop/relaunch.dart';
 import 'package:isthmus_ui/src/desktop/system_notice.dart';
 import 'package:isthmus_ui/src/desktop/tray/tray_service.dart';
-import 'package:isthmus_ui/src/desktop/tray/tray_transfer.dart';
+import 'package:isthmus_ui/src/desktop/tray/tray_view.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_service.dart';
 import 'package:isthmus_ui/src/pages/devices/devices_page.dart';
@@ -25,6 +26,8 @@ import 'package:isthmus_ui/src/shell/app_shell.dart';
 import 'package:isthmus_ui/src/shell/window_chrome.dart' show desktopWindow;
 import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/state/app_store.dart';
+import 'package:isthmus_ui/src/state/store_action.dart';
+import 'package:isthmus_ui/src/state/store_failure_title.dart';
 import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/theme/motion.dart';
 import 'package:isthmus_ui/src/translate/popup_host.dart' show PopupRequest;
@@ -206,11 +209,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
   /// request just opened.
   void _showPermissionCard() {
     final l10n = lookupAppLocalizations(_prefs.activeLocale);
-    final bundle = File(Platform.resolvedExecutable).parent.parent.parent;
-    final name = bundle.uri.pathSegments
-        .where((segment) => segment.isNotEmpty)
-        .last
-        .replaceAll(RegExp(r'\.app$'), '');
+    final name = appBundleName;
     unawaited(
       PermissionCard.show(
         title: l10n.permissionCardTitle(name),
@@ -244,10 +243,10 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     unawaited(_relaunch());
   }
 
-  /// Starts a helper that waits for this process to end and opens the app
-  /// again, then quits through AppKit so Rust puts the system back first.
+  /// Starts the helper that opens the app again once this process ends, then
+  /// quits through AppKit so Rust puts the system back first.
   Future<void> _relaunch() async {
-    final bundle = File(Platform.resolvedExecutable).parent.parent.parent.path;
+    final bundle = appBundle.path;
     if (!bundle.endsWith('.app')) {
       _relaunching = false;
       return;
@@ -258,17 +257,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
       lookupAppLocalizations(_prefs.activeLocale).relaunchingForAccessibility,
       kind: ToastKind.success,
     );
-    try {
-      await Process.start('/bin/sh', [
-        '-c',
-        r'while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.1; done; '
-            r'/usr/bin/open "$2"',
-        'isthmus-relaunch',
-        '$pid',
-        bundle,
-      ], mode: ProcessStartMode.detached);
-    } catch (error) {
-      debugPrint('Could not start the relaunch helper: $error');
+    if (!await startRelaunchHelper(bundle)) {
       _relaunching = false;
       return;
     }
@@ -304,28 +293,7 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
   /// did not happen, then Rust's sentence for why.
   void _onFailure(StoreAction action, IsthmusCallException error) {
     final l10n = lookupAppLocalizations(_prefs.activeLocale);
-    final title = switch (action) {
-      StoreAction.saveSettings => l10n.failSaveSettings,
-      StoreAction.applyPreset => l10n.failApplyPreset,
-      StoreAction.restore => l10n.failRestore,
-      StoreAction.requestPermission => l10n.failPermission,
-      StoreAction.openSettingsPane => l10n.failOpenPane,
-      StoreAction.loginItem => l10n.failLoginItem,
-      StoreAction.awake => l10n.failAwake,
-      StoreAction.runningApps => l10n.failRunningApps,
-      StoreAction.linkPair => l10n.failLinkPair,
-      StoreAction.linkUnpair => l10n.failLinkUnpair,
-      StoreAction.linkSend => l10n.failLinkSend,
-      StoreAction.linkTransfer => l10n.failLinkTransfer,
-      StoreAction.linkRename => l10n.failLinkRename,
-      StoreAction.linkReveal => l10n.failLinkReveal,
-      StoreAction.linkReceiveDir => l10n.failLinkReceiveDir,
-      StoreAction.linkClipboard => l10n.failLinkClipboard,
-      StoreAction.translateSave => l10n.failTranslateSave,
-      StoreAction.translateKey => l10n.failTranslateKey,
-      StoreAction.translateStart => l10n.failTranslateStart,
-      StoreAction.translateApps => l10n.failTranslateApps,
-    };
+    final title = storeFailureTitle(l10n, action);
     showToast(null, title, kind: ToastKind.error, description: error.message);
   }
 
@@ -441,58 +409,8 @@ class _IsthmusAppState extends State<IsthmusApp> with WindowListener {
     if (_desktop) unawaited(TrayService.instance.update(_trayView()));
   }
 
-  /// The tray is not a widget, so its words come from the active locale.
-  /// A PC has no Windows habits to switch, so its menu is open and quit.
-  TrayView _trayView() {
-    final l10n = lookupAppLocalizations(_prefs.activeLocale);
-    final awakeLabel = _store.awake.supported ? l10n.trayKeepAwake : '';
-    final link = _store.link;
-    // A snapshot that can no longer be read says nothing about now.
-    final transfer = trayTransferLine(
-      l10n,
-      link.error == null ? link.status : null,
-    );
-    if (!hasInputPages) {
-      return (
-        status: l10n.appTitle,
-        transfer: transfer,
-        toggleLabel: '',
-        enabled: false,
-        awakeLabel: awakeLabel,
-        awake: _store.awake.enabled,
-        openLabel: l10n.trayOpen,
-        quitLabel: l10n.trayQuit,
-        keyboards: const [],
-      );
-    }
-    final enabled = _store.settings.enabled;
-    final status = _store.anotherInstance
-        ? l10n.statusAnotherInstance
-        : !enabled
-        ? l10n.statusOff
-        : _store.needsAccessibility
-        ? l10n.statusNeedsPermission
-        : l10n.statusOn;
-    return (
-      status: status,
-      transfer: transfer,
-      toggleLabel: l10n.trayToggle,
-      enabled: enabled,
-      awakeLabel: awakeLabel,
-      awake: _store.awake.enabled,
-      openLabel: l10n.trayOpen,
-      quitLabel: l10n.trayQuit,
-      keyboards: [
-        for (final device in _store.devicesOf(DeviceKind.keyboard))
-          if (device.hasModeSwitch && device.connected)
-            (
-              id: device.id,
-              label: l10n.trayKeyboardWindowsMode(device.name),
-              windows: device.layout == Layout.pc,
-            ),
-      ],
-    );
-  }
+  TrayView _trayView() =>
+      trayViewOf(lookupAppLocalizations(_prefs.activeLocale), _store);
 
   /// All entry points use the runner's main-window restoration path.
   Future<void> _showWindow({bool userRequested = false}) async {
