@@ -43,7 +43,9 @@ pub enum Error {
 
     /// mDNS could not start.
     #[snafu(display("could not start looking for other devices"))]
-    Discovery { source: mdns_sd::Error },
+    Discovery {
+        source: isthmus_link_discovery::MdnsError,
+    },
 
     /// The device id is neither paired nor seen on the network.
     #[snafu(display("no device {id} is known"))]
@@ -140,6 +142,16 @@ impl From<isthmus_link_files::Error> for Error {
             Files::NothingToSend => Error::NothingToSend,
             Files::Source { path, source } => Error::Source { path, source },
             Files::TooManyFiles { limit } => Error::TooManyFiles { limit },
+        }
+    }
+}
+
+impl From<isthmus_link_discovery::Error> for Error {
+    fn from(error: isthmus_link_discovery::Error) -> Self {
+        use isthmus_link_discovery::Error as Discovery;
+        match error {
+            Discovery::Mdns { source } => Error::Discovery { source },
+            Discovery::Thread { source } => Error::Runtime { source },
         }
     }
 }

@@ -524,6 +524,7 @@ version = "0.1.8"
 dependencies = [
  "getrandom 0.3.4",
  "isthmus-core",
+ "isthmus-link-discovery",
  "isthmus-link-files",
  "isthmus-link-identity",
  "isthmus-link-pairing",
@@ -533,13 +534,24 @@ dependencies = [
  "isthmus-link-store",
  "isthmus-link-wire",
  "isthmus-state-file",
- "mdns-sd",
  "parking_lot",
  "serde",
  "serde_json",
  "snafu",
  "socket2",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-link-discovery"
+version = "0.1.8"
+dependencies = [
+ "isthmus-link-identity",
+ "isthmus-link-protocol",
+ "mdns-sd",
+ "parking_lot",
+ "snafu",
  "tracing",
 ]
 

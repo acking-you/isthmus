@@ -25,7 +25,6 @@
 //!   computer's name, the Downloads folder, revealing a file, binding a
 //!   socket to an interface.
 
-pub mod discovery;
 pub mod error;
 pub mod service;
 pub mod status;
@@ -33,6 +32,7 @@ pub mod status;
 #[cfg(test)]
 mod tests;
 
+pub use isthmus_link_discovery as discovery;
 pub use isthmus_link_files as files;
 pub use isthmus_link_identity as identity;
 pub use isthmus_link_pairing as pairing;

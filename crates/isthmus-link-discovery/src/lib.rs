@@ -19,23 +19,40 @@
 //! had its address) would leave two devices unaware of each other for a
 //! long time. A repeated browse keeps mdns-sd's cache and restarts its
 //! schedule; a repeated registration just announces again.
+//!
+//! This crate decides what is announced, what counts as a well-formed
+//! record and how often to ask again. It leaves every question of trust,
+//! and what to do about a device seen or gone, to the service.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use isthmus_link_identity::DeviceId;
+use isthmus_link_protocol::{PROTOCOL_VERSION, PeerOs};
 use mdns_sd::{
     DaemonStatus, IfKind, RecvTimeoutError, ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent,
     ServiceInfo,
 };
 use parking_lot::Mutex;
-use snafu::ResultExt;
+use snafu::{ResultExt, Snafu};
 use tracing::{info, warn};
 
-use crate::error::{DiscoverySnafu, Error};
-use crate::identity::DeviceId;
-use crate::store::PeerOs;
-use crate::wire::PROTOCOL_VERSION;
+/// Why mDNS refused: the cause inside [`Error::Mdns`], named here so a crate
+/// above can carry it without depending on mdns-sd.
+pub use mdns_sd::Error as MdnsError;
+
+/// Why discovery could not start or announce.
+#[derive(Debug, Snafu)]
+pub enum Error {
+    /// mDNS could not start, register or browse.
+    #[snafu(display("could not start looking for other devices"))]
+    Mdns { source: MdnsError },
+
+    /// The thread that turns mDNS events into sightings could not start.
+    #[snafu(display("could not start the discovery thread"))]
+    Thread { source: std::io::Error },
+}
 
 /// The DNS-SD service type.
 pub const SERVICE_TYPE: &str = "_isthmus._tcp.local.";
@@ -91,18 +108,18 @@ impl Discovery {
         me: &Announcement,
         sink: impl Fn(DiscoveryEvent) + Send + 'static,
     ) -> Result<Self, Error> {
-        let daemon = ServiceDaemon::new().context(DiscoverySnafu)?;
+        let daemon = ServiceDaemon::new().context(MdnsSnafu)?;
         // Loopback answers would hand peers 127.0.0.1, which is never them.
         daemon
             .disable_interface(vec![IfKind::LoopbackV4, IfKind::LoopbackV6])
-            .context(DiscoverySnafu)?;
+            .context(MdnsSnafu)?;
         daemon
             .set_ip_check_interval(INTERFACE_CHECK_SECONDS)
-            .context(DiscoverySnafu)?;
+            .context(MdnsSnafu)?;
         let info = service_info(me)?;
-        daemon.register(info.clone()).context(DiscoverySnafu)?;
+        daemon.register(info.clone()).context(MdnsSnafu)?;
         let current = Arc::new(Mutex::new(info));
-        let mut events = daemon.browse(SERVICE_TYPE).context(DiscoverySnafu)?;
+        let mut events = daemon.browse(SERVICE_TYPE).context(MdnsSnafu)?;
         let own = me.id.clone();
         let (refresher, announced) = (daemon.clone(), current.clone());
         std::thread::Builder::new()
@@ -132,7 +149,7 @@ impl Discovery {
                     }
                 }
             })
-            .map_err(|source| Error::Runtime { source })?;
+            .context(ThreadSnafu)?;
         Ok(Self { daemon, current })
     }
 
@@ -141,7 +158,7 @@ impl Discovery {
     pub fn announce(&self, me: &Announcement) -> Result<(), Error> {
         let info = service_info(me)?;
         *self.current.lock() = info.clone();
-        self.daemon.register(info).context(DiscoverySnafu)
+        self.daemon.register(info).context(MdnsSnafu)
     }
 
     /// Says goodbye on the network and stops.
@@ -206,7 +223,7 @@ fn service_info(me: &Announcement) -> Result<ServiceInfo, Error> {
         &properties[..],
     )
     .map(ServiceInfo::enable_addr_auto)
-    .context(DiscoverySnafu)
+    .context(MdnsSnafu)
 }
 
 fn os_text(os: PeerOs) -> &'static str {

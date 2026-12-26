@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 isthmus-core.workspace = true
+isthmus-link-discovery.workspace = true
 isthmus-link-files.workspace = true
 isthmus-link-identity.workspace = true
 isthmus-link-pairing.workspace = true
@@ -23,7 +24,6 @@ isthmus-link-store.workspace = true
 isthmus-link-wire.workspace = true
 isthmus-state-file.workspace = true
 getrandom.workspace = true
-mdns-sd.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
