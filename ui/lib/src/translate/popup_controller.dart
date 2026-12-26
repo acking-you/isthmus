@@ -5,30 +5,12 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
-import 'package:isthmus_ui/src/translate/popup_host.dart';
-import 'package:isthmus_ui/src/translate/translate_client.dart';
 import 'package:isthmus_ui/src/common/update_proxy.dart';
-
-enum PopupPhase {
-  /// Out of sight, holding no text.
-  closed,
-
-  /// Nothing was selected: the user types, pastes or takes the clipboard.
-  input,
-
-  /// A very long text waits for the user's word.
-  confirm,
-
-  /// Liftgate is being started.
-  starting,
-
-  /// Sent, with nothing back yet.
-  waiting,
-  streaming,
-  done,
-  failed,
-}
+import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
+import 'package:isthmus_ui/src/translate/popup_decisions.dart';
+import 'package:isthmus_ui/src/translate/popup_host.dart';
+import 'package:isthmus_ui/src/translate/popup_phase.dart';
+import 'package:isthmus_ui/src/translate/translate_client.dart';
 
 /// The popup's one state. Every press of the shortcut starts over, and
 /// anything still under way for the press before it is dropped: each step
@@ -598,23 +580,4 @@ class PopupController extends ChangeNotifier {
     _restart();
     super.dispose();
   }
-}
-
-/// The service as a sentence names it: Liftgate, or the server's address.
-String serverName(Translation? translation, [TranslateFailure? failure]) {
-  if (translation?.provider == TranslateProvider.liftgate) return 'Liftgate';
-  final host = failure?.host ?? '';
-  return host.isNotEmpty ? host : translation?.base.host ?? '';
-}
-
-/// Whether [id] is one of [patterns], where `*` ends a prefix.
-bool matchesApp(List<String> patterns, String id) {
-  final app = id.toLowerCase();
-  return app.isNotEmpty &&
-      patterns.any((entry) {
-        final pattern = entry.toLowerCase();
-        return pattern.endsWith('*')
-            ? app.startsWith(pattern.substring(0, pattern.length - 1))
-            : app == pattern;
-      });
 }

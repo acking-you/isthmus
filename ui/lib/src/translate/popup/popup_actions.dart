@@ -5,6 +5,7 @@ import 'package:isthmus_ui/src/theme/app_icons.dart';
 import 'package:isthmus_ui/src/translate/popup/popup_foot.dart';
 import 'package:isthmus_ui/src/translate/popup/popup_metrics.dart';
 import 'package:isthmus_ui/src/translate/popup_controller.dart';
+import 'package:isthmus_ui/src/translate/popup_phase.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Stop while it runs; again, replace and copy once there is something.

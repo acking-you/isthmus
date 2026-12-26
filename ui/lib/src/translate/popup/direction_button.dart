@@ -5,6 +5,7 @@ import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/theme/metrics.dart';
 import 'package:isthmus_ui/src/translate/language_names.dart';
 import 'package:isthmus_ui/src/translate/popup_controller.dart';
+import 'package:isthmus_ui/src/translate/popup_phase.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The pill in the header that names the direction, from the language

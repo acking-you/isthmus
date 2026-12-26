@@ -4,6 +4,7 @@ import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/theme/fonts.dart';
 import 'package:isthmus_ui/src/theme/metrics.dart';
 import 'package:isthmus_ui/src/translate/popup_controller.dart';
+import 'package:isthmus_ui/src/translate/popup_phase.dart';
 import 'package:isthmus_ui/src/translate/translate_client.dart';
 import 'package:isthmus_ui/src/widgets/status.dart';
 import 'package:material_ui/material_ui.dart';

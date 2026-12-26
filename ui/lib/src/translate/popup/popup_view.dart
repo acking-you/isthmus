@@ -21,6 +21,7 @@ import 'package:isthmus_ui/src/translate/popup/popup_source.dart';
 import 'package:isthmus_ui/src/translate/popup/popup_strips.dart';
 import 'package:isthmus_ui/src/translate/popup/popup_waiting.dart';
 import 'package:isthmus_ui/src/translate/popup_controller.dart';
+import 'package:isthmus_ui/src/translate/popup_phase.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The popup's content. It tells the window how tall it is after each

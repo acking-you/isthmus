@@ -6,6 +6,7 @@ import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/translate/popup_app.dart';
 import 'package:isthmus_ui/src/translate/popup_controller.dart';
 import 'package:isthmus_ui/src/translate/popup_host.dart';
+import 'package:isthmus_ui/src/translate/popup_phase.dart';
 import 'package:isthmus_ui/src/translate/translate_client.dart';
 import 'package:isthmus_ui/src/translate/translator_runner.dart';
 import 'package:material_ui/material_ui.dart';
