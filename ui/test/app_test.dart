@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
-import 'package:isthmus_ui/src/pages/keyboard_page.dart';
-import 'package:isthmus_ui/src/pages/mouse_page.dart';
-import 'package:isthmus_ui/src/pages/overview_page.dart';
-import 'package:isthmus_ui/src/pages/settings_page.dart';
+import 'package:isthmus_ui/src/pages/keyboard/keyboard_page.dart';
+import 'package:isthmus_ui/src/pages/mouse/mouse_page.dart';
+import 'package:isthmus_ui/src/pages/overview/overview_page.dart';
+import 'package:isthmus_ui/src/pages/settings/settings_page.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:material_ui/material_ui.dart';
 
