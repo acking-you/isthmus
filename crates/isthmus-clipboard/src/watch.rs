@@ -181,8 +181,8 @@ impl<P: Pasteboard + ?Sized> Watcher<P> {
     }
 
     /// Runs `work`, which borrows the clipboard and puts it back (see
-    /// [`borrow`]), without sharing anything it does to it. A copy that
-    /// arrives only after it is undone by the thread.
+    /// [`crate::borrow`]), without sharing anything it does to it. A copy
+    /// that arrives only after it is undone by the thread.
     pub fn quietly<R>(&self, work: impl FnOnce(&Borrowed<'_, P>) -> R) -> R {
         // Held throughout, so the watcher sees neither the changes nor a
         // counter from the middle of them.
