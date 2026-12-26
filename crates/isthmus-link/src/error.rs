@@ -132,3 +132,14 @@ impl From<isthmus_link_store::Error> for Error {
         }
     }
 }
+
+impl From<isthmus_link_files::Error> for Error {
+    fn from(error: isthmus_link_files::Error) -> Self {
+        use isthmus_link_files::Error as Files;
+        match error {
+            Files::NothingToSend => Error::NothingToSend,
+            Files::Source { path, source } => Error::Source { path, source },
+            Files::TooManyFiles { limit } => Error::TooManyFiles { limit },
+        }
+    }
+}

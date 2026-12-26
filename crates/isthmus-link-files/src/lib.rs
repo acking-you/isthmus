@@ -10,14 +10,44 @@
 //! destination and move into place, under a free name, only once all of
 //! them are complete; a staging folder left by a dropped connection is what
 //! a resumed transfer continues from.
+//!
+//! This crate decides what a send holds, what a name from the network
+//! becomes on this disk, where a transfer is staged and when a staging
+//! folder is stale. It leaves the connection, the progress and the choice of
+//! the receive folder to the service.
+
+mod plan;
 
 use std::collections::{HashMap, HashSet};
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use isthmus_link_protocol::hex;
 pub use isthmus_link_protocol::{Entry, MAX_ENTRIES};
+use snafu::Snafu;
+use tracing::warn;
 
-use crate::error::Error;
+pub use plan::{Placing, Plan};
+
+/// Why a send could not be collected.
+#[derive(Debug, Snafu)]
+pub enum Error {
+    /// The list of files was empty, or held only things that are skipped.
+    #[snafu(display("there is nothing to send"))]
+    NothingToSend,
+
+    /// A file or folder to send could not be read.
+    #[snafu(display("could not read {}", path.display()))]
+    Source {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
+    /// A send is capped so the offer stays a bounded message.
+    #[snafu(display("too many files to send at once (at most {limit})"))]
+    TooManyFiles { limit: usize },
+}
 
 /// The longest relative path accepted, in bytes.
 const MAX_PATH_BYTES: usize = 1024;
@@ -297,7 +327,7 @@ pub fn check_receive_dir(dir: &Path) -> std::io::Result<()> {
 pub fn new_transfer_id() -> Result<String, getrandom::Error> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes)?;
-    Ok(crate::hex::encode(&bytes))
+    Ok(hex::encode(&bytes))
 }
 
 /// Whether `id` looks like a transfer id, before it names a folder.
@@ -317,10 +347,51 @@ pub fn summary_name(entries: &[Entry]) -> String {
         .unwrap_or_default()
 }
 
+/// Removes the staging folders in `dir` untouched for `age`.
+pub fn sweep_staging(dir: &Path, age: Duration) {
+    for (id, untouched) in staging_in(dir) {
+        if untouched >= age {
+            let _ = std::fs::remove_dir_all(staging_dir(dir, &id));
+        }
+    }
+}
+
+/// The transfers with a staging folder in `dir`, and how long each has been
+/// untouched. A folder that is gone has none.
+pub fn staging_in(dir: &Path) -> Vec<(String, Duration)> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                warn!(dir = %dir.display(), %error, "a receive folder cannot be read");
+            }
+            return Vec::new();
+        }
+    };
+    let staged = |entry: std::fs::DirEntry| {
+        let name = entry.file_name();
+        let id = name.to_str()?.strip_prefix(STAGING_PREFIX)?;
+        if !valid_transfer_id(id) {
+            return None;
+        }
+        // Writing into a file touches the file, not the folder it is in.
+        let inside = std::fs::read_dir(entry.path()).into_iter().flatten();
+        let modified = inside
+            .filter_map(Result::ok)
+            .chain([entry])
+            .filter_map(|entry| entry.metadata().and_then(|data| data.modified()).ok())
+            .max();
+        let untouched = modified.and_then(|modified| modified.elapsed().ok());
+        Some((id.to_owned(), untouched.unwrap_or_default()))
+    };
+    entries.filter_map(Result::ok).filter_map(staged).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
     use isthmus_core::test_support::ScratchDir;
+
+    use super::*;
 
     /// Nothing from the network can climb out of the folder it is joined
     /// to: `..`, empty components and absolute paths are refused, and
@@ -418,5 +489,26 @@ mod tests {
         let missing = scratch.path().join("gone.txt");
         assert!(matches!(collect(&[missing]), Err(Error::Source { .. })));
         assert!(matches!(collect(&[]), Err(Error::NothingToSend)));
+    }
+
+    /// Clearing old partial files touches nothing Isthmus did not make, nor
+    /// a staging folder that may still be resumed.
+    #[test]
+    fn a_sweep_spares_recent_partial_files_and_the_users_own() {
+        let scratch = ScratchDir::new("sweep");
+        let id = "a".repeat(32);
+        let staging = staging_dir(scratch.path(), &id);
+        std::fs::create_dir(&staging).unwrap();
+        let users = [".isthmus-notes", "photo.jpg"].map(|name| scratch.path().join(name));
+        for path in &users {
+            std::fs::create_dir(path).unwrap();
+        }
+        assert_eq!(staging_in(scratch.path())[0].0, id);
+        assert_eq!(staging_in(scratch.path()).len(), 1);
+        sweep_staging(scratch.path(), Duration::from_secs(3 * 24 * 60 * 60));
+        assert!(staging.exists());
+        sweep_staging(scratch.path(), Duration::ZERO);
+        assert!(!staging.exists());
+        assert!(users.iter().all(|path| path.exists()));
     }
 }

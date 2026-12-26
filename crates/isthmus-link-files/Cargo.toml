@@ -1,0 +1,21 @@
+[package]
+name = "isthmus-link-files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Files on both ends of an Isthmus transfer: collecting a send, making offered names safe, staging and putting a receive in place"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+getrandom.workspace = true
+isthmus-link-protocol.workspace = true
+snafu.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }

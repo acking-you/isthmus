@@ -23,6 +23,7 @@ isthmus-core = { path = "crates/isthmus-core", version = "0.1.0" }
 isthmus-state-file = { path = "crates/isthmus-state-file", version = "0.1.0" }
 isthmus-input = { path = "crates/isthmus-input", version = "0.1.0" }
 isthmus-link = { path = "crates/isthmus-link", version = "0.1.0" }
+isthmus-link-files = { path = "crates/isthmus-link-files", version = "0.1.0" }
 isthmus-link-identity = { path = "crates/isthmus-link-identity", version = "0.1.0" }
 isthmus-link-pairing = { path = "crates/isthmus-link-pairing", version = "0.1.0" }
 isthmus-link-path = { path = "crates/isthmus-link-path", version = "0.1.0" }

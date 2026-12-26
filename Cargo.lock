@@ -524,6 +524,7 @@ version = "0.1.8"
 dependencies = [
  "getrandom 0.3.4",
  "isthmus-core",
+ "isthmus-link-files",
  "isthmus-link-identity",
  "isthmus-link-pairing",
  "isthmus-link-path",
@@ -539,6 +540,17 @@ dependencies = [
  "snafu",
  "socket2",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-link-files"
+version = "0.1.8"
+dependencies = [
+ "getrandom 0.3.4",
+ "isthmus-core",
+ "isthmus-link-protocol",
+ "snafu",
  "tracing",
 ]
 

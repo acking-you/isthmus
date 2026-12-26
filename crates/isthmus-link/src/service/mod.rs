@@ -420,9 +420,9 @@ impl LinkService {
                     } else if !dir.is_dir() {
                         warn!(dir = %dir.display(), "the receive folder is gone");
                     }
-                    sweep_staging(&dir, STALE_STAGING);
+                    files::sweep_staging(&dir, STALE_STAGING);
                 }
-                _ => sweep_staging(&dir, STALE_STAGING),
+                _ => files::sweep_staging(&dir, STALE_STAGING),
             });
         }
         let accepting = core.clone();
@@ -1023,7 +1023,7 @@ impl Core {
         let scan = |(position, dir): (usize, PathBuf)| {
             let core = self.clone();
             self.handle.spawn_blocking(move || {
-                let staged = staging_in(&dir);
+                let staged = files::staging_in(&dir);
                 let resumable = &mut core.state.lock().resumable;
                 for (id, _) in staged {
                     if position == 0 {
@@ -1970,46 +1970,6 @@ async fn discovered(core: Arc<Core>, mut events: mpsc::UnboundedReceiver<Discove
     }
 }
 
-/// Removes the staging folders in `dir` untouched for `age`.
-fn sweep_staging(dir: &Path, age: Duration) {
-    for (id, untouched) in staging_in(dir) {
-        if untouched >= age {
-            let _ = std::fs::remove_dir_all(files::staging_dir(dir, &id));
-        }
-    }
-}
-
-/// The transfers with a staging folder in `dir`, and how long each has been
-/// untouched. A folder that is gone has none.
-fn staging_in(dir: &Path) -> Vec<(String, Duration)> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                warn!(dir = %dir.display(), %error, "a receive folder cannot be read");
-            }
-            return Vec::new();
-        }
-    };
-    let staged = |entry: std::fs::DirEntry| {
-        let name = entry.file_name();
-        let id = name.to_str()?.strip_prefix(files::STAGING_PREFIX)?;
-        if !files::valid_transfer_id(id) {
-            return None;
-        }
-        // Writing into a file touches the file, not the folder it is in.
-        let inside = std::fs::read_dir(entry.path()).into_iter().flatten();
-        let modified = inside
-            .filter_map(Result::ok)
-            .chain([entry])
-            .filter_map(|entry| entry.metadata().and_then(|data| data.modified()).ok())
-            .max();
-        let untouched = modified.and_then(|modified| modified.elapsed().ok());
-        Some((id.to_owned(), untouched.unwrap_or_default()))
-    };
-    entries.filter_map(Result::ok).filter_map(staged).collect()
-}
-
 /// Seconds since 1970, 0 for a clock before it.
 fn now_seconds() -> u64 {
     SystemTime::now()
@@ -2038,32 +1998,5 @@ fn clipboard_event(
         peers,
         chars: text.chars().count() as u64,
         preview,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use isthmus_core::test_support::ScratchDir;
-
-    /// Clearing old partial files touches nothing Isthmus did not make, nor
-    /// a staging folder that may still be resumed.
-    #[test]
-    fn a_sweep_spares_recent_partial_files_and_the_users_own() {
-        let scratch = ScratchDir::new("sweep");
-        let id = "a".repeat(32);
-        let staging = files::staging_dir(scratch.path(), &id);
-        std::fs::create_dir(&staging).unwrap();
-        let users = [".isthmus-notes", "photo.jpg"].map(|name| scratch.path().join(name));
-        for path in &users {
-            std::fs::create_dir(path).unwrap();
-        }
-        assert_eq!(staging_in(scratch.path())[0].0, id);
-        assert_eq!(staging_in(scratch.path()).len(), 1);
-        sweep_staging(scratch.path(), STALE_STAGING);
-        assert!(staging.exists());
-        sweep_staging(scratch.path(), Duration::ZERO);
-        assert!(!staging.exists());
-        assert!(users.iter().all(|path| path.exists()));
     }
 }
