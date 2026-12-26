@@ -117,7 +117,21 @@ impl CtlError {
     pub fn from_translate(error: TranslateError) -> Self {
         let code = translate_code(&error);
         tracing::warn!(?code, error = %Causes(&error), "a translator operation failed");
-        Self::new(code, sentence(code, &error))
+        let message = match &error {
+            // The system's own reason, which is the part someone can act on.
+            TranslateError::Vault { .. }
+            | TranslateError::LiftgateStart { .. }
+            | TranslateError::Press { .. } => Causes(&error).to_string(),
+            TranslateError::Settings { .. }
+            | TranslateError::InvalidAddress
+            | TranslateError::InvalidKey
+            | TranslateError::InvalidShortcut
+            | TranslateError::NoText
+            | TranslateError::NoService
+            | TranslateError::LiftgateMissing
+            | TranslateError::ShutDown => sentence(code, &error),
+        };
+        Self::new(code, message)
     }
 }
 
@@ -360,6 +374,32 @@ mod tests {
         assert!(shown.starts_with("could not write "), "{shown}");
         assert!(shown.contains("link-identity.json"), "{shown}");
         assert!(shown.ends_with("denied"), "{shown}");
+    }
+
+    /// Where the system refused the translator, its reason is in the
+    /// sentence, as the window has nothing else to show.
+    #[test]
+    fn a_translator_failure_shows_the_reason_the_system_gave() {
+        use isthmus_translate::{StartError, VaultError};
+        let shown = |error: TranslateError| CtlError::from_translate(error).to_string();
+        assert_eq!(
+            shown(TranslateError::Vault {
+                source: VaultError::Unavailable
+            }),
+            "the system could not keep the API key: this system has no key store Isthmus knows"
+        );
+        assert_eq!(
+            shown(StartError::TimedOut.into()),
+            "lg up did not start the gateway: it took too long"
+        );
+        assert_eq!(
+            shown(StartError::from(io_error()).into()),
+            "lg up did not start the gateway: denied"
+        );
+        assert_eq!(
+            shown(StartError::NoProgram.into()),
+            "the lg command was not found"
+        );
     }
 
     /// The log gets the whole chain, so a developer sees why a file could

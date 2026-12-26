@@ -20,8 +20,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use snafu::Snafu;
 
-use crate::error::Error;
 use crate::request::{Key, base_address, origin};
 
 /// Where the gateway listens until told otherwise.
@@ -112,6 +112,16 @@ pub struct Liftgate {
     /// The program, for starting a stopped gateway. `None` when only its
     /// state was found.
     pub program: Option<PathBuf>,
+}
+
+impl Liftgate {
+    /// Starts this computer's stopped gateway with `lg up`. Blocking.
+    pub fn start(&self) -> Result<(), StartError> {
+        if self.remote {
+            return Err(StartError::Remote);
+        }
+        start(self.program.as_deref().ok_or(StartError::NoProgram)?)
+    }
 }
 
 /// Looks for Liftgate. `None` when neither its program nor its state is
@@ -224,14 +234,37 @@ fn read_bounded(path: &Path) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Why `lg up` did not get the gateway running.
+#[derive(Debug, Snafu)]
+pub enum StartError {
+    /// Only this computer's own gateway can be started from here.
+    #[snafu(display("the gateway runs on another computer"))]
+    Remote,
+
+    /// Liftgate's state is here and its program is not.
+    #[snafu(display("the lg command was not found"))]
+    NoProgram,
+
+    /// The program could not be run or waited for.
+    #[snafu(transparent)]
+    Run { source: std::io::Error },
+
+    /// It ran and said that it failed.
+    #[snafu(display("{status}"))]
+    Exited { status: std::process::ExitStatus },
+
+    /// It was still running when the wait ran out, and was ended.
+    #[snafu(display("it took too long"))]
+    TimedOut,
+}
+
 /// Runs `lg up` and waits for it. It leaves the gateway running on its own,
 /// so nothing here owns it afterwards.
-pub fn start(program: &Path) -> Result<(), Error> {
+pub fn start(program: &Path) -> Result<(), StartError> {
     start_within(program, START_TIMEOUT)
 }
 
-fn start_within(program: &Path, timeout: Duration) -> Result<(), Error> {
-    let failed = |reason: String| Error::LiftgateStart { reason };
+fn start_within(program: &Path, timeout: Duration) -> Result<(), StartError> {
     let mut command = Command::new(program);
     // No pipes: the gateway it leaves behind would hold them open.
     command
@@ -240,21 +273,21 @@ fn start_within(program: &Path, timeout: Duration) -> Result<(), Error> {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     crate::platform::without_window(&mut command);
-    let mut child = command.spawn().map_err(|error| failed(error.to_string()))?;
+    let mut child = command.spawn()?;
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(status)) => return Err(failed(status.to_string())),
+            Ok(Some(status)) => return Err(StartError::Exited { status }),
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(failed("it took too long".into()));
+                return Err(StartError::TimedOut);
             }
-            Err(error) => return Err(failed(error.to_string())),
+            Err(source) => return Err(StartError::Run { source }),
         }
     }
 }

@@ -11,9 +11,9 @@ use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
 };
 
-use super::{App, Keystroke};
+use super::{App, Keystroke, PressError};
 use crate::request::Key;
-use crate::service::Vault;
+use crate::vault::{Vault, VaultError};
 
 /// Whether this system has a translator.
 pub const SUPPORTED: bool = true;
@@ -77,18 +77,19 @@ fn item(more: &[(&CFString, &CFType)]) -> CFRetained<CFDictionary<CFString, CFTy
     CFDictionary::from_slices(&keys, &values)
 }
 
-/// The system's sentence for `status`.
-fn sentence(status: OsStatus) -> String {
+/// `status` as a failure, with the system's sentence for it.
+fn failure(status: OsStatus) -> VaultError {
     // SAFETY: any status is allowed; the string is returned retained.
     let text = unsafe {
         NonNull::new(SecCopyErrorMessageString(status, std::ptr::null()).cast_mut())
             .map(|text| CFRetained::from_raw(text))
     };
-    text.map_or_else(|| format!("status {status}"), |text| text.to_string())
+    let message = text.map_or_else(|| format!("status {status}"), |text| text.to_string());
+    VaultError::Keychain { status, message }
 }
 
 impl Vault for SystemVault {
-    fn load(&self) -> Result<Option<Key>, String> {
+    fn load(&self) -> Result<Option<Key>, VaultError> {
         // SAFETY: a constant string.
         let query = item(&[(unsafe { kSecReturnData }, CFBoolean::new(true).as_ref())]);
         let mut found: *const CFType = std::ptr::null();
@@ -103,11 +104,11 @@ impl Vault for SystemVault {
                 .and_then(|data| String::from_utf8(data.to_vec()).ok())
                 .and_then(|text| Key::new(&text))),
             NOT_FOUND => Ok(None),
-            status => Err(sentence(status)),
+            status => Err(failure(status)),
         }
     }
 
-    fn save(&self, key: &Key) -> Result<(), String> {
+    fn save(&self, key: &Key) -> Result<(), VaultError> {
         let data = CFData::from_bytes(key.expose().as_bytes());
         // SAFETY: a constant string.
         let value: (&CFString, &CFType) = (unsafe { kSecValueData }, data.as_ref());
@@ -120,15 +121,15 @@ impl Vault for SystemVault {
         }
         match status {
             SUCCESS => Ok(()),
-            status => Err(sentence(status)),
+            status => Err(failure(status)),
         }
     }
 
-    fn forget(&self) -> Result<(), String> {
+    fn forget(&self) -> Result<(), VaultError> {
         // SAFETY: a valid query.
         match unsafe { SecItemDelete(item(&[]).as_opaque()) } {
             SUCCESS | NOT_FOUND => Ok(()),
-            status => Err(sentence(status)),
+            status => Err(failure(status)),
         }
     }
 }
@@ -167,9 +168,9 @@ fn key_for(source: Option<&CGEventSource>, letter: u8, usual: u16) -> u16 {
 /// Posts ⌘C or ⌘V. The flags are set whole, so the shortcut's own keys,
 /// still held down, do not turn it into another chord, and the events carry
 /// Isthmus's tag, so its own tap leaves them alone.
-pub(super) fn press(keystroke: Keystroke) -> Result<(), String> {
+pub(super) fn press(keystroke: Keystroke) -> Result<(), PressError> {
     if !objc2_core_graphics::CGPreflightPostEventAccess() {
-        return Err("Accessibility is not granted".into());
+        return Err(PressError::NoAccessibility);
     }
     let source = CGEventSource::new(CGEventSourceStateID::Private);
     let keycode = match keystroke {
@@ -178,7 +179,7 @@ pub(super) fn press(keystroke: Keystroke) -> Result<(), String> {
     };
     for down in [true, false] {
         let event = CGEvent::new_keyboard_event(source.as_deref(), keycode, down)
-            .ok_or("macOS made no event")?;
+            .ok_or(PressError::NoEvent)?;
         CGEvent::set_flags(Some(&event), CGEventFlags::MaskCommand);
         CGEvent::set_integer_value_field(
             Some(&event),

@@ -29,9 +29,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::BOOL;
 
-use super::{App, Keystroke};
+use super::{App, Keystroke, PressError};
 use crate::request::Key;
-use crate::service::Vault;
+use crate::vault::{Vault, VaultError};
 
 /// Whether this system has a translator.
 pub const SUPPORTED: bool = true;
@@ -48,15 +48,16 @@ fn wide(text: &str) -> Vec<u16> {
 pub struct SystemVault;
 
 /// The last call's failure: `None` when there was no such credential.
-fn failure() -> Option<String> {
+fn failure() -> Option<VaultError> {
     // SAFETY: reads this thread's last error.
     let code = unsafe { GetLastError() };
-    (code != ERROR_NOT_FOUND)
-        .then(|| std::io::Error::from_raw_os_error(code.cast_signed()).to_string())
+    (code != ERROR_NOT_FOUND).then(|| VaultError::Credential {
+        source: std::io::Error::from_raw_os_error(code.cast_signed()),
+    })
 }
 
 impl Vault for SystemVault {
-    fn load(&self) -> Result<Option<Key>, String> {
+    fn load(&self) -> Result<Option<Key>, VaultError> {
         let target = wide(TARGET);
         let mut found: *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: a NUL-terminated name and a valid out pointer.
@@ -81,11 +82,11 @@ impl Vault for SystemVault {
             .and_then(|text| Key::new(&text)))
     }
 
-    fn save(&self, key: &Key) -> Result<(), String> {
+    fn save(&self, key: &Key) -> Result<(), VaultError> {
         let mut target = wide(TARGET);
         let mut user = wide("api-key");
         let mut blob = key.expose().as_bytes().to_vec();
-        let size = u32::try_from(blob.len()).map_err(|_| "the key is too long")?;
+        let size = u32::try_from(blob.len()).map_err(|_| VaultError::TooLong)?;
         let credential = CREDENTIALW {
             Flags: 0,
             Type: CRED_TYPE_GENERIC,
@@ -105,12 +106,12 @@ impl Vault for SystemVault {
         };
         // SAFETY: every pointer is valid for the call, which copies them.
         if unsafe { CredWriteW(&credential, 0) } == 0 {
-            return Err(std::io::Error::last_os_error().to_string());
+            return Err(std::io::Error::last_os_error().into());
         }
         Ok(())
     }
 
-    fn forget(&self) -> Result<(), String> {
+    fn forget(&self) -> Result<(), VaultError> {
         let target = wide(TARGET);
         // SAFETY: a NUL-terminated name.
         if unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
@@ -184,9 +185,9 @@ fn chord(main: VIRTUAL_KEY, control_held: bool, stuck: &[VIRTUAL_KEY]) -> Vec<IN
 /// Presses Ctrl+Insert or Ctrl+V. Not Ctrl+C: in a terminal without a
 /// selection that interrupts the running command, while Ctrl+Insert only
 /// ever copies.
-pub(super) fn press(keystroke: Keystroke) -> Result<(), String> {
+pub(super) fn press(keystroke: Keystroke) -> Result<(), PressError> {
     if front_is_out_of_reach() {
-        return Err("the app in front runs as administrator".into());
+        return Err(PressError::Elevated);
     }
     let deadline = Instant::now() + RELEASE;
     while IN_THE_WAY.into_iter().any(held) && Instant::now() < deadline {
@@ -205,7 +206,7 @@ pub(super) fn press(keystroke: Keystroke) -> Result<(), String> {
     if sent == count {
         Ok(())
     } else {
-        Err("Windows did not deliver the keys to this app".into())
+        Err(PressError::NotDelivered)
     }
 }
 

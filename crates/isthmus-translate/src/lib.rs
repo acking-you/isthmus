@@ -23,6 +23,7 @@ pub mod liftgate;
 mod platform;
 mod service;
 pub mod settings;
+mod vault;
 
 pub use isthmus_language as language;
 pub use isthmus_responses as request;
@@ -30,7 +31,11 @@ pub use isthmus_translate_shortcut as shortcut;
 
 pub use crate::error::Error;
 pub use crate::language::{Direction, Language};
-pub use crate::platform::{App, Keystroke, SUPPORTED, SystemVault, press, running_apps};
+pub use crate::liftgate::StartError;
+pub use crate::platform::{
+    App, Keystroke, PressError, SUPPORTED, SystemVault, press, running_apps,
+};
 pub use crate::request::Request;
-pub use crate::service::{TranslateOptions, TranslateService, TranslateStatus, Translation, Vault};
+pub use crate::service::{TranslateOptions, TranslateService, TranslateStatus, Translation};
 pub use crate::settings::TranslateSettings;
+pub use crate::vault::{Vault, VaultError};

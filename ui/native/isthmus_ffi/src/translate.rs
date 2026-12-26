@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use isthmus_clipboard::borrow::{Borrowed, COPY_PATIENCE, PASTE_PATIENCE};
 use isthmus_clipboard::{Access, Contents, Error as ClipboardError, Pasteboard};
+use isthmus_core::Causes;
 use isthmus_translate::liftgate::Environment;
 use isthmus_translate::{Keystroke, SystemVault, TranslateOptions, TranslateService, apps};
 use serde::Serialize;
@@ -95,7 +96,9 @@ pub(crate) fn replace(lent: &Borrowed<'_>, text: &str) -> Result<bool, CtlError>
 
 fn press(keystroke: Keystroke) -> bool {
     isthmus_translate::press(keystroke)
-        .inspect_err(|error| tracing::warn!(%error, "the translator's keys were not pressed"))
+        .inspect_err(
+            |error| tracing::warn!(error = %Causes(error), "the translator's keys were not pressed"),
+        )
         .is_ok()
 }
 

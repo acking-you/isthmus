@@ -22,7 +22,7 @@ use isthmus_link::store::PeerOs;
 use isthmus_link::{DeviceId, Error as LinkError, LinkStatus};
 use isthmus_translate::liftgate::Environment;
 use isthmus_translate::request::Key;
-use isthmus_translate::{TranslateOptions, TranslateService, Vault};
+use isthmus_translate::{TranslateOptions, TranslateService, Vault, VaultError};
 use parking_lot::Mutex;
 
 use crate::error::CtlError;
@@ -356,16 +356,16 @@ impl Awake for FakeAwake {
 struct FakeVault(Mutex<Option<Key>>);
 
 impl Vault for FakeVault {
-    fn load(&self) -> Result<Option<Key>, String> {
+    fn load(&self) -> Result<Option<Key>, VaultError> {
         Ok(self.0.lock().clone())
     }
 
-    fn save(&self, key: &Key) -> Result<(), String> {
+    fn save(&self, key: &Key) -> Result<(), VaultError> {
         *self.0.lock() = Some(key.clone());
         Ok(())
     }
 
-    fn forget(&self) -> Result<(), String> {
+    fn forget(&self) -> Result<(), VaultError> {
         *self.0.lock() = None;
         Ok(())
     }

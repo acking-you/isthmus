@@ -2,7 +2,10 @@
 
 use snafu::Snafu;
 
+use crate::liftgate::StartError;
+use crate::platform::PressError;
 use crate::settings::Invalid;
+use crate::vault::VaultError;
 
 /// What went wrong, by the step that failed.
 #[derive(Debug, Snafu)]
@@ -25,8 +28,8 @@ pub enum Error {
     InvalidShortcut,
 
     /// The Keychain or the Credential Manager refused.
-    #[snafu(display("the system could not keep the API key: {reason}"))]
-    Vault { reason: String },
+    #[snafu(display("the system could not keep the API key"))]
+    Vault { source: VaultError },
 
     /// There is nothing to translate.
     #[snafu(display("there is no text to translate"))]
@@ -41,16 +44,28 @@ pub enum Error {
     LiftgateMissing,
 
     /// `lg up` did not get the gateway running.
-    #[snafu(display("lg up did not start the gateway: {reason}"))]
-    LiftgateStart { reason: String },
+    #[snafu(display("lg up did not start the gateway"))]
+    LiftgateStart { source: StartError },
 
     /// The system refused to press the keys for a copy or a paste.
-    #[snafu(display("the system did not press the keys: {reason}"))]
-    Press { reason: String },
+    #[snafu(display("the system did not press the keys"))]
+    Press { source: PressError },
 
     /// The app is quitting.
     #[snafu(display("Isthmus is quitting"))]
     ShutDown,
+}
+
+impl From<StartError> for Error {
+    fn from(source: StartError) -> Self {
+        match source {
+            StartError::NoProgram => Error::LiftgateMissing,
+            StartError::Remote
+            | StartError::Run { .. }
+            | StartError::Exited { .. }
+            | StartError::TimedOut => Error::LiftgateStart { source },
+        }
+    }
 }
 
 impl From<Invalid> for Error {

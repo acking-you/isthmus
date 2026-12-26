@@ -2,9 +2,9 @@
 
 use std::process::Command;
 
-use super::{App, Keystroke};
+use super::{App, Keystroke, PressError};
 use crate::request::Key;
-use crate::service::Vault;
+use crate::vault::{Vault, VaultError};
 
 /// Whether this system has a translator.
 pub const SUPPORTED: bool = false;
@@ -13,24 +13,22 @@ pub const SUPPORTED: bool = false;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemVault;
 
-const NONE: &str = "this system has no key store Isthmus knows";
-
 impl Vault for SystemVault {
-    fn load(&self) -> Result<Option<Key>, String> {
+    fn load(&self) -> Result<Option<Key>, VaultError> {
         Ok(None)
     }
 
-    fn save(&self, _: &Key) -> Result<(), String> {
-        Err(NONE.into())
+    fn save(&self, _: &Key) -> Result<(), VaultError> {
+        Err(VaultError::Unavailable)
     }
 
-    fn forget(&self) -> Result<(), String> {
+    fn forget(&self) -> Result<(), VaultError> {
         Ok(())
     }
 }
 
-pub(super) fn press(_: Keystroke) -> Result<(), String> {
-    Err("not available on this system".into())
+pub(super) fn press(_: Keystroke) -> Result<(), PressError> {
+    Err(PressError::Unavailable)
 }
 
 pub(super) fn running_apps() -> Vec<App> {

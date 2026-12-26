@@ -1,30 +1,20 @@
 //! The translator as the app uses it: its choices, its key, and one text at
 //! a time turned into a request.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use isthmus_core::Causes;
 use parking_lot::Mutex;
 use serde::Serialize;
+use snafu::ResultExt;
 
-use crate::error::Error;
+use crate::error::{Error, VaultSnafu};
 use crate::language::{Direction, Language, direction};
 use crate::liftgate::{self, Environment, Liftgate};
 use crate::request::{Endpoint, Key, Request, origin};
 use crate::settings::{self, Provider, SETTINGS_FILE, TranslateSettings};
-
-/// Where the API key is kept: the macOS Keychain, the Windows Credential
-/// Manager, or a test's memory. The error is the system's own sentence.
-pub trait Vault: Send + Sync {
-    /// The key, or `None` when none is saved.
-    fn load(&self) -> Result<Option<Key>, String>;
-
-    /// Saves `key`, replacing the one before it.
-    fn save(&self, key: &Key) -> Result<(), String>;
-
-    /// Forgets the key. Forgetting none is fine.
-    fn forget(&self) -> Result<(), String>;
-}
+use crate::vault::{Vault, VaultError};
 
 /// Called after anything the window shows has changed.
 pub type ChangeSink = Arc<dyn Fn() + Send + Sync>;
@@ -123,7 +113,7 @@ struct State {
     settings: TranslateSettings,
     /// What the vault said last; `None` until it is first asked, since
     /// asking may raise a system prompt.
-    key_saved: Option<Result<bool, String>>,
+    key_saved: Option<Result<bool, VaultError>>,
     stopped: bool,
 }
 
@@ -157,8 +147,9 @@ impl TranslateService {
         let mut state = self.state.lock();
         let key = state
             .key_saved
-            .get_or_insert_with(|| self.vault.load().map(|key| key.is_some()))
-            .clone();
+            .get_or_insert_with(|| self.vault.load().map(|key| key.is_some()));
+        let key_saved = matches!(key, Ok(true));
+        let key_error = key.as_ref().err().map(|error| Causes(error).to_string());
         let settings = state.settings.clone();
         drop(state);
         let kept_by = settings
@@ -178,8 +169,8 @@ impl TranslateService {
             kept_by,
             code_editors: self.code_editors.clone(),
             liftgate: liftgate::find(&self.environment).as_ref().map(Into::into),
-            key_saved: matches!(key, Ok(true)),
-            key_error: key.err(),
+            key_saved,
+            key_error,
             settings,
         }
     }
@@ -229,9 +220,7 @@ impl TranslateService {
                         // There is no server for it to belong to yet.
                         return Err(Error::InvalidAddress);
                     }
-                    self.vault
-                        .save(&key)
-                        .map_err(|reason| Error::Vault { reason })?;
+                    self.vault.save(&key).context(VaultSnafu)?;
                     state.key_saved = Some(Ok(true));
                 }
                 None => self.forget_key(&mut state)?,
@@ -242,9 +231,7 @@ impl TranslateService {
     }
 
     fn forget_key(&self, state: &mut State) -> Result<(), Error> {
-        self.vault
-            .forget()
-            .map_err(|reason| Error::Vault { reason })?;
+        self.vault.forget().context(VaultSnafu)?;
         state.key_saved = Some(Ok(false));
         Ok(())
     }
@@ -287,13 +274,7 @@ impl TranslateService {
     /// Starts this computer's stopped gateway with `lg up`. Blocking.
     pub fn start_liftgate(&self) -> Result<(), Error> {
         let found = liftgate::find(&self.environment).ok_or(Error::LiftgateMissing)?;
-        if found.remote {
-            return Err(Error::LiftgateStart {
-                reason: "the gateway runs on another computer".into(),
-            });
-        }
-        let program: &Path = found.program.as_deref().ok_or(Error::LiftgateMissing)?;
-        liftgate::start(program)
+        Ok(found.start()?)
     }
 
     /// Changes nothing more, for the quit.
@@ -329,10 +310,7 @@ impl TranslateService {
                 if custom.url.is_empty() {
                     return Err(Error::NoService);
                 }
-                let key = self
-                    .vault
-                    .load()
-                    .map_err(|reason| Error::Vault { reason })?;
+                let key = self.vault.load().context(VaultSnafu)?;
                 let endpoint = Endpoint {
                     base: custom.url.clone(),
                     key,
@@ -372,9 +350,9 @@ mod tests {
     }
 
     impl FakeVault {
-        fn check(&self) -> Result<(), String> {
+        fn check(&self) -> Result<(), VaultError> {
             if self.refuse.load(Ordering::SeqCst) {
-                Err("locked".into())
+                Err(VaultError::Unavailable)
             } else {
                 Ok(())
             }
@@ -386,18 +364,18 @@ mod tests {
     }
 
     impl Vault for Arc<FakeVault> {
-        fn load(&self) -> Result<Option<Key>, String> {
+        fn load(&self) -> Result<Option<Key>, VaultError> {
             self.check()?;
             Ok(self.key.lock().clone())
         }
 
-        fn save(&self, key: &Key) -> Result<(), String> {
+        fn save(&self, key: &Key) -> Result<(), VaultError> {
             self.check()?;
             *self.key.lock() = Some(key.clone());
             Ok(())
         }
 
-        fn forget(&self) -> Result<(), String> {
+        fn forget(&self) -> Result<(), VaultError> {
             self.check()?;
             *self.key.lock() = None;
             Ok(())
