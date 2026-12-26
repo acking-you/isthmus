@@ -15,8 +15,8 @@ use tracing::warn;
 use super::{Answer, Proxy, TapCore};
 use crate::actions::Submitted;
 use crate::event::{
-    Disposition, apply_writes, disposition, is_side_button, key_phase, monotonic_ns, profile_of,
-    read_scroll, scroll_writes, sender_of,
+    Disposition, apply_writes, disposition, is_side_button, key_phase, monotonic_ns, read_scroll,
+    scroll_writes, sender_of,
 };
 use crate::synth::{self, field};
 
@@ -167,7 +167,7 @@ impl TapCore {
         }
         let scroll = read_scroll(event);
         let cx = MouseContext {
-            profile: profile_of(snapshot, scroll.sender),
+            profile: snapshot.profile_of(scroll.sender),
             app: snapshot.app,
             hid_profile: snapshot.hid_profile,
             drag_scroll: snapshot.drag_scroll,
@@ -216,7 +216,7 @@ impl TapCore {
             flags: Flags(CGEvent::flags(Some(event)).0),
         };
         let cx = MouseContext {
-            profile: profile_of(snapshot, sender_of(event)),
+            profile: snapshot.profile_of(sender_of(event)),
             app: snapshot.app,
             hid_profile: snapshot.hid_profile,
             drag_scroll: snapshot.drag_scroll,
@@ -244,7 +244,7 @@ impl TapCore {
     ) -> Answer {
         let point = CGEvent::location(Some(event));
         let cx = MouseContext {
-            profile: profile_of(snapshot, sender_of(event)),
+            profile: snapshot.profile_of(sender_of(event)),
             app: snapshot.app,
             hid_profile: snapshot.hid_profile,
             drag_scroll: snapshot.drag_scroll,

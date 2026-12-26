@@ -141,6 +141,7 @@ impl KeyboardEngine {
     /// A mouse button went down or the wheel turned: a Win or Shift press is
     /// then no longer a tap (Shift+click selects, Shift+wheel scrolls
     /// sideways).
+    #[inline]
     pub fn note_pointer_activity(&mut self) {
         self.win_tap_since = None;
         self.shift_tap_since = None;
@@ -163,6 +164,7 @@ impl KeyboardEngine {
     }
 
     /// Whether a session is open that [`Self::tick`] must watch.
+    #[inline]
     pub fn needs_ticks(&self) -> bool {
         self.switcher.is_some()
     }

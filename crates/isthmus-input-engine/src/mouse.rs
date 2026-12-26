@@ -132,6 +132,7 @@ impl MouseEngine {
     }
 
     /// Whether a middle press is held, so the tap must tick.
+    #[inline]
     pub fn drag_active(&self) -> bool {
         self.drag.active()
     }

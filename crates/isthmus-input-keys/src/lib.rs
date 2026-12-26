@@ -171,11 +171,13 @@ pub mod kc {
     }
 
     /// Is `code` an arrow key? Hardware arrow events carry `Fn | NumericPad`.
+    #[inline]
     pub const fn is_arrow(code: KeyCode) -> bool {
         matches!(code, LEFT | RIGHT | DOWN | UP)
     }
 
     /// Is `code` one of the navigation keys that hardware sends with `Fn`?
+    #[inline]
     pub const fn is_fn_navigation(code: KeyCode) -> bool {
         matches!(
             code,
@@ -184,6 +186,7 @@ pub mod kc {
     }
 
     /// Is `code` an F-key?
+    #[inline]
     pub const fn is_function_key(code: KeyCode) -> bool {
         let mut i = 0;
         while i < F_KEYS.len() {
@@ -228,24 +231,29 @@ impl Flags {
     /// Every device-dependent side bit.
     pub const DEVICE_SIDES: Flags = Flags(0x0000_207F);
 
+    #[inline]
     pub const fn contains(self, other: Flags) -> bool {
         self.0 & other.0 == other.0
     }
 
+    #[inline]
     pub const fn intersects(self, other: Flags) -> bool {
         self.0 & other.0 != 0
     }
 
+    #[inline]
     pub const fn union(self, other: Flags) -> Flags {
         Flags(self.0 | other.0)
     }
 
+    #[inline]
     pub const fn without(self, other: Flags) -> Flags {
         Flags(self.0 & !other.0)
     }
 
     /// The bits that are neither modifiers nor side bits (Fn, NumericPad,
     /// CapsLock, NonCoalesced, ...), which a rewrite keeps.
+    #[inline]
     pub const fn non_modifier_bits(self) -> Flags {
         self.without(Self::MODIFIERS).without(Self::DEVICE_SIDES)
     }

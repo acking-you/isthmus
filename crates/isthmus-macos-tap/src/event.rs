@@ -1,9 +1,8 @@
 //! Reading a `CGEvent` into the engine's terms and writing its answer
 //! back: key phases, wheel fields, the sender, and the clock both use.
 
-use isthmus_input_engine::{Fate, KeyPhase, ScrollEvent, TapSnapshot};
+use isthmus_input_engine::{Fate, KeyPhase, ScrollEvent};
 use isthmus_input_keys::{Flags, KeyCode, kc};
-use isthmus_input_settings::MouseProfile;
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventSource, CGEventSourceStateID, CGEventType,
 };
@@ -124,15 +123,6 @@ pub(crate) fn read_scroll(event: &CGEvent) -> ScrollEvent {
         sender: sender_of(event),
         flags: Flags(CGEvent::flags(Some(event)).0),
     }
-}
-
-/// The profile of the mouse that sent an event, or the defaults for a
-/// sender the snapshot does not know.
-pub(crate) fn profile_of(snapshot: &TapSnapshot, sender: u64) -> &MouseProfile {
-    snapshot
-        .mouse_by_sender
-        .get(&sender)
-        .unwrap_or(&snapshot.mouse_default)
 }
 
 /// Nanoseconds since boot, not counting sleep: the clock for both key
@@ -265,21 +255,6 @@ mod tests {
         assert!(is_side_button(4));
         assert!(!is_side_button(2));
         assert!(!is_side_button(5));
-    }
-
-    /// A wheel event from an unknown sender gets the default profile, a
-    /// known one its own.
-    #[test]
-    fn unknown_senders_get_the_default_mouse_profile() {
-        let mut snapshot = TapSnapshot {
-            mouse_default: MouseProfile::MAC,
-            ..TapSnapshot::default()
-        };
-        snapshot
-            .mouse_by_sender
-            .insert(0x1_0000_6091, MouseProfile::WINDOWS);
-        assert_eq!(*profile_of(&snapshot, 0x1_0000_6091), MouseProfile::WINDOWS);
-        assert_eq!(*profile_of(&snapshot, 7), MouseProfile::MAC);
     }
 
     /// The clock moves forward and is in nanoseconds since boot.

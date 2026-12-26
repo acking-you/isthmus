@@ -59,6 +59,17 @@ impl Default for TapSnapshot {
     }
 }
 
+impl TapSnapshot {
+    /// The profile of the mouse that sent an event, or the defaults for a
+    /// sender the snapshot does not know.
+    #[inline]
+    pub fn profile_of(&self, sender: u64) -> &MouseProfile {
+        self.mouse_by_sender
+            .get(&sender)
+            .unwrap_or(&self.mouse_default)
+    }
+}
+
 /// The tap's view of everything: what to translate, for which app, and
 /// each mouse's profile by the service that sends its events.
 pub fn build_snapshot(
@@ -190,5 +201,20 @@ mod tests {
         assert!(!snapshot(true, &settings, &keyboard).keyboard);
         let off = snapshot(false, &settings, &keyboard);
         assert!(!off.mouse && !off.keyboard);
+    }
+
+    /// A wheel event from an unknown sender gets the default profile, a
+    /// known one its own.
+    #[test]
+    fn unknown_senders_get_the_default_mouse_profile() {
+        let mut snapshot = TapSnapshot {
+            mouse_default: MouseProfile::MAC,
+            ..TapSnapshot::default()
+        };
+        snapshot
+            .mouse_by_sender
+            .insert(0x1_0000_6091, MouseProfile::WINDOWS);
+        assert_eq!(*snapshot.profile_of(0x1_0000_6091), MouseProfile::WINDOWS);
+        assert_eq!(*snapshot.profile_of(7), MouseProfile::MAC);
     }
 }
