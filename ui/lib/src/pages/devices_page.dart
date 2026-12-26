@@ -9,10 +9,10 @@ import 'package:flutter/services.dart'
         MissingPluginException;
 import 'package:material_ui/material_ui.dart';
 import 'package:isthmus_ui/l10n/app_localizations.dart';
-import 'package:isthmus_ui/src/common/app_toast.dart';
+import 'package:isthmus_ui/src/widgets/app_toast.dart';
 import 'package:isthmus_ui/src/common/format_bytes.dart';
 import 'package:isthmus_ui/src/common/l10n_extension.dart';
-import 'package:isthmus_ui/src/common/local_files.dart';
+import 'package:isthmus_ui/src/desktop/local_files.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/shell/page_frame.dart';

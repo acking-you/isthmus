@@ -12,7 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:isthmus_ui/src/translate/popup_app.dart';
 import 'package:isthmus_ui/src/translate/popup_host.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../test/fake_isthmus_api.dart';

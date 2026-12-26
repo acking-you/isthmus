@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:isthmus_ui/src/common/l10n_extension.dart';
-import 'package:isthmus_ui/src/shell/app_prefs.dart';
+import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/state/app_store.dart';
 import 'package:isthmus_ui/src/theme/app_icons.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';

@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/src/app.dart';
 import 'package:isthmus_ui/src/ffi/models.dart';
-import 'package:isthmus_ui/src/shell/app_prefs.dart';
+import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';
 import 'package:material_ui/material_ui.dart';

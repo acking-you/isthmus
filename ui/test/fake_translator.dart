@@ -4,7 +4,7 @@ import 'package:isthmus_ui/src/ffi/models.dart';
 import 'package:isthmus_ui/src/translate/popup_host.dart';
 import 'package:isthmus_ui/src/translate/translate_client.dart';
 import 'package:isthmus_ui/src/translate/translator_runner.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 
 /// A translation service in memory. Each request's answer is written by the
 /// test, so it can stop anywhere.

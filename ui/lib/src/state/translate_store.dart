@@ -5,7 +5,7 @@ import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/state/app_store.dart' show StoreAction;
 import 'package:isthmus_ui/src/translate/translate_client.dart';
 import 'package:isthmus_ui/src/translate/translator_runner.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 
 /// Whether the gateway answers.
 enum GatewayState { unknown, running, stopped, starting }

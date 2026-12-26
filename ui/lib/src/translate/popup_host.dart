@@ -7,7 +7,7 @@ import 'dart:async';
 import 'dart:ui' show Locale;
 
 import 'package:flutter/services.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 
 /// The argument the runners start the popup's engine with.
 const translatorPopupArgument = '--translator-popup';

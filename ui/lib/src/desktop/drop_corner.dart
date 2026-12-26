@@ -4,8 +4,8 @@ import 'dart:io' show File;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:isthmus_ui/l10n/app_localizations.dart';
-import 'package:isthmus_ui/src/common/drop_artwork.dart';
-import 'package:isthmus_ui/src/shell/app_prefs.dart';
+import 'package:isthmus_ui/src/desktop/drop_artwork.dart';
+import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/state/link_store.dart';
 
 /// Native drop targets keep working without a Flutter frame. Configure them

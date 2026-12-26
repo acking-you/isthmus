@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/translate/popup_host.dart';
 import 'package:isthmus_ui/src/translate/translate_client.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 
 enum PopupPhase {
   /// Out of sight, holding no text.

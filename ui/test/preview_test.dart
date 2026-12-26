@@ -20,7 +20,7 @@ import 'package:flutter/widgets.dart'
     show Image, RepaintBoundary, Scrollable, SizedBox, precacheImage;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/l10n/app_localizations.dart';
-import 'package:isthmus_ui/src/common/drop_artwork.dart';
+import 'package:isthmus_ui/src/desktop/drop_artwork.dart';
 import 'package:isthmus_ui/src/ffi/models.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/translate/popup_app.dart';

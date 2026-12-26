@@ -2,7 +2,7 @@ import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:isthmus_ui/src/common/locale_controller.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The user's choices about the app itself, including the language,

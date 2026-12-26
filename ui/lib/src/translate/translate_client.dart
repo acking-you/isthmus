@@ -9,7 +9,7 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:isthmus_ui/src/ffi/models.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 
 enum TranslateFailureKind {
   /// No service is set up.
