@@ -11,6 +11,8 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
+pub use isthmus_pasteboard::{Format, MAX_SAVED, Saved};
+
 use crate::{Access, Contents, Error, Pasteboard};
 
 /// How long an app gets to act on the copy keys. Nothing selected means
@@ -24,30 +26,7 @@ pub const PASTE_PATIENCE: Duration = Duration::from_secs(1);
 /// How long after [`COPY_PATIENCE`] a slow app's copy is still undone.
 pub const LATE_PATIENCE: Duration = Duration::from_millis(1500);
 
-/// The most kept of a clipboard while it is borrowed. A screenshot of a
-/// large screen comes in two or three formats of tens of megabytes each.
-pub const MAX_SAVED: usize = 256 * 1024 * 1024;
-
 const LOOK: Duration = Duration::from_millis(10);
-
-/// How one representation of an item is named: by text on a Mac, by number
-/// on Windows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Format {
-    Named(String),
-    Numbered(u32),
-}
-
-/// Everything a clipboard held: its items, each in every format it came in.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct Saved(pub Vec<Vec<(Format, Vec<u8>)>>);
-
-impl std::fmt::Debug for Saved {
-    /// Never the contents: they are the user's.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Saved({} items)", self.0.len())
-    }
-}
 
 /// The clipboard while it is lent to the translator.
 pub struct Borrowed<'a> {

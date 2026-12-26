@@ -24,7 +24,6 @@
 //! touches the real one.
 
 pub mod borrow;
-mod platform;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -33,135 +32,12 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use crate::borrow::{Borrowed, Late, Saved};
+pub use isthmus_pasteboard::{Access, Contents, Error, MAX_TEXT, Pasteboard, SystemPasteboard};
 
-/// The most text shared at once, in UTF-8 bytes: a long log, not a file.
-pub const MAX_TEXT: usize = 4 * 1024 * 1024;
+use crate::borrow::{Borrowed, Late};
 
 /// How often the watcher looks at the counter.
 pub const POLL: Duration = Duration::from_millis(250);
-
-/// What the clipboard holds, as far as sharing goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Contents {
-    /// Plain text anyone may see.
-    Text(String),
-    /// Something marked not to be recorded or synced (a password).
-    Concealed,
-    /// No text, or more than [`MAX_TEXT`].
-    Other,
-}
-
-/// Whether this app may read the clipboard without asking.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Access {
-    /// It may: Windows always, a Mac once the user chose "always allow".
-    Allowed,
-    /// macOS would ask the user on each read.
-    Ask,
-    /// The user chose "always deny" on this Mac.
-    Denied,
-}
-
-/// Why the clipboard could not be read or written.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error(pub String);
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Error {}
-
-/// The system clipboard, behind a trait so the tests touch no real one.
-pub trait Pasteboard: Send + Sync {
-    /// A number that changes whenever anything is copied; `None` where the
-    /// system has none.
-    fn change_count(&self) -> Option<u64>;
-
-    /// Whether this app may read it without asking.
-    fn access(&self) -> Access;
-
-    /// What it holds now. On a Mac without [`Access::Allowed`] this raises
-    /// the system's prompt.
-    fn read(&self) -> Result<Contents, Error>;
-
-    /// Puts `text` on it, replacing what was there.
-    fn write(&self, text: &str) -> Result<(), Error>;
-
-    /// Everything on it, to be put back with [`Pasteboard::restore`]. An
-    /// error when it cannot be kept, or is more than
-    /// [`borrow::MAX_SAVED`].
-    fn save(&self) -> Result<Saved, Error>;
-
-    /// Puts back what [`Pasteboard::save`] kept.
-    fn restore(&self, saved: &Saved) -> Result<(), Error>;
-
-    /// [`Pasteboard::write`], with the marks that ask clipboard managers,
-    /// and this crate's watcher, not to record or sync it.
-    fn write_passing(&self, text: &str) -> Result<(), Error>;
-
-    /// Whether what was just copied is the whole line a code editor copies
-    /// when nothing is selected.
-    fn holds_an_unselected_line(&self) -> bool;
-}
-
-/// This build's operating system's clipboard.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SystemPasteboard;
-
-impl SystemPasteboard {
-    /// Whether this system's clipboard can be shared at all.
-    pub fn supported() -> bool {
-        platform::SUPPORTED
-    }
-}
-
-impl Pasteboard for SystemPasteboard {
-    fn change_count(&self) -> Option<u64> {
-        platform::change_count()
-    }
-
-    fn access(&self) -> Access {
-        platform::access()
-    }
-
-    fn read(&self) -> Result<Contents, Error> {
-        platform::read()
-    }
-
-    fn write(&self, text: &str) -> Result<(), Error> {
-        platform::write(text)
-    }
-
-    fn save(&self) -> Result<Saved, Error> {
-        platform::save()
-    }
-
-    fn restore(&self, saved: &Saved) -> Result<(), Error> {
-        platform::restore(saved)
-    }
-
-    fn write_passing(&self, text: &str) -> Result<(), Error> {
-        platform::write_passing(text)
-    }
-
-    fn holds_an_unselected_line(&self) -> bool {
-        platform::web_custom_data().is_some_and(|data| from_empty_selection(&data))
-    }
-}
-
-/// VS Code and its relatives note beside a copy whether anything was
-/// selected, as JSON in Chromium's custom clipboard data, in UTF-16.
-fn from_empty_selection(data: &[u8]) -> bool {
-    let mark: Vec<u8> = "\"isFromEmptySelection\":true"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    data.windows(mark.len()).any(|window| window == mark)
-}
 
 /// What the watcher knows between looks: the last counter it saw, and the
 /// last text another computer put here, which must not go back.
@@ -451,7 +327,7 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
-    use crate::borrow::Format;
+    use crate::borrow::{Format, Saved};
 
     /// What was on the clipboard before the app started is not shared;
     /// each new copy is, once.
@@ -712,17 +588,6 @@ mod tests {
             "after"
         );
         watcher.stop();
-    }
-
-    /// Only VS Code's note that nothing was selected marks a line.
-    #[test]
-    fn a_line_copied_without_a_selection_is_recognized() {
-        let utf16 =
-            |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
-        let note = |yes: bool| utf16(&format!(r#"{{"version":1,"isFromEmptySelection":{yes}}}"#));
-        assert!(from_empty_selection(&note(true)));
-        assert!(!from_empty_selection(&note(false)));
-        assert!(!from_empty_selection(b"short"));
     }
 
     /// Without permission to read, a copy is counted, not read (no prompt

@@ -10,8 +10,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSData, NSString};
 
-use crate::borrow::{Format, MAX_SAVED, Saved};
-use crate::{Access, Contents, Error, MAX_TEXT};
+use crate::{Access, Contents, Error, Format, MAX_SAVED, MAX_TEXT, Saved};
 
 pub(crate) const SUPPORTED: bool = true;
 

@@ -18,8 +18,7 @@ use windows_sys::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
 
-use crate::borrow::{Format, MAX_SAVED, Saved};
-use crate::{Access, Contents, Error, MAX_TEXT};
+use crate::{Access, Contents, Error, Format, MAX_SAVED, MAX_TEXT, Saved};
 
 pub(crate) const SUPPORTED: bool = true;
 

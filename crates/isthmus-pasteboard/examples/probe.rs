@@ -1,9 +1,9 @@
 //! Prints this computer's clipboard access and counter, read-only: whether
 //! Isthmus may read it without asking, by hand.
 //!
-//! `cargo run -p isthmus-clipboard --example probe`
+//! `cargo run -p isthmus-pasteboard --example probe`
 
-use isthmus_clipboard::{Pasteboard, SystemPasteboard};
+use isthmus_pasteboard::{Pasteboard, SystemPasteboard};
 
 fn main() {
     let board = SystemPasteboard;

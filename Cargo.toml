@@ -51,6 +51,7 @@ isthmus-key-vault = { path = "crates/isthmus-key-vault", version = "0.1.0" }
 isthmus-keystroke = { path = "crates/isthmus-keystroke", version = "0.1.0" }
 isthmus-translate-apps = { path = "crates/isthmus-translate-apps", version = "0.1.0" }
 isthmus-liftgate = { path = "crates/isthmus-liftgate", version = "0.1.0" }
+isthmus-pasteboard = { path = "crates/isthmus-pasteboard", version = "0.1.0" }
 
 clap = { version = "4.5", features = ["derive"] }
 libc = "0.2.190"

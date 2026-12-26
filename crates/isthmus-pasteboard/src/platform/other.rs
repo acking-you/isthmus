@@ -1,7 +1,6 @@
 //! Any other system: nothing to share.
 
-use crate::borrow::Saved;
-use crate::{Access, Contents, Error};
+use crate::{Access, Contents, Error, Saved};
 
 pub(crate) const SUPPORTED: bool = false;
 
