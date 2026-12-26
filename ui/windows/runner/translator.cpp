@@ -52,6 +52,8 @@ UINT KeyAt(UINT scan_code, DWORD thread) {
   return key ? key : ::MapVirtualKeyW(scan_code, MAPVK_VSC_TO_VK);
 }
 
+bool IsDown(UINT key) { return ::GetAsyncKeyState(key) < 0; }
+
 }  // namespace
 
 Translator* Translator::instance_ = nullptr;
@@ -161,13 +163,15 @@ const char* Translator::Register() {
   }
   // The key is chosen by its place, and Windows wants the name that the
   // layout in front gives it. Another app may use another layout.
-  DWORD process_id = 0;
-  const DWORD thread = ::GetWindowThreadProcessId(front, &process_id);
-  // The popup comes up while the keys may still be down. Registering again
-  // would count them as another press.
-  if (registered_ && process_id == ::GetCurrentProcessId()) return "on";
-  const UINT key = KeyAt(scan_code_, thread);
+  const UINT key =
+      KeyAt(scan_code_, ::GetWindowThreadProcessId(front, nullptr));
   if (registered_ && key == key_) return "on";
+  if (registered_ && (IsDown(key_) || IsDown(key))) {
+    // The popup comes up while the key may still be down. Registering now
+    // would count it as another press.
+    ::SetTimer(window_, kLayoutTimer, kLayoutDelay, nullptr);
+    return "on";
+  }
   Release();
   key_ = key;
   registered_ = key && ::RegisterHotKey(window_, kHotKey,
