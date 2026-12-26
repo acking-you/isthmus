@@ -19,7 +19,7 @@ import 'package:isthmus_ui/src/pages/keyboard_page.dart';
 import 'package:isthmus_ui/src/pages/mouse_page.dart';
 import 'package:isthmus_ui/src/pages/overview_page.dart';
 import 'package:isthmus_ui/src/pages/settings_page.dart';
-import 'package:isthmus_ui/src/pages/translate_page.dart';
+import 'package:isthmus_ui/src/pages/translate/translate_page.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/shell/app_shell.dart';
 import 'package:isthmus_ui/src/shell/window_chrome.dart' show desktopWindow;
