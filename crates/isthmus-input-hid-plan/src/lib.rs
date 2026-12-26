@@ -37,7 +37,9 @@ use isthmus_input_device::{self as device, Device, DeviceKind, HidService, Layou
 use isthmus_input_hidmap::{self as hidmap, HidProfile, KeyMapping};
 use isthmus_input_journal::{Journal, JournalEntry, PropertyValue, Recovery, SaveError};
 use isthmus_input_pointer::{self as pointer, PointerPlan};
-use isthmus_input_settings::{FunctionKeys, KeyboardStyle, LayoutChoice, Settings};
+use isthmus_input_settings::{
+    FunctionKeys, KeyboardDeviceSettings, KeyboardStyle, LayoutChoice, Settings,
+};
 use tracing::{debug, warn};
 
 pub use store::JournalStore;
@@ -130,6 +132,20 @@ impl Desired {
             display_scale: 1.0,
         }
     }
+}
+
+/// `settings` with keyboard `id` in Mac style, which gets no mapping: what
+/// the HID side applies while that keyboard is probed.
+pub fn with_keyboard_unmapped(mut settings: Settings, id: &str) -> Settings {
+    match settings.keyboard.devices.iter_mut().find(|d| d.id == id) {
+        Some(device) => device.style = KeyboardStyle::Mac,
+        None => settings.keyboard.devices.push(KeyboardDeviceSettings {
+            id: id.to_owned(),
+            style: KeyboardStyle::Mac,
+            ..Default::default()
+        }),
+    }
+    settings
 }
 
 /// One service as reconciling sees it now.

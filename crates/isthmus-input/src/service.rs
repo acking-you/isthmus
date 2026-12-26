@@ -46,7 +46,7 @@ use tracing::{info, warn};
 use crate::context::FrontApp;
 use crate::device;
 use crate::error::Error;
-use crate::settings::{KeyboardStyle, Preset, PresetTarget, Settings};
+use crate::settings::{Preset, PresetTarget, Settings};
 use crate::settings_file::{load_settings, save_settings};
 use crate::state::{State, assemble_status, classified, device_entries};
 use crate::status::{Change, DeviceEntry, LoginItem, PermissionKind, SettingsPane, Status};
@@ -74,27 +74,6 @@ const SUPPORTED: bool = cfg!(target_os = "macos");
 /// The longest a layout probe leaves a keyboard unmapped, should the app
 /// never end it (closed mid-question, say).
 pub const LAYOUT_PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
-
-/// `settings` with keyboard `id` in Mac style, which gets no mapping: what
-/// the HID side applies while that keyboard is probed.
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(dead_code, reason = "no mapping to lift off macOS")
-)]
-fn with_keyboard_unmapped(mut settings: Settings, id: &str) -> Settings {
-    match settings.keyboard.devices.iter_mut().find(|d| d.id == id) {
-        Some(device) => device.style = KeyboardStyle::Mac,
-        None => settings
-            .keyboard
-            .devices
-            .push(crate::settings::KeyboardDeviceSettings {
-                id: id.to_owned(),
-                style: KeyboardStyle::Mac,
-                ..Default::default()
-            }),
-    }
-    settings
-}
 
 /// The System Settings deep link of a pane.
 pub(crate) const fn pane_url(pane: SettingsPane) -> &'static str {
@@ -447,7 +426,6 @@ mod tests {
     use isthmus_core::test_support::ScratchDir;
 
     use super::*;
-    use crate::settings::LayoutChoice;
     use crate::status::Issue;
 
     /// A service over `settings_path` that owns the machine but starts no
@@ -552,45 +530,5 @@ mod tests {
             Err(Error::WriteFile { .. })
         ));
         assert!(!service.settings().enabled);
-    }
-
-    /// Probing a keyboard puts only that keyboard in Mac style (no
-    /// mapping), whether or not it had an entry, and leaves the saved
-    /// settings and every other keyboard as they were.
-    #[test]
-    fn a_probed_keyboard_alone_goes_unmapped() {
-        let mut settings = Settings::default();
-        settings
-            .keyboard
-            .devices
-            .push(crate::settings::KeyboardDeviceSettings {
-                id: "keyboard:usb:05ac:024f:loc=00112000".into(),
-                style: KeyboardStyle::Windows,
-                layout: LayoutChoice::Mac,
-                ..Default::default()
-            });
-        let probed =
-            super::with_keyboard_unmapped(settings.clone(), "keyboard:usb:05ac:024f:loc=00112000");
-        assert_eq!(
-            probed
-                .keyboard
-                .style_of("keyboard:usb:05ac:024f:loc=00112000"),
-            KeyboardStyle::Mac
-        );
-        assert_eq!(
-            probed
-                .keyboard
-                .device("keyboard:usb:05ac:024f:loc=00112000")
-                .map(|d| d.layout),
-            Some(LayoutChoice::Mac)
-        );
-        assert_eq!(
-            probed.keyboard.style_of("keyboard:usb:1a86:e010"),
-            KeyboardStyle::Windows
-        );
-
-        let fresh = super::with_keyboard_unmapped(Settings::default(), "keyboard:new");
-        assert_eq!(fresh.keyboard.style_of("keyboard:new"), KeyboardStyle::Mac);
-        assert_eq!(settings.keyboard.devices.len(), 1);
     }
 }

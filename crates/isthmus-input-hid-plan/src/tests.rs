@@ -762,3 +762,39 @@ fn a_chosen_layout_wins_over_the_detected_one() {
         Layout::Mac
     );
 }
+
+/// Probing a keyboard puts only that keyboard in Mac style (no
+/// mapping), whether or not it had an entry, and leaves the saved
+/// settings and every other keyboard as they were.
+#[test]
+fn a_probed_keyboard_alone_goes_unmapped() {
+    let mut settings = Settings::default();
+    settings.keyboard.devices.push(KeyboardDeviceSettings {
+        id: "keyboard:usb:05ac:024f:loc=00112000".into(),
+        style: KeyboardStyle::Windows,
+        layout: LayoutChoice::Mac,
+        ..Default::default()
+    });
+    let probed = with_keyboard_unmapped(settings.clone(), "keyboard:usb:05ac:024f:loc=00112000");
+    assert_eq!(
+        probed
+            .keyboard
+            .style_of("keyboard:usb:05ac:024f:loc=00112000"),
+        KeyboardStyle::Mac
+    );
+    assert_eq!(
+        probed
+            .keyboard
+            .device("keyboard:usb:05ac:024f:loc=00112000")
+            .map(|d| d.layout),
+        Some(LayoutChoice::Mac)
+    );
+    assert_eq!(
+        probed.keyboard.style_of("keyboard:usb:1a86:e010"),
+        KeyboardStyle::Windows
+    );
+
+    let fresh = with_keyboard_unmapped(Settings::default(), "keyboard:new");
+    assert_eq!(fresh.keyboard.style_of("keyboard:new"), KeyboardStyle::Mac);
+    assert_eq!(settings.keyboard.devices.len(), 1);
+}

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Mutex, RwLock};
 use tracing::{info, warn};
 
-use isthmus_input_hid_plan::{Desired, HidSummary, JournalStore};
+use isthmus_input_hid_plan::{Desired, HidSummary, JournalStore, with_keyboard_unmapped};
 use isthmus_macos_hid::{AFTER_WAKE, HidStart, HidThread};
 use isthmus_macos_prefs::{display, hotkeys, input_sources};
 use isthmus_macos_session::permissions::{self, RawAccess, RetryStage, TapAction};
@@ -282,7 +282,7 @@ impl Shared {
     /// What the HID side should make true now.
     fn desired(&self, state: &State) -> Desired {
         let settings = match &state.layout_probe {
-            Some((id, _)) => super::with_keyboard_unmapped(state.settings.clone(), id),
+            Some((id, _)) => with_keyboard_unmapped(state.settings.clone(), id),
             None => state.settings.clone(),
         };
         Desired {
