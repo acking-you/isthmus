@@ -28,15 +28,13 @@ pub use isthmus_link_protocol::{
     PROTOCOL_VERSION, Purpose, Refusal,
 };
 
+pub use isthmus_link_identity::NOISE_PARAMS;
+
 use crate::identity::{Identity, PublicKey};
 
 /// The protocol's name and version, sent first and bound into the
 /// handshake.
 pub const PREAMBLE: [u8; 8] = *b"ISTHMUS\x01";
-
-/// The Noise protocol: XX (both static keys exchanged, encrypted), X25519,
-/// ChaCha20-Poly1305, BLAKE2s.
-pub const NOISE_PARAMS: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 
 /// Noise's largest message.
 const MAX_FRAME: usize = 65535;

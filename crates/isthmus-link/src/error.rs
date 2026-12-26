@@ -112,3 +112,13 @@ pub enum Error {
     #[snafu(display("file sharing has shut down"))]
     ShutDown,
 }
+
+impl From<isthmus_link_identity::Error> for Error {
+    fn from(error: isthmus_link_identity::Error) -> Self {
+        use isthmus_link_identity::Error as Identity;
+        match error {
+            Identity::State { source } => Error::State { source },
+            Identity::Key { source } => Error::Key { source },
+        }
+    }
+}

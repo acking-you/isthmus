@@ -6,17 +6,37 @@
 //! whole key, not the id. The private key lives in `link-identity.json` in
 //! the data directory, readable by the user alone; it never leaves the
 //! device.
+//!
+//! This crate decides what a key and an id are, how an id follows from a
+//! key and how the identity file is read and made. It leaves proving a key
+//! to `isthmus-link-wire`, and whose keys are trusted to the store and the
+//! service. A file that cannot be read is an error and never a new
+//! identity.
 
 use std::fmt;
 use std::path::Path;
 
+use isthmus_link_protocol::hex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use snafu::ResultExt;
+use snafu::{ResultExt, Snafu};
 
-use crate::error::{Error, KeySnafu};
-use crate::hex;
-use crate::wire::NOISE_PARAMS;
+/// The Noise protocol every connection speaks, and so the kind of key an
+/// identity is: XX (both static keys exchanged, encrypted), X25519,
+/// ChaCha20-Poly1305, BLAKE2s.
+pub const NOISE_PARAMS: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
+
+/// What went wrong with this device's identity, by the step that failed.
+#[derive(Debug, Snafu)]
+pub enum Error {
+    /// The identity file could not be read, understood or written.
+    #[snafu(transparent)]
+    State { source: isthmus_state_file::Error },
+
+    /// The key could not be made.
+    #[snafu(display("could not create this device's key"))]
+    Key { source: snow::Error },
+}
 
 /// The length of an X25519 key.
 pub const KEY_LEN: usize = 32;
@@ -207,7 +227,7 @@ impl Identity {
     }
 
     /// The private key, for the Noise handshake alone.
-    pub(crate) fn private_key(&self) -> &[u8; KEY_LEN] {
+    pub fn private_key(&self) -> &[u8; KEY_LEN] {
         &self.private
     }
 
@@ -224,8 +244,9 @@ impl Identity {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use isthmus_core::test_support::ScratchDir;
+
+    use super::*;
 
     /// The identity is made once and read back the same on every start:
     /// a new key would make every paired peer refuse this device.
