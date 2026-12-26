@@ -529,6 +529,7 @@ dependencies = [
  "isthmus-link-path",
  "isthmus-link-platform",
  "isthmus-link-protocol",
+ "isthmus-link-store",
  "isthmus-link-wire",
  "isthmus-state-file",
  "mdns-sd",
@@ -589,6 +590,19 @@ version = "0.1.8"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "isthmus-link-store"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-link-identity",
+ "isthmus-link-protocol",
+ "isthmus-state-file",
+ "serde",
+ "serde_json",
+ "snafu",
 ]
 
 [[package]]

@@ -1130,7 +1130,7 @@ impl Core {
         if let Err(error) = &result {
             warn!(%error, "could not save the paired devices");
         }
-        result
+        Ok(result?)
     }
 
     /// Pins `peer` after a pairing.

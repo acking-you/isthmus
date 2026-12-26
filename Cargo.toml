@@ -28,6 +28,7 @@ isthmus-link-pairing = { path = "crates/isthmus-link-pairing", version = "0.1.0"
 isthmus-link-path = { path = "crates/isthmus-link-path", version = "0.1.0" }
 isthmus-link-platform = { path = "crates/isthmus-link-platform", version = "0.1.0" }
 isthmus-link-protocol = { path = "crates/isthmus-link-protocol", version = "0.1.0" }
+isthmus-link-store = { path = "crates/isthmus-link-store", version = "0.1.0" }
 isthmus-link-wire = { path = "crates/isthmus-link-wire", version = "0.1.0" }
 isthmus-awake = { path = "crates/isthmus-awake", version = "0.1.0" }
 isthmus-clipboard = { path = "crates/isthmus-clipboard", version = "0.1.0" }

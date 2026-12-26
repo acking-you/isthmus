@@ -30,7 +30,6 @@ pub mod error;
 pub mod files;
 pub mod service;
 pub mod status;
-pub mod store;
 
 #[cfg(test)]
 mod tests;
@@ -39,6 +38,7 @@ pub use isthmus_link_identity as identity;
 pub use isthmus_link_pairing as pairing;
 use isthmus_link_platform as platform;
 use isthmus_link_protocol::hex;
+pub use isthmus_link_store as store;
 pub use isthmus_link_wire as wire;
 
 /// Which way to reach a peer: [`isthmus_link_path`], with the reading of

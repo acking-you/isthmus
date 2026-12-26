@@ -18,6 +18,7 @@ isthmus-link-pairing.workspace = true
 isthmus-link-path.workspace = true
 isthmus-link-platform.workspace = true
 isthmus-link-protocol.workspace = true
+isthmus-link-store.workspace = true
 isthmus-link-wire.workspace = true
 isthmus-state-file.workspace = true
 getrandom.workspace = true

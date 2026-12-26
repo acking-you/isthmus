@@ -6,18 +6,31 @@
 //! on every struct), an unknown enum value reads as the variant that changes
 //! nothing, a file that cannot be read is an error and never quietly the
 //! defaults, and every write replaces the file atomically.
+//!
+//! This crate decides what the two files hold, their names and the rules of
+//! their fields: what a device name may be, which addresses a peer keeps and
+//! which earlier receive folders are remembered. It leaves reading and
+//! replacing a file to `isthmus-state-file`, and when to save to the
+//! service.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+use isthmus_link_identity::{DeviceId, PublicKey};
+pub use isthmus_link_protocol::PeerOs;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use snafu::Snafu;
 
-use crate::error::Error;
-pub use isthmus_link_protocol::PeerOs;
-
-use crate::identity::{DeviceId, PublicKey};
+/// What went wrong with a state file.
+#[derive(Debug, Snafu)]
+pub enum Error {
+    /// `link.json` or `peers.json` could not be read, understood or
+    /// replaced.
+    #[snafu(transparent)]
+    State { source: isthmus_state_file::Error },
+}
 
 /// What the user set, in the data directory.
 pub const SETTINGS_FILE: &str = "link.json";
@@ -159,8 +172,9 @@ pub fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use isthmus_core::test_support::ScratchDir;
+
+    use super::*;
 
     fn peer_json() -> Value {
         serde_json::json!({

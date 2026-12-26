@@ -124,3 +124,11 @@ impl From<isthmus_link_identity::Error> for Error {
         }
     }
 }
+
+impl From<isthmus_link_store::Error> for Error {
+    fn from(error: isthmus_link_store::Error) -> Self {
+        match error {
+            isthmus_link_store::Error::State { source } => Error::State { source },
+        }
+    }
+}
