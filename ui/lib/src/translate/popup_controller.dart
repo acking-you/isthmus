@@ -523,6 +523,8 @@ class PopupController extends ChangeNotifier {
     if (phase != PopupPhase.done || !canReplace) return;
     final run = _run;
     final text = output;
+    // Giving the keyboard back closes the window, and with it the pin.
+    pinned = false;
     var pasted = false;
     try {
       // Pressed again while the window went: the selection is another one.
@@ -536,8 +538,8 @@ class PopupController extends ChangeNotifier {
     // Pressed again meanwhile: the popup belongs to another text.
     if (run != _run) return;
     if (pasted) return closed();
-    pinned = false;
     await copy();
+    if (run != _run) return;
     replaceFailed = true;
     await _show(PopupAnchor.selection);
   }

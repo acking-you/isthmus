@@ -145,7 +145,7 @@ void main() {
     await popup.replace();
     await pumpEventQueue();
     expect(api.calls.where((call) => call.contains('paste')), isEmpty);
-    expect(popup.source, 'third');
+    expect((popup.source, popup.pinned), ('third', false));
   });
 
   /// Replacing overwrites the user's own text, so only a translation of all
