@@ -199,12 +199,12 @@ impl TranslateService {
                     forgotten = self.vault.load().ok().flatten();
                     self.forget_key(&mut state)?;
                 }
-                if let Err(error) = settings::save(&self.file, &next) {
+                if let Err(source) = settings::save(&self.file, &next) {
                     // The old address stays, so its key does too.
                     if forgotten.is_some_and(|key| self.vault.save(&key).is_ok()) {
                         state.key_saved = Some(Ok(true));
                     }
-                    return Err(error);
+                    return Err(Error::Settings { source });
                 }
                 state.settings = next;
             }

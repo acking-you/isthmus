@@ -1,30 +1,16 @@
 //! What the translator reports failing to its callers.
 
-use std::path::PathBuf;
-
 use snafu::Snafu;
+
+use crate::settings::Invalid;
 
 /// What went wrong, by the step that failed.
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
 pub enum Error {
-    /// `translate.json` could not be read.
-    #[snafu(display("could not read {}", path.display()))]
-    ReadSettings {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-
-    /// `translate.json` is not what this version can read; it is left alone.
-    #[snafu(display("{} is not valid", path.display()))]
-    ParseSettings {
-        path: PathBuf,
-        source: serde_json::Error,
-    },
-
-    /// `translate.json` could not be replaced.
-    #[snafu(display("could not save the translator's settings"))]
-    WriteSettings { source: isthmus_core::Error },
+    /// `translate.json` could not be read, understood or replaced.
+    #[snafu(transparent)]
+    Settings { source: isthmus_state_file::Error },
 
     /// The address is not one a request can go to.
     #[snafu(display("the address must start with http:// or https:// and name a server"))]
@@ -65,4 +51,13 @@ pub enum Error {
     /// The app is quitting.
     #[snafu(display("Isthmus is quitting"))]
     ShutDown,
+}
+
+impl From<Invalid> for Error {
+    fn from(invalid: Invalid) -> Self {
+        match invalid {
+            Invalid::Shortcut => Error::InvalidShortcut,
+            Invalid::Address => Error::InvalidAddress,
+        }
+    }
 }

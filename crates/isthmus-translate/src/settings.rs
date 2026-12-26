@@ -9,9 +9,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use snafu::ResultExt;
+use snafu::Snafu;
 
-use crate::error::{Error, ParseSettingsSnafu, ReadSettingsSnafu, WriteSettingsSnafu};
 use crate::language::Language;
 use crate::shortcut::Shortcut;
 
@@ -131,19 +130,31 @@ pub struct AppException {
     pub unknown: Map<String, Value>,
 }
 
+/// Why settings were refused before anything was saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Snafu)]
+pub enum Invalid {
+    /// The shortcut is a key other apps need for typing.
+    #[snafu(display("the shortcut needs Ctrl, Alt, Command or a function key"))]
+    Shortcut,
+
+    /// The address is not one a request can go to.
+    #[snafu(display("the address must start with http:// or https:// and name a server"))]
+    Address,
+}
+
 impl TranslateSettings {
     /// What the settings say, tidied: an address in its canonical form, a
     /// target nothing translates into dropped, each excepted app once.
     /// Refuses an address no request can go to and a shortcut other apps
     /// need for typing.
-    pub(crate) fn normalized(mut self) -> Result<Self, Error> {
+    pub(crate) fn normalized(mut self) -> Result<Self, Invalid> {
         if !self.shortcut.valid() {
-            return Err(Error::InvalidShortcut);
+            return Err(Invalid::Shortcut);
         }
         self.custom.url = if self.custom.url.trim().is_empty() {
             String::new()
         } else {
-            crate::request::base_address(&self.custom.url).ok_or(Error::InvalidAddress)?
+            crate::request::base_address(&self.custom.url).ok_or(Invalid::Address)?
         };
         self.custom.model = self.custom.model.trim().to_owned();
         self.liftgate.model = self.liftgate.model.trim().to_owned();
@@ -163,26 +174,20 @@ impl TranslateSettings {
 }
 
 /// The settings at `path`, or the defaults when there is no file yet.
-pub(crate) fn load(path: &Path) -> Result<TranslateSettings, Error> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(TranslateSettings::default());
-        }
-        Err(source) => return Err(source).context(ReadSettingsSnafu { path }),
-    };
-    serde_json::from_slice(&bytes).context(ParseSettingsSnafu { path })
+pub(crate) fn load(path: &Path) -> Result<TranslateSettings, isthmus_state_file::Error> {
+    Ok(isthmus_state_file::read(path)?.unwrap_or_default())
 }
 
 /// Replaces `path` with `settings`, atomically.
-pub(crate) fn save(path: &Path, settings: &TranslateSettings) -> Result<(), Error> {
-    let mut bytes = serde_json::to_vec_pretty(settings).context(ParseSettingsSnafu { path })?;
-    bytes.push(b'\n');
+pub(crate) fn save(
+    path: &Path,
+    settings: &TranslateSettings,
+) -> Result<(), isthmus_state_file::Error> {
     if let Some(dir) = path.parent() {
         // The data directory exists once anything ran; a fresh one is made.
         let _ = std::fs::create_dir_all(dir);
     }
-    isthmus_core::durable_file::replace_contents(path, &bytes).context(WriteSettingsSnafu)
+    isthmus_state_file::write(path, settings)
 }
 
 #[cfg(test)]
@@ -225,6 +230,9 @@ mod tests {
         assert_eq!(load(&path).unwrap(), settings);
 
         std::fs::write(&path, "{not json").unwrap();
-        assert!(matches!(load(&path), Err(Error::ParseSettings { .. })));
+        assert!(matches!(
+            load(&path),
+            Err(isthmus_state_file::Error::Parse { .. })
+        ));
     }
 }

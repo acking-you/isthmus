@@ -140,9 +140,7 @@ pub fn awake_code(error: &AwakeError) -> ErrorCode {
 /// up.
 pub fn translate_code(error: &TranslateError) -> ErrorCode {
     match error {
-        TranslateError::ReadSettings { .. }
-        | TranslateError::ParseSettings { .. }
-        | TranslateError::WriteSettings { .. } => ErrorCode::Io,
+        TranslateError::Settings { .. } => ErrorCode::Io,
         TranslateError::InvalidAddress
         | TranslateError::InvalidKey
         | TranslateError::InvalidShortcut

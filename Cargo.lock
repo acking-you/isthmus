@@ -746,6 +746,7 @@ dependencies = [
  "isthmus-core",
  "isthmus-language",
  "isthmus-responses",
+ "isthmus-state-file",
  "isthmus-translate-shortcut",
  "objc2-core-foundation",
  "objc2-core-graphics",
