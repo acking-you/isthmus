@@ -26,18 +26,20 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::{oneshot, watch};
 use tracing::debug;
 
-use super::Core;
 use super::connect::{self, OpenError, Reader, Writer};
+use super::{Core, DEFAULT_PORT, LinkService, Pairing};
+use crate::error::Error;
 use crate::hex;
 use crate::identity::DeviceId;
 use crate::pairing::{self, Nonce, PairCode, Role};
-use crate::status::{PairFailure, PairStage};
-use crate::store::PeerOs;
+use crate::path;
+use crate::status::{PairFailure, PairRole, PairStage};
+use crate::store::{self, PeerOs};
 use crate::wire::{CONFIRM_VERSION, Message, Purpose, Refusal, Remote, WireError};
 
 /// How long the user has to type the code, or to accept.
@@ -447,4 +449,252 @@ async fn answer_by_code(
 
 async fn send(writer: &mut Writer, message: Message) -> Result<(), PairFailure> {
     writer.send(&message).await.map_err(|_| PairFailure::Lost)
+}
+
+impl LinkService {
+    /// Asks `peer` to pair. Both devices then show the same code and the
+    /// other device's user accepts there; a version 1 device shows a code
+    /// instead, which the user enters here with [`Self::enter_code`].
+    pub fn pair(&self, peer: &DeviceId) -> Result<(), Error> {
+        let (name, os) = {
+            let state = self.core.state.lock();
+            match (state.seen.get(peer), state.paired(peer)) {
+                (Some(seen), _) => (seen.name.clone(), seen.os),
+                (None, Some(paired)) => (paired.name.clone(), paired.os),
+                (None, None) => {
+                    return Err(Error::UnknownPeer {
+                        id: peer.to_string(),
+                    });
+                }
+            }
+        };
+        self.ask_to_pair(Target::Known(peer.clone()), name, os)
+    }
+
+    /// Asks whichever device answers at `address` (IPv4, the usual port
+    /// unless it names one) to pair, as [`Self::pair`] does: for a network
+    /// that keeps the two from finding each other. The digits both show are
+    /// what tells the user it is the right device.
+    pub fn pair_address(&self, address: &str) -> Result<(), Error> {
+        let addr = path::parse_address(address, DEFAULT_PORT)
+            .filter(|addr| {
+                self.core
+                    .candidate(*addr, None, &self.core.locals())
+                    .is_some()
+            })
+            .ok_or(Error::InvalidAddress)?;
+        let name = path::show_address(addr, DEFAULT_PORT);
+        self.ask_to_pair(Target::At(addr), name, PeerOs::Other)
+    }
+
+    /// Starts an outgoing pairing with `target`, shown as `peer_name`,
+    /// unless one is already running.
+    fn ask_to_pair(&self, target: Target, peer_name: String, peer_os: PeerOs) -> Result<(), Error> {
+        let core = &self.core;
+        let (peer, address) = match &target {
+            Target::Known(peer) => (Some(peer.clone()), None),
+            Target::At(_) => (None, Some(peer_name.clone())),
+        };
+        let (serial, code_rx, cancel) = {
+            let mut state = core.state.lock();
+            if state.pairing.as_ref().is_some_and(Pairing::is_active) {
+                return Err(Error::PairingBusy);
+            }
+            let serial = core.next_serial();
+            let (code_tx, code_rx) = oneshot::channel();
+            let (cancel, cancel_rx) = watch::channel(false);
+            state.pairing = Some(Pairing {
+                serial,
+                role: PairRole::Outgoing,
+                peer,
+                peer_name,
+                peer_os,
+                address,
+                code: None,
+                stage: PairStage::Connecting,
+                failure: None,
+                code_tx: Some(code_tx),
+                accept_tx: None,
+                cancel,
+            });
+            (serial, code_rx, cancel_rx)
+        };
+        core.changed();
+        core.handle
+            .spawn(ask(core.clone(), serial, target, code_rx, cancel));
+        Ok(())
+    }
+
+    /// The code the user read off the other device, for the pairing this
+    /// device asked for.
+    pub fn enter_code(&self, code: &str) -> Result<(), Error> {
+        let code = PairCode::parse(code).ok_or(Error::InvalidCode)?;
+        let mut state = self.core.state.lock();
+        let pairing = state
+            .pairing
+            .as_mut()
+            .filter(|pairing| {
+                pairing.role == PairRole::Outgoing && pairing.stage == PairStage::Code
+            })
+            .ok_or(Error::NoPairing)?;
+        let sender = pairing.code_tx.take().ok_or(Error::NoPairing)?;
+        sender.send(code).map_err(|_| Error::NoPairing)
+    }
+
+    /// Accepts the pairing another device asked for, or confirms the digits
+    /// of one this device asked for by address, once both show them.
+    pub fn accept_pairing(&self) -> Result<(), Error> {
+        let mut state = self.core.state.lock();
+        let pairing = state
+            .pairing
+            .as_mut()
+            .filter(|pairing| pairing.stage == PairStage::Confirm)
+            .ok_or(Error::NoPairing)?;
+        let accept = pairing.accept_tx.take().ok_or(Error::NoPairing)?;
+        match pairing.role {
+            PairRole::Incoming => pairing.stage = PairStage::Verifying,
+            // The other device's user may still have to accept.
+            PairRole::Outgoing => {}
+        }
+        drop(state);
+        self.core.changed();
+        accept.send(()).map_err(|_| Error::NoPairing)
+    }
+
+    /// Cancels the pairing in progress, declines one waiting to be
+    /// accepted, or dismisses one that finished.
+    pub fn cancel_pairing(&self) {
+        let mut state = self.core.state.lock();
+        if let Some(pairing) = state.pairing.take() {
+            let _ = pairing.cancel.send(true);
+        }
+        drop(state);
+        self.core.changed();
+    }
+}
+
+impl Core {
+    /// The device pairing `serial` reached by its address, once it said who
+    /// it is.
+    pub(super) fn pairing_reached(&self, serial: u64, peer: &DeviceId, name: &str, os: PeerOs) {
+        let mut state = self.state.lock();
+        if let Some(pairing) = state.pairing.as_mut().filter(|p| p.serial == serial) {
+            pairing.peer = Some(peer.clone());
+            pairing.peer_name = store::valid_name(name).unwrap_or_else(|| peer.to_string());
+            pairing.peer_os = os;
+            drop(state);
+            self.changed();
+        }
+    }
+
+    pub(super) fn set_pair_stage(&self, serial: u64, stage: PairStage) {
+        let mut state = self.state.lock();
+        if let Some(pairing) = state.pairing.as_mut().filter(|p| p.serial == serial) {
+            pairing.stage = stage;
+            if stage == PairStage::Verifying {
+                // Typed, or not made yet: nothing to compare any more.
+                pairing.code = None;
+            }
+            drop(state);
+            self.changed();
+        }
+    }
+
+    /// Records how pairing `serial` ended, if it is still the one shown.
+    pub(super) fn pairing_finished(&self, serial: u64, outcome: Result<(), PairFailure>) {
+        let mut state = self.state.lock();
+        if let Some(pairing) = state.pairing.as_mut().filter(|p| p.serial == serial) {
+            match outcome {
+                Ok(()) => pairing.stage = PairStage::Paired,
+                Err(failure) => {
+                    pairing.stage = PairStage::Failed;
+                    pairing.failure = Some(failure);
+                }
+            }
+            pairing.code_tx = None;
+            pairing.accept_tx = None;
+            drop(state);
+            self.changed();
+        }
+    }
+
+    /// Shows `code` for pairing `serial`, now waiting on a user's
+    /// confirmation, this one's when there is an `accept_tx` for it.
+    pub(super) fn show_comparison(
+        &self,
+        serial: u64,
+        code: PairCode,
+        accept_tx: Option<oneshot::Sender<()>>,
+    ) {
+        let mut state = self.state.lock();
+        if let Some(pairing) = state.pairing.as_mut().filter(|p| p.serial == serial) {
+            pairing.code = Some(code);
+            pairing.stage = PairStage::Confirm;
+            pairing.accept_tx = accept_tx;
+            drop(state);
+            self.changed();
+        }
+    }
+
+    /// Starts `peer`'s pairing request, unless a pairing is already running
+    /// or the last request came under two seconds ago (one guess per code,
+    /// and not many codes a minute). By code, it shows a fresh one at once;
+    /// by confirmation, the code comes once the nonces are exchanged.
+    pub(super) fn begin_incoming_pair(
+        &self,
+        peer: &DeviceId,
+        name: &str,
+        os: PeerOs,
+        by_code: bool,
+    ) -> Option<(u64, Option<PairCode>, watch::Receiver<bool>)> {
+        let mut state = self.state.lock();
+        let now = Instant::now();
+        if state
+            .last_incoming_pair
+            .is_some_and(|last| now.duration_since(last) < Duration::from_secs(2))
+        {
+            return None;
+        }
+        // A device that asks again has given up on the pairing accepted here
+        // that still waits for it.
+        if let Some(stuck) = state.pairing.take_if(|pairing| {
+            pairing.role == PairRole::Incoming
+                && pairing.stage == PairStage::Verifying
+                && pairing.peer.as_ref() == Some(peer)
+        }) {
+            let _ = stuck.cancel.send(true);
+        }
+        if state.pairing.as_ref().is_some_and(Pairing::is_active) {
+            return None;
+        }
+        let code = if by_code {
+            Some(PairCode::random().ok()?)
+        } else {
+            None
+        };
+        let serial = self.next_serial();
+        let (cancel, cancel_rx) = watch::channel(false);
+        state.last_incoming_pair = Some(now);
+        state.pairing = Some(Pairing {
+            serial,
+            role: PairRole::Incoming,
+            peer: Some(peer.clone()),
+            address: None,
+            peer_name: store::valid_name(name).unwrap_or_else(|| peer.to_string()),
+            peer_os: os,
+            code: code.clone(),
+            stage: if by_code {
+                PairStage::Code
+            } else {
+                PairStage::Connecting
+            },
+            failure: None,
+            code_tx: None,
+            accept_tx: None,
+            cancel,
+        });
+        drop(state);
+        self.changed();
+        Some((serial, code, cancel_rx))
+    }
 }

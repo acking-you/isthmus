@@ -12,11 +12,12 @@ use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
+use tracing::info;
 
-use super::{Core, SessionCommand};
+use super::{Core, Session, SessionCommand};
 use crate::identity::DeviceId;
 use crate::path::PathKind;
-use crate::store::PeerOs;
+use crate::store::{self, PeerOs};
 use crate::wire::{ClipboardText, MAX_CLIPBOARD_BLOB, Message, SecureReader, SecureWriter};
 
 /// How often each side pings.
@@ -148,4 +149,79 @@ pub(crate) async fn run<R, W>(
     reading.abort();
     writer.close().await;
     core.session_ended(&peer, conn);
+}
+
+impl Core {
+    /// Takes a new session with `peer`, unless the one already up is
+    /// better; answers whether it was taken. The one it replaces is told to
+    /// close.
+    pub(super) fn adopt(
+        &self,
+        peer: &DeviceId,
+        conn: u64,
+        link: &Link,
+        tx: mpsc::UnboundedSender<SessionCommand>,
+        name: &str,
+        os: PeerOs,
+    ) -> bool {
+        let mut state = self.state.lock();
+        let Some(paired) = state.paired_mut(peer) else {
+            return false;
+        };
+        if let Some(name) = store::valid_name(name) {
+            paired.name = name;
+        }
+        paired.os = os;
+        let remembered = paired.remember(link.addr);
+        let me = self.identity.id();
+        let dialed_by_lower = if link.dialed_by_me {
+            me < peer
+        } else {
+            peer < me
+        };
+        let rank = Session::rank(link.kind, dialed_by_lower);
+        if let Some(old) = state.sessions.get(peer) {
+            if rank > Session::rank(old.kind, old.dialed_by_lower) {
+                return false;
+            }
+            let _ = old.tx.send(SessionCommand::Close);
+        }
+        state.sessions.insert(
+            peer.clone(),
+            Session {
+                conn,
+                kind: link.kind,
+                interface: link.interface.clone(),
+                addr: link.addr,
+                dialed_by_lower,
+                version: link.version,
+                tx,
+            },
+        );
+        state.retry.remove(peer);
+        if remembered {
+            let _ = self.save_peers(&state);
+        }
+        drop(state);
+        info!(%peer, kind = ?link.kind, addr = %link.addr, "session up");
+        self.changed();
+        true
+    }
+
+    /// A session ended; it is dropped from the map only if it is still the
+    /// one there (a replaced session ends after its successor took over).
+    pub(super) fn session_ended(&self, peer: &DeviceId, conn: u64) {
+        let mut state = self.state.lock();
+        if state
+            .sessions
+            .get(peer)
+            .is_some_and(|session| session.conn == conn)
+        {
+            state.sessions.remove(peer);
+            drop(state);
+            info!(%peer, "session down");
+            self.wake.notify_one();
+            self.changed();
+        }
+    }
 }
