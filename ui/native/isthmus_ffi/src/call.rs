@@ -112,7 +112,7 @@ enum Op {
     TranslatePaste(Private),
     /// Whether a release manifest carries the release key's signature.
     UpdateVerify {
-        key: ed25519_dalek::VerifyingKey,
+        key: isthmus_update_signature::PublicKey,
         message: Vec<u8>,
         signature: Vec<u8>,
     },
@@ -399,7 +399,7 @@ fn run(host: &Host, op: Op) -> Result<Reply, CtlError> {
             key,
             message,
             signature,
-        } => Reply::data(json!({ "valid": update::verify(&key, &message, &signature) })),
+        } => Reply::data(json!({ "valid": key.verifies(&message, &signature) })),
         Op::Shutdown => Ok(Reply::Message(
             match host.shutdown() {
                 Shutdown::Stopped => "Isthmus stopped and put everything back",

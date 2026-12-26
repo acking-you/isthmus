@@ -16,14 +16,13 @@ crate-type = ["cdylib", "staticlib"]
 workspace = true
 
 [dependencies]
-base64.workspace = true
-ed25519-dalek.workspace = true
 isthmus-awake.workspace = true
 isthmus-clipboard.workspace = true
 isthmus-core.workspace = true
 isthmus-input.workspace = true
 isthmus-link.workspace = true
 isthmus-translate.workspace = true
+isthmus-update-signature.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true

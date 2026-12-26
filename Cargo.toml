@@ -52,6 +52,7 @@ isthmus-keystroke = { path = "crates/isthmus-keystroke", version = "0.1.0" }
 isthmus-translate-apps = { path = "crates/isthmus-translate-apps", version = "0.1.0" }
 isthmus-liftgate = { path = "crates/isthmus-liftgate", version = "0.1.0" }
 isthmus-pasteboard = { path = "crates/isthmus-pasteboard", version = "0.1.0" }
+isthmus-update-signature = { path = "crates/isthmus-update-signature", version = "0.1.0" }
 
 clap = { version = "4.5", features = ["derive"] }
 libc = "0.2.190"
@@ -92,7 +93,8 @@ socket2 = { version = "0.6.5", features = ["all"] }
 # The app's update check: the Ed25519 signature over each release's
 # manifest, checked in Rust as pb-mapper does (with ed25519-dalek, pure Rust
 # like the rest of the stack, rather than pb-mapper's ring). The op takes
-# its bytes as base64.
+# its bytes as base64. Both reach isthmus-update-signature alone, which
+# turns on base64's `std` for the `Error` impl of its decode error.
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std", "fast"] }
 base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 

@@ -477,14 +477,13 @@ dependencies = [
 name = "isthmus-ffi"
 version = "0.1.8"
 dependencies = [
- "base64",
- "ed25519-dalek",
  "isthmus-awake",
  "isthmus-clipboard",
  "isthmus-core",
  "isthmus-input",
  "isthmus-link",
  "isthmus-translate",
+ "isthmus-update-signature",
  "parking_lot",
  "serde",
  "serde_json",
@@ -825,6 +824,15 @@ version = "0.1.8"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "isthmus-update-signature"
+version = "0.1.8"
+dependencies = [
+ "base64",
+ "ed25519-dalek",
+ "snafu",
 ]
 
 [[package]]
