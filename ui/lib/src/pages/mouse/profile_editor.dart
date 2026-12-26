@@ -1,6 +1,6 @@
 import 'package:isthmus_ui/src/common/l10n_extension.dart';
 import 'package:isthmus_ui/src/ffi/models.dart';
-import 'package:isthmus_ui/src/theme/glass.dart';
+import 'package:isthmus_ui/src/theme/glass_segmented.dart';
 import 'package:isthmus_ui/src/widgets/setting_rows.dart';
 import 'package:material_ui/material_ui.dart';
 

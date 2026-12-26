@@ -3,7 +3,7 @@ import 'package:isthmus_ui/src/ffi/models.dart';
 import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/state/app_store.dart';
 import 'package:isthmus_ui/src/theme/app_icons.dart';
-import 'package:isthmus_ui/src/theme/glass.dart';
+import 'package:isthmus_ui/src/theme/glass_segmented.dart';
 import 'package:isthmus_ui/src/widgets/setting_rows.dart';
 import 'package:isthmus_ui/src/widgets/surfaces.dart';
 import 'package:material_ui/material_ui.dart';

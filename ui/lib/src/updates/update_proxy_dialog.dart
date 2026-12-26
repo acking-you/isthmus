@@ -2,12 +2,12 @@
 library;
 
 import 'package:isthmus_ui/src/common/l10n_extension.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/theme/app_icons.dart';
 import 'package:isthmus_ui/src/theme/app_theme.dart';
 import 'package:isthmus_ui/src/theme/fonts.dart';
-import 'package:isthmus_ui/src/theme/glass.dart';
-import 'package:isthmus_ui/src/common/update_proxy.dart';
+import 'package:isthmus_ui/src/theme/glass_segmented.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Show only the current route. Addresses can include a password.

@@ -1,7 +1,7 @@
 import 'package:isthmus_ui/src/common/input_labels.dart';
 import 'package:isthmus_ui/src/common/l10n_extension.dart';
 import 'package:isthmus_ui/src/ffi/models.dart';
-import 'package:isthmus_ui/src/theme/glass.dart';
+import 'package:isthmus_ui/src/theme/glass_segmented.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Windows | Mac (| Custom) as a segmented control that applies a preset.

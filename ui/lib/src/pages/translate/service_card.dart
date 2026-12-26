@@ -9,7 +9,7 @@ import 'package:isthmus_ui/src/pages/translate/test_row.dart';
 import 'package:isthmus_ui/src/state/translate_store.dart';
 import 'package:isthmus_ui/src/theme/app_icons.dart';
 import 'package:isthmus_ui/src/theme/app_theme.dart';
-import 'package:isthmus_ui/src/theme/glass.dart';
+import 'package:isthmus_ui/src/theme/glass_segmented.dart';
 import 'package:isthmus_ui/src/widgets/status.dart';
 import 'package:isthmus_ui/src/widgets/surfaces.dart';
 import 'package:material_ui/material_ui.dart';

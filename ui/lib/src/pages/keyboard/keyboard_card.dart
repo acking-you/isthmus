@@ -7,7 +7,7 @@ import 'package:isthmus_ui/src/pages/keyboard/identify_mode_dialog.dart';
 import 'package:isthmus_ui/src/state/app_store.dart';
 import 'package:isthmus_ui/src/theme/app_icons.dart';
 import 'package:isthmus_ui/src/theme/app_theme.dart';
-import 'package:isthmus_ui/src/theme/glass.dart';
+import 'package:isthmus_ui/src/theme/glass_segmented.dart';
 import 'package:isthmus_ui/src/widgets/device_header.dart';
 import 'package:isthmus_ui/src/widgets/setting_rows.dart';
 import 'package:isthmus_ui/src/widgets/surfaces.dart';
