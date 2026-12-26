@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub use isthmus_pasteboard::{Format, MAX_SAVED, Saved};
 
-use crate::{Access, Contents, Error, Pasteboard};
+use crate::{Access, Contents, Error, Pasteboard, SystemPasteboard};
 
 /// How long an app gets to act on the copy keys. Nothing selected means
 /// nothing is copied, so this is also what an empty selection costs.
@@ -28,9 +28,10 @@ pub const LATE_PATIENCE: Duration = Duration::from_millis(1500);
 
 const LOOK: Duration = Duration::from_millis(10);
 
-/// The clipboard while it is lent to the translator.
-pub struct Borrowed<'a> {
-    board: &'a dyn Pasteboard,
+/// The clipboard while it is lent to the translator. Generic over the
+/// clipboard, the system's unless a test lends one in memory.
+pub struct Borrowed<'a, P: Pasteboard + ?Sized = SystemPasteboard> {
+    board: &'a P,
     late: Cell<Option<Late>>,
     /// The user copied something meanwhile, which was left there.
     theirs: Cell<bool>,
@@ -46,8 +47,8 @@ pub struct Late {
     until: Instant,
 }
 
-impl<'a> Borrowed<'a> {
-    pub fn new(board: &'a dyn Pasteboard) -> Self {
+impl<'a, P: Pasteboard + ?Sized> Borrowed<'a, P> {
+    pub fn new(board: &'a P) -> Self {
         Self {
             board,
             late: Cell::new(None),
@@ -145,7 +146,7 @@ impl<'a> Borrowed<'a> {
 impl Late {
     /// Undoes the awaited copy if it has arrived: whether it did. Call it
     /// until then or until [`Late::over`].
-    pub fn settle(&self, board: &dyn Pasteboard) -> Result<bool, Error> {
+    pub fn settle<P: Pasteboard + ?Sized>(&self, board: &P) -> Result<bool, Error> {
         if self.over() || board.change_count() == self.before {
             return Ok(false);
         }
@@ -162,7 +163,7 @@ impl Late {
     /// The same copy still awaited after the clipboard was changed on
     /// purpose, to be undone to what it holds now. `None` when that cannot
     /// be kept.
-    pub(crate) fn after_change(self, board: &dyn Pasteboard) -> Option<Self> {
+    pub(crate) fn after_change<P: Pasteboard + ?Sized>(self, board: &P) -> Option<Self> {
         if self.over() || board.change_count() == self.before {
             return Some(self);
         }

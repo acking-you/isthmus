@@ -8,7 +8,7 @@ use super::{arg, optional_arg};
 use crate::envelope::Reply;
 use crate::error::CtlError;
 use crate::host::Host;
-use crate::translate::{self, Private};
+use crate::translate::Private;
 
 /// One variant per row of this subject in the ops table of
 /// docs/architecture.md, carrying that op's arguments.
@@ -111,14 +111,14 @@ impl Op {
                         .collect()
                 })
             }
-            Op::Copy => Reply::data(host.with_clipboard(translate::copy)?),
-            Op::Clipboard { ask } => Reply::data(translate::clipboard(&*host.pasteboard()?, ask)?),
+            Op::Copy => Reply::data(host.copy_selection()?),
+            Op::Clipboard { ask } => Reply::data(host.read_clipboard(ask)?),
             Op::OwnCopy => {
                 host.stop_awaiting_copy()?;
                 Ok(Reply::Message("what is copied now is the user's".into()))
             }
             Op::Paste(text) => {
-                let pasted = host.with_clipboard(|lent| translate::replace(lent, &text.0))??;
+                let pasted = host.paste(&text.0)?;
                 Reply::data(json!({ "pasted": pasted }))
             }
         }

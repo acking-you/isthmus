@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 
 use crate::borrow::{Borrowed, Late};
 use crate::decide::Decider;
-use crate::{Access, Error, POLL, Pasteboard};
+use crate::{Access, Error, POLL, Pasteboard, SystemPasteboard};
 
 /// What a [`Watcher`] keeps, locked while the clipboard is changed or read
 /// by it, so that nobody sees a counter from the middle of a change.
@@ -23,7 +23,7 @@ struct State {
 impl State {
     /// Undoes the late copy if it arrived. A copy of the user's that the
     /// watcher has not seen yet stays to be shared.
-    fn settle(&mut self, board: &dyn Pasteboard) {
+    fn settle<P: Pasteboard + ?Sized>(&mut self, board: &P) {
         let Some(late) = self.late.take() else {
             return;
         };
@@ -41,7 +41,7 @@ impl State {
     }
 
     /// Puts another computer's text on the clipboard as already shared.
-    fn put(&mut self, board: &dyn Pasteboard, text: &str) -> Result<(), Error> {
+    fn put<P: Pasteboard + ?Sized>(&mut self, board: &P, text: &str) -> Result<(), Error> {
         self.settle(board);
         board.write(text)?;
         self.decider.received(text, board.change_count());
@@ -56,9 +56,10 @@ impl State {
 const PUT_PATIENCE: Duration = Duration::from_millis(100);
 
 /// Watches the clipboard on a thread of its own, and puts text from other
-/// computers on it.
-pub struct Watcher {
-    pasteboard: Arc<dyn Pasteboard>,
+/// computers on it. Generic over the clipboard, the system's unless a test
+/// watches one in memory.
+pub struct Watcher<P: Pasteboard + ?Sized = SystemPasteboard> {
+    pasteboard: Arc<P>,
     state: Arc<Mutex<State>>,
     /// Text from another computer that arrived while the clipboard was
     /// lent, for the thread to put there.
@@ -69,11 +70,11 @@ pub struct Watcher {
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
-impl Watcher {
+impl<P: Pasteboard + ?Sized + 'static> Watcher<P> {
     /// Starts watching `pasteboard`, calling `on_copy` with each new text
     /// copied on this computer, on the watcher's thread.
     pub fn start(
-        pasteboard: Arc<dyn Pasteboard>,
+        pasteboard: Arc<P>,
         on_copy: impl Fn(String) + Send + 'static,
     ) -> std::io::Result<Self> {
         let state = Arc::new(Mutex::new(State {
@@ -151,6 +152,20 @@ impl Watcher {
         })
     }
 
+    /// Reads the clipboard once, on a thread of its own, so that macOS
+    /// shows its prompt (and lists Isthmus in System Settings, where the
+    /// user can choose "always allow"). What it reads is not shared.
+    pub fn request_access(&self) {
+        let pasteboard = self.pasteboard.clone();
+        let _ = std::thread::Builder::new()
+            .name("isthmus-clipboard-ask".into())
+            .spawn(move || {
+                let _ = pasteboard.read();
+            });
+    }
+}
+
+impl<P: Pasteboard + ?Sized> Watcher<P> {
     /// Puts `text`, from another computer, on this clipboard without
     /// sharing it again. While the clipboard is lent the text waits for it
     /// to come back, and this returns at once.
@@ -168,7 +183,7 @@ impl Watcher {
     /// Runs `work`, which borrows the clipboard and puts it back (see
     /// [`borrow`]), without sharing anything it does to it. A copy that
     /// arrives only after it is undone by the thread.
-    pub fn quietly<R>(&self, work: impl FnOnce(&Borrowed<'_>) -> R) -> R {
+    pub fn quietly<R>(&self, work: impl FnOnce(&Borrowed<'_, P>) -> R) -> R {
         // Held throughout, so the watcher sees neither the changes nor a
         // counter from the middle of them.
         let mut state = self.state.lock();
@@ -197,7 +212,7 @@ impl Watcher {
     }
 
     /// The clipboard itself, to be read.
-    pub fn pasteboard(&self) -> &Arc<dyn Pasteboard> {
+    pub fn pasteboard(&self) -> &Arc<P> {
         &self.pasteboard
     }
 
@@ -211,18 +226,6 @@ impl Watcher {
         self.blocked.load(Ordering::Relaxed)
     }
 
-    /// Reads the clipboard once, on a thread of its own, so that macOS
-    /// shows its prompt (and lists Isthmus in System Settings, where the
-    /// user can choose "always allow"). What it reads is not shared.
-    pub fn request_access(&self) {
-        let pasteboard = self.pasteboard.clone();
-        let _ = std::thread::Builder::new()
-            .name("isthmus-clipboard-ask".into())
-            .spawn(move || {
-                let _ = pasteboard.read();
-            });
-    }
-
     /// Stops the thread and waits for it.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -232,7 +235,7 @@ impl Watcher {
     }
 }
 
-impl Drop for Watcher {
+impl<P: Pasteboard + ?Sized> Drop for Watcher<P> {
     fn drop(&mut self) {
         self.stop();
     }
@@ -325,7 +328,7 @@ mod tests {
         settles_on(text("mine"));
 
         // Another borrow or a paired computer's text does not end the wait.
-        let give_up = |lent: &Borrowed<'_>| {
+        let give_up = |lent: &Borrowed<'_, FakePasteboard>| {
             let nothing = lent.copy_selection(|| true, Duration::from_millis(20));
             assert_eq!(nothing.unwrap(), None);
         };

@@ -3,8 +3,9 @@
 //! [`TranslateService`] prepares requests and never touches the clipboard;
 //! `isthmus-clipboard` borrows it and never presses a key. This is where
 //! they meet: a clipboard that is changed always comes from file sharing's
-//! watcher ([`crate::link::Link::borrow_clipboard`]), so nothing the
-//! translator does to it reaches a paired computer.
+//! watcher ([`crate::link::Link::copy_selection`] and
+//! [`crate::link::Link::paste`]), so nothing the translator does to it
+//! reaches a paired computer.
 
 use std::sync::Arc;
 
@@ -109,7 +110,7 @@ impl Taken {
 /// The selection of the app in front, copied with its own copy keys. A
 /// clipboard that cannot be put aside or read counts as nothing selected:
 /// the popup then opens for typing.
-pub(crate) fn copy(lent: &Borrowed<'_>) -> Taken {
+pub(crate) fn copy<P: Pasteboard + ?Sized>(lent: &Borrowed<'_, P>) -> Taken {
     let press = || press(Keystroke::Copy);
     Taken::of(
         lent.copy_selection(press, COPY_PATIENCE)
@@ -122,7 +123,7 @@ pub(crate) fn copy(lent: &Borrowed<'_>) -> Taken {
 
 /// What the clipboard holds. Without permission it is read only when `ask`
 /// is set, by a click that says so, since macOS then asks the user.
-pub(crate) fn clipboard(board: &dyn Pasteboard, ask: bool) -> Result<Taken, CtlError> {
+pub(crate) fn clipboard<P: Pasteboard + ?Sized>(board: &P, ask: bool) -> Result<Taken, CtlError> {
     let access = board.access();
     let contents = match access {
         Access::Allowed => Some(board.read()),
@@ -136,7 +137,10 @@ pub(crate) fn clipboard(board: &dyn Pasteboard, ask: bool) -> Result<Taken, CtlE
 }
 
 /// Pastes `text` over the selection of the app in front.
-pub(crate) fn replace(lent: &Borrowed<'_>, text: &str) -> Result<bool, CtlError> {
+pub(crate) fn replace<P: Pasteboard + ?Sized>(
+    lent: &Borrowed<'_, P>,
+    text: &str,
+) -> Result<bool, CtlError> {
     let press = || press(Keystroke::Paste);
     lent.paste(text, press, PASTE_PATIENCE)
         .map_err(clipboard_error)

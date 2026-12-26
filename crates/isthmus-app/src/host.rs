@@ -26,8 +26,8 @@
 
 use std::sync::Arc;
 
+use isthmus_clipboard::SystemPasteboard;
 use isthmus_clipboard::borrow::Borrowed;
-use isthmus_clipboard::{Pasteboard, SystemPasteboard};
 use isthmus_input::Error as ServiceError;
 use parking_lot::Mutex;
 
@@ -36,7 +36,7 @@ use crate::error::{CtlError, ErrorCode};
 use crate::events::HintSink;
 use crate::input::{self, Service};
 use crate::link::{self, Link};
-use crate::translate::{self, Translator};
+use crate::translate::{self, Taken, Translator};
 
 /// Starts the service; the host calls it at most once per process. Boxed,
 /// like the three starters below: each is a stored callback, the real start
@@ -201,22 +201,24 @@ impl Host {
         }
     }
 
-    /// Runs `work` on the clipboard, through file sharing's watcher when it
-    /// runs, so nothing `work` does to it is shared. A copy of Isthmus
-    /// without file sharing has no watcher to hide it from, and none to undo
-    /// a copy that arrives late.
-    pub(crate) fn with_clipboard<R>(
-        &self,
-        work: impl FnOnce(&Borrowed<'_>) -> R,
-    ) -> Result<R, CtlError> {
-        let mut work = Some(work);
-        let mut result = None;
-        let mut once = |lent: &Borrowed<'_>| result = work.take().map(|work| work(lent));
+    /// Copies the selection of the app in front, through file sharing's
+    /// watcher when it runs, so nothing that does to the clipboard is
+    /// shared. A copy of Isthmus without file sharing has no watcher to hide
+    /// it from, and none to undo a copy that arrives late.
+    pub(crate) fn copy_selection(&self) -> Result<Taken, CtlError> {
+        Ok(match self.link_if_any()? {
+            Some(link) => link.copy_selection(),
+            None => translate::copy(&Borrowed::new(&SystemPasteboard)),
+        })
+    }
+
+    /// Pastes `text` over the selection of the app in front, borrowing the
+    /// clipboard as [`Host::copy_selection`] does.
+    pub(crate) fn paste(&self, text: &str) -> Result<bool, CtlError> {
         match self.link_if_any()? {
-            Some(link) => link.borrow_clipboard(&mut once),
-            None => once(&Borrowed::new(&SystemPasteboard)),
+            Some(link) => link.paste(text),
+            None => translate::replace(&Borrowed::new(&SystemPasteboard), text),
         }
-        result.ok_or_else(|| CtlError::internal("the clipboard was not lent"))
     }
 
     /// The user is about to copy from Isthmus itself.
@@ -227,13 +229,13 @@ impl Host {
         Ok(())
     }
 
-    /// The clipboard, to be read. Not borrowed: macOS may hold the reader
-    /// until the user answers its question.
-    pub(crate) fn pasteboard(&self) -> Result<Arc<dyn Pasteboard>, CtlError> {
-        Ok(match self.link_if_any()? {
-            Some(link) => link.pasteboard(),
-            None => Arc::new(SystemPasteboard),
-        })
+    /// What the clipboard holds, for the popup. Not borrowed: macOS may
+    /// hold the reader until the user answers its question.
+    pub(crate) fn read_clipboard(&self, ask: bool) -> Result<Taken, CtlError> {
+        match self.link_if_any()? {
+            Some(link) => link.read_clipboard(ask),
+            None => translate::clipboard(&SystemPasteboard, ask),
+        }
     }
 
     /// File sharing, or nothing when it could not start.

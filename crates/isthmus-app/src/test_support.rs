@@ -39,7 +39,7 @@ use crate::host::Host;
 use crate::input::Service;
 use crate::link::{ClipboardAccess, ClipboardState, Link};
 use crate::ops::call;
-use crate::translate::Translator;
+use crate::translate::{self, Taken, Translator};
 
 /// A service that keeps its settings in memory and records what it was
 /// asked, with switches for the failures a test needs.
@@ -245,18 +245,24 @@ impl Link for FakeLink {
     }
 
     /// Lends an empty clipboard, never the user's.
-    fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>)) {
+    fn copy_selection(&self) -> Taken {
         self.record("borrow clipboard".into());
-        work(&Borrowed::new(&EmptyPasteboard));
+        translate::copy(&Borrowed::new(&EmptyPasteboard))
+    }
+
+    /// Lends an empty clipboard, which takes no text, so no key is pressed.
+    fn paste(&self, text: &str) -> Result<bool, CtlError> {
+        self.record("borrow clipboard".into());
+        translate::replace(&Borrowed::new(&EmptyPasteboard), text)
     }
 
     fn stop_awaiting_copy(&self) {
         self.record("stop awaiting copy".into());
     }
 
-    fn pasteboard(&self) -> Arc<dyn Pasteboard> {
+    fn read_clipboard(&self, ask: bool) -> Result<Taken, CtlError> {
         self.record("read clipboard".into());
-        Arc::new(EmptyPasteboard)
+        translate::clipboard(&EmptyPasteboard, ask)
     }
 
     fn cancel_pairing(&self) {

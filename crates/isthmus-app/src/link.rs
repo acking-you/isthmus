@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use isthmus_clipboard::borrow::Borrowed;
-use isthmus_clipboard::{Access, Pasteboard, SystemPasteboard, Watcher};
+use isthmus_clipboard::{Access, SystemPasteboard, Watcher};
 use isthmus_link::{DeviceId, Error as LinkError, LinkOptions, LinkService, LinkStatus};
 
 use crate::error::{CtlError, ErrorCode};
 use crate::events::{Hint, HintSink};
+use crate::translate::{self, Taken};
 
 /// What the link ops need from file sharing: [`LinkService`]'s methods, as
 /// a trait so the tests can stand in a fake. Used as `Arc<dyn Link>`: it is
@@ -34,14 +35,18 @@ pub(crate) trait Link: Send + Sync {
     fn clipboard(&self) -> ClipboardState;
     /// Raises macOS's clipboard prompt once.
     fn request_clipboard_access(&self);
-    /// Runs `work` on this computer's clipboard without sharing anything it
-    /// does to it.
-    fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>));
+    /// The selection of the app in front, copied through this computer's
+    /// clipboard without sharing anything that does to it.
+    fn copy_selection(&self) -> Taken;
+    /// Pastes `text` over the selection of the app in front, the same way.
+    /// Whether it did.
+    fn paste(&self, text: &str) -> Result<bool, CtlError>;
     /// What is copied from now on is the user's, not a late answer to the
     /// translator.
     fn stop_awaiting_copy(&self);
-    /// This computer's clipboard, to be read.
-    fn pasteboard(&self) -> Arc<dyn Pasteboard>;
+    /// What this computer's clipboard holds, for the popup. Not borrowed:
+    /// macOS may hold the reader until the user answers its question.
+    fn read_clipboard(&self, ask: bool) -> Result<Taken, CtlError>;
     fn shutdown(&self);
 }
 
@@ -164,10 +169,17 @@ impl Link for SharedLink {
         }
     }
 
-    fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>)) {
+    fn copy_selection(&self) -> Taken {
         match &self.watcher {
-            Some(watcher) => watcher.quietly(work),
-            None => work(&Borrowed::new(&SystemPasteboard)),
+            Some(watcher) => watcher.quietly(translate::copy),
+            None => translate::copy(&Borrowed::new(&SystemPasteboard)),
+        }
+    }
+
+    fn paste(&self, text: &str) -> Result<bool, CtlError> {
+        match &self.watcher {
+            Some(watcher) => watcher.quietly(|lent| translate::replace(lent, text)),
+            None => translate::replace(&Borrowed::new(&SystemPasteboard), text),
         }
     }
 
@@ -177,10 +189,10 @@ impl Link for SharedLink {
         }
     }
 
-    fn pasteboard(&self) -> Arc<dyn Pasteboard> {
+    fn read_clipboard(&self, ask: bool) -> Result<Taken, CtlError> {
         match &self.watcher {
-            Some(watcher) => watcher.pasteboard().clone(),
-            None => Arc::new(SystemPasteboard),
+            Some(watcher) => translate::clipboard(&**watcher.pasteboard(), ask),
+            None => translate::clipboard(&SystemPasteboard, ask),
         }
     }
 
