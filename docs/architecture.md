@@ -65,6 +65,8 @@ isthmus/
     └── release/               # the DMG, the update manifest and its key (docs/updates.md)
 ```
 
+### Dependencies
+
 Dependencies point one way:
 
 ```text
