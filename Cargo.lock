@@ -590,6 +590,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "isthmus-language"
+version = "0.1.8"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "isthmus-link"
 version = "0.1.8"
 dependencies = [
@@ -728,6 +735,7 @@ name = "isthmus-translate"
 version = "0.1.8"
 dependencies = [
  "isthmus-core",
+ "isthmus-language",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "parking_lot",

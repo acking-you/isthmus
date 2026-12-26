@@ -19,13 +19,14 @@
 
 pub mod apps;
 mod error;
-pub mod language;
 pub mod liftgate;
 mod platform;
 pub mod request;
 mod service;
 pub mod settings;
 pub mod shortcut;
+
+pub use isthmus_language as language;
 
 pub use crate::error::Error;
 pub use crate::language::{Direction, Language};

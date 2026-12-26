@@ -10,6 +10,11 @@
 //! This picks a direction, not a label for a library catalogue, so a wrong
 //! guess between two European languages costs nothing: both go to the same
 //! target.
+//!
+//! This crate decides which language a text is in and which language it
+//! becomes. It reads nothing but the text it is given: no file, no network
+//! and no system call. Which target the user keeps is the settings' to
+//! remember, and asking a service for the translation is the request's.
 
 use serde::{Deserialize, Serialize};
 

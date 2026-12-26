@@ -1,0 +1,15 @@
+[package]
+name = "isthmus-language"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Reading a text's language offline and choosing which way it is translated"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
