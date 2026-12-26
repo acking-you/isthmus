@@ -192,7 +192,7 @@ fn wait(patience: Duration, mut done: impl FnMut() -> bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::FakePasteboard;
+    use crate::fake::FakePasteboard;
 
     fn text(text: &str) -> Contents {
         Contents::Text(text.into())
