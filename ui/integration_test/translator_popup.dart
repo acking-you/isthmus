@@ -46,7 +46,9 @@ Future<void> main(List<String> arguments) async {
   } else {
     // The Windows runner shows the window at the first frame. On macOS it
     // starts hidden and need not draw one.
-    if (Platform.isWindows) await WidgetsBinding.instance.endOfFrame;
+    while (Platform.isWindows && !await windowManager.isVisible()) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
     await windowManager.hide();
   }
   final state = await _translator.invokeMethod<String>('configure', {
