@@ -28,10 +28,10 @@ use super::{
     ButtonEvent, ButtonOutcome, Chord, MiddleOutcome, MouseContext, ScrollEvent, ScrollOutcome,
     Synth,
 };
-use crate::context::AppClass;
-use crate::hidmap;
-use crate::keys::{Mods, kc};
-use crate::settings::MouseProfile;
+use isthmus_input_apps::AppClass;
+use isthmus_input_hidmap as hidmap;
+use isthmus_input_keys::{Mods, kc};
+use isthmus_input_settings::MouseProfile;
 
 /// `kCGMouseEventButtonNumber` of the back button (mouse button 4).
 pub const BACK_BUTTON: i64 = 3;
@@ -236,8 +236,8 @@ fn zoom_keys(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::context::{AppProfile, AppTraits};
-    use crate::keys::Flags;
+    use isthmus_input_apps::{AppProfile, AppTraits};
+    use isthmus_input_keys::Flags;
 
     /// Windows Ctrl as it arrives under the Windows profile.
     const CTRL: Flags = Flags::COMMAND.union(Flags::DEV_RCMD);

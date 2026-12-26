@@ -198,7 +198,7 @@ pub mod kc {
 
 /// `CGEventFlags` as raw bits: device-independent modifier masks plus the
 /// device-dependent side bits. Isthmus reads the side bits to tell a
-/// keyboard it remapped from one it left alone (see [`crate::hidmap`]).
+/// keyboard it remapped from one it left alone (see `isthmus-input-hidmap`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Flags(pub u64);
 

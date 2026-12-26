@@ -1,0 +1,18 @@
+[package]
+name = "isthmus-input-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "The event tap's decisions for keys, wheel and buttons, without an operating system"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-input-apps.workspace = true
+isthmus-input-hidmap.workspace = true
+isthmus-input-keys.workspace = true
+isthmus-input-settings.workspace = true

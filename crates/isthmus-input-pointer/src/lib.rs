@@ -11,13 +11,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::settings::{MouseProfile, POINTER_SPEED_RANGE, PointerMode};
+use isthmus_input_settings::{MouseProfile, POINTER_SPEED_RANGE, PointerMode};
 
 /// The properties to write on one pointer service.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "mode")]
 pub enum PointerPlan {
-    /// Put back what the system had (see [`crate::journal`]).
+    /// Put back what the system had (see `isthmus-input-journal`).
     System,
     /// `HIDUseLinearScalingMouseAcceleration = 1`, then the gain into the
     /// service's acceleration key, as 16.16 fixed point.

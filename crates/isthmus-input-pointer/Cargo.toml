@@ -1,0 +1,16 @@
+[package]
+name = "isthmus-input-pointer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Windows pointer speed as the gain or acceleration a Mac mouse service takes"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-input-settings.workspace = true
+serde.workspace = true

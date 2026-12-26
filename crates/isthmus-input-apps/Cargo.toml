@@ -1,0 +1,16 @@
+[package]
+name = "isthmus-input-apps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Which app is in front and how the keyboard treats it"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-input-settings.workspace = true
+serde.workspace = true

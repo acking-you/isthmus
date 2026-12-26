@@ -29,9 +29,9 @@
 
 use super::rules::{self, Decision};
 use super::{Chord, Fate, KeyContext, KeyEvent, KeyOutcome, KeyPhase, Synth};
-use crate::context::AppClass;
-use crate::hidmap::{self, HidProfile, WinKey};
-use crate::keys::{Flags, KeyCode, kc};
+use isthmus_input_apps::AppClass;
+use isthmus_input_hidmap::{self as hidmap, HidProfile, WinKey};
+use isthmus_input_keys::{Flags, KeyCode, kc};
 
 /// How long Win may be held and still count as a tap of the Start key: a
 /// longer press is a chord the user changed their mind about.
@@ -61,7 +61,7 @@ const KEY_BITS: Flags = Flags::FN.union(Flags::NUMERIC_PAD).union(Flags::HELP);
 const OPTION_BITS: Flags = Flags::OPTION.union(Flags::DEV_LALT).union(Flags::DEV_RALT);
 
 /// The synthetic Command the switcher holds: left-hand, as
-/// [`crate::keys::Mods::to_flags`] writes it.
+/// [`isthmus_input_keys::Mods::to_flags`] writes it.
 const SYNTHETIC_COMMAND: Flags = Flags::COMMAND.union(Flags::DEV_LCMD);
 
 /// What a key-down decided, replayed for that key's autorepeats and key-up.
@@ -529,11 +529,11 @@ fn dropped() -> KeyOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::context::{AppProfile, AppTraits};
-    use crate::engine::{Action, SystemHotkeys};
-    use crate::hidmap::profile_for;
-    use crate::keys::Mods;
-    use crate::settings::ShortcutGroups;
+    use crate::{Action, SystemHotkeys};
+    use isthmus_input_apps::{AppProfile, AppTraits};
+    use isthmus_input_hidmap::profile_for;
+    use isthmus_input_keys::Mods;
+    use isthmus_input_settings::ShortcutGroups;
 
     const NC: Flags = Flags::NON_COALESCED;
     /// Windows Ctrl, Win and Alt as they arrive under the Windows profile.

@@ -7,7 +7,7 @@
 //! allocation on the tap thread.
 //!
 //! Rows match the **exact** set of Windows modifiers (Ctrl, Win, Alt,
-//! Shift) that [`crate::hidmap::decode`] read from the side bits, never a
+//! Shift) that [`isthmus_input_hidmap::decode`] read from the side bits, never a
 //! subset, so Ctrl+Shift+T is not Ctrl+T. A row marked `carry_shift`
 //! matches with or without Shift and adds Shift to its output when held,
 //! which is how the "(+Shift)" rows of the documentation read.
@@ -27,10 +27,10 @@
 //!    group that is switched off (Ctrl+H, Ctrl+F4, Ctrl+Esc), so a group
 //!    that is on must come first.
 
-use crate::context::{AppClass, AppProfile, AppTraits};
-use crate::hidmap::WinMods;
-use crate::keys::{KeyCode, Mods, kc};
-use crate::settings::ShortcutGroups;
+use isthmus_input_apps::{AppClass, AppProfile, AppTraits};
+use isthmus_input_hidmap::WinMods;
+use isthmus_input_keys::{KeyCode, Mods, kc};
+use isthmus_input_settings::ShortcutGroups;
 
 use super::{Action, Chord, SystemHotkeys};
 
@@ -234,7 +234,7 @@ mod win {
 
 /// The macOS modifier sets the table sends, named as macOS writes them.
 mod mac {
-    use crate::keys::Mods;
+    use isthmus_input_keys::Mods;
 
     pub(super) const NONE: Mods = Mods::NONE;
     pub(super) const COMMAND: Mods = Mods::COMMAND;

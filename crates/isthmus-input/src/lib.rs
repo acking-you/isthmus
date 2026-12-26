@@ -12,18 +12,19 @@
 //! Everything above the operating system is plain data and tested on any
 //! host; macOS calls live only under `platform/macos`.
 
-pub mod context;
-pub mod device;
-pub mod engine;
 pub mod error;
-pub mod hidmap;
-pub mod journal;
-pub mod keys;
 pub mod platform;
-pub mod pointer;
 pub mod service;
-pub mod settings;
 pub mod status;
+
+pub use isthmus_input_apps as context;
+pub use isthmus_input_device as device;
+pub use isthmus_input_engine as engine;
+pub use isthmus_input_hidmap as hidmap;
+pub use isthmus_input_journal as journal;
+pub use isthmus_input_keys as keys;
+pub use isthmus_input_pointer as pointer;
+pub use isthmus_input_settings as settings;
 
 pub use error::Error;
 pub use service::{ChangeSink, InputService, ServiceOptions};

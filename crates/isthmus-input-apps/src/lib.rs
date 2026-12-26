@@ -1,36 +1,15 @@
 //! Which app is in front, and what that means for the keyboard.
 //!
 //! Every app falls into one [`AppClass`], which decides both the HID mapping
-//! the keyboards get while it is frontmost ([`crate::hidmap::HidProfile`])
+//! the keyboards get while it is frontmost (`HidProfile`)
 //! and which shortcut groups the event tap translates. [`AppTraits`] add the
 //! per-app fixes (browsers, VS Code, Office, Finder) on top of the standard
 //! class. The user's [`AppRule`]s win over the built-in lists here.
 
 use serde::{Deserialize, Serialize};
 
-use crate::settings::AppRule;
-
-/// How an app is treated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AppClass {
-    /// Terminals: Ctrl stays Ctrl (Ctrl+C interrupts), Ctrl+Shift+C/V copy
-    /// and paste, window and system shortcuts still work.
-    Terminal,
-    /// Apps whose own Windows keymap uses Ctrl, such as JetBrains IDEs with
-    /// their Windows keymap, Emacs and Vim: Ctrl stays Ctrl, and only window
-    /// and system shortcuts are translated.
-    NativeCtrl,
-    /// Virtual machines and remote desktops: keys go through as the keyboard
-    /// has them (positions only), and nothing is translated, so the Windows
-    /// on the other side sees Ctrl, Win and Alt.
-    Passthrough,
-    /// Windows habits in full: Ctrl acts as Command. Also what a class this
-    /// build does not know reads as.
-    #[default]
-    #[serde(other)]
-    Standard,
-}
+pub use isthmus_input_settings::AppClass;
+use isthmus_input_settings::AppRule;
 
 /// Per-app fixes inside [`AppClass::Standard`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

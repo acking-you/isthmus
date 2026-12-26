@@ -27,11 +27,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::context::AppClass;
-use crate::device::Layout;
-use crate::keys::usage::{self, HidUsage};
-use crate::keys::{Flags, KeyCode, kc};
-use crate::settings::KeyboardStyle;
+use isthmus_input_device::Layout;
+use isthmus_input_keys::usage::{self, HidUsage};
+use isthmus_input_keys::{Flags, KeyCode, kc};
+use isthmus_input_settings::AppClass;
+use isthmus_input_settings::KeyboardStyle;
 
 /// The mapping a Windows-style keyboard has while some app is frontmost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

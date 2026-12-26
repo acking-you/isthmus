@@ -13,6 +13,14 @@ workspace = true
 
 [dependencies]
 isthmus-core.workspace = true
+isthmus-input-apps.workspace = true
+isthmus-input-device.workspace = true
+isthmus-input-engine.workspace = true
+isthmus-input-hidmap.workspace = true
+isthmus-input-journal.workspace = true
+isthmus-input-keys.workspace = true
+isthmus-input-pointer.workspace = true
+isthmus-input-settings.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true

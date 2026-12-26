@@ -402,7 +402,7 @@ pub fn is_kvm(service: &HidService) -> bool {
 /// F1–F12 unless `HIDFKeyMode` says otherwise. Apple's keyboards report the
 /// USB id over USB and the Bluetooth SIG id over Bluetooth, so testing only
 /// the USB id would take a Bluetooth Magic Keyboard for a PC keyboard.
-pub(crate) fn is_apple_vendor(vendor_id: u32) -> bool {
+pub fn is_apple_vendor(vendor_id: u32) -> bool {
     matches!(vendor_id, APPLE_VENDOR_ID | APPLE_BLUETOOTH_VENDOR_ID)
 }
 

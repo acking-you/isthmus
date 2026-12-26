@@ -35,6 +35,14 @@ isthmus-link-wire = { path = "crates/isthmus-link-wire", version = "0.1.0" }
 isthmus-awake = { path = "crates/isthmus-awake", version = "0.1.0" }
 isthmus-clipboard = { path = "crates/isthmus-clipboard", version = "0.1.0" }
 isthmus-translate = { path = "crates/isthmus-translate", version = "0.1.0" }
+isthmus-input-keys = { path = "crates/isthmus-input-keys", version = "0.1.0" }
+isthmus-input-settings = { path = "crates/isthmus-input-settings", version = "0.1.0" }
+isthmus-input-apps = { path = "crates/isthmus-input-apps", version = "0.1.0" }
+isthmus-input-device = { path = "crates/isthmus-input-device", version = "0.1.0" }
+isthmus-input-hidmap = { path = "crates/isthmus-input-hidmap", version = "0.1.0" }
+isthmus-input-journal = { path = "crates/isthmus-input-journal", version = "0.1.0" }
+isthmus-input-pointer = { path = "crates/isthmus-input-pointer", version = "0.1.0" }
+isthmus-input-engine = { path = "crates/isthmus-input-engine", version = "0.1.0" }
 
 clap = { version = "4.5", features = ["derive"] }
 libc = "0.2.190"

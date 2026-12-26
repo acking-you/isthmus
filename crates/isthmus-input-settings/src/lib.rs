@@ -14,8 +14,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::context::AppClass;
-
 /// The version this build writes.
 pub const SETTINGS_VERSION: u32 = 1;
 
@@ -77,7 +75,7 @@ pub enum LayoutChoice {
     Mac,
     /// Ctrl | Win | Alt | space.
     Pc,
-    /// Whatever [`crate::device::detect_layout`] decides.
+    /// Whatever `detect_layout` decides.
     #[serde(other)]
     Auto,
 }
@@ -100,7 +98,7 @@ pub struct KeyboardSettings {
     pub enabled: bool,
     /// The style of a keyboard with no entry in `devices`.
     pub default_style: KeyboardStyle,
-    /// Per-keyboard choices, keyed by [`crate::device::DeviceId`].
+    /// Per-keyboard choices, keyed by `DeviceId`.
     pub devices: Vec<KeyboardDeviceSettings>,
     pub groups: ShortcutGroups,
     /// Shift pressed and released alone selects the previous input source,
@@ -108,7 +106,7 @@ pub struct KeyboardSettings {
     /// with the input source group on and an input method installed.
     pub shift_switches_input: bool,
     /// The user's own app classes, on top of the built-in lists in
-    /// [`crate::context`].
+    /// `isthmus-input-apps`.
     pub app_rules: Vec<AppRule>,
     /// Keys a newer version wrote in this section, kept so this one does not
     /// delete them.
@@ -213,6 +211,28 @@ impl Default for ShortcutGroups {
     }
 }
 
+/// How an app is treated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppClass {
+    /// Terminals: Ctrl stays Ctrl (Ctrl+C interrupts), Ctrl+Shift+C/V copy
+    /// and paste, window and system shortcuts still work.
+    Terminal,
+    /// Apps whose own Windows keymap uses Ctrl, such as JetBrains IDEs with
+    /// their Windows keymap, Emacs and Vim: Ctrl stays Ctrl, and only window
+    /// and system shortcuts are translated.
+    NativeCtrl,
+    /// Virtual machines and remote desktops: keys go through as the keyboard
+    /// has them (positions only), and nothing is translated, so the Windows
+    /// on the other side sees Ctrl, Win and Alt.
+    Passthrough,
+    /// Windows habits in full: Ctrl acts as Command. Also what a class this
+    /// build does not know reads as.
+    #[default]
+    #[serde(other)]
+    Standard,
+}
+
 /// The user's class for one app, which wins over the built-in lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -243,7 +263,7 @@ pub struct MouseSettings {
     pub enabled: bool,
     /// The profile of a wheel mouse with no entry in `devices`.
     pub defaults: MouseProfile,
-    /// Per-mouse profiles, keyed by [`crate::device::DeviceId`].
+    /// Per-mouse profiles, keyed by `DeviceId`.
     pub devices: Vec<MouseDeviceSettings>,
     /// Holding the middle button and moving the mouse scrolls, as Windows
     /// autoscroll does; a middle click without movement still clicks.

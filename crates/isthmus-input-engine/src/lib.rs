@@ -14,10 +14,10 @@ pub mod keyboard;
 pub mod mouse;
 mod rules;
 
-use crate::context::AppProfile;
-use crate::hidmap::HidProfile;
-use crate::keys::{Flags, KeyCode, Mods, kc};
-use crate::settings::{MouseProfile, ShortcutGroups};
+use isthmus_input_apps::AppProfile;
+use isthmus_input_hidmap::HidProfile;
+use isthmus_input_keys::{Flags, KeyCode, Mods, kc};
+use isthmus_input_settings::{MouseProfile, ShortcutGroups};
 
 /// What happened to a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,7 +241,7 @@ impl Default for SystemHotkeys {
 #[derive(Debug, Clone, Copy)]
 pub struct KeyContext<'a> {
     pub app: AppProfile,
-    /// The mapping the keyboards have now (see [`crate::hidmap`]).
+    /// The mapping the keyboards have now (see [`isthmus_input_hidmap`]).
     pub hid_profile: HidProfile,
     pub groups: &'a ShortcutGroups,
     pub hotkeys: &'a SystemHotkeys,
