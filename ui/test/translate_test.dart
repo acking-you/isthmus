@@ -113,6 +113,41 @@ void main() {
     expect(popup.phase, PopupPhase.closed);
   });
 
+  /// A pinned popup is pressed over another selection. Until that is read
+  /// the old translation must not be left there to paste, because a paste
+  /// already goes to the new place.
+  test('a pinned popup never pastes the text before', () async {
+    final (:popup, :api, :client, :host) = _popup();
+    client.always = '第一';
+    await popup.open(const PopupRequest(text: 'first', editable: true));
+    await pumpEventQueue();
+    popup.togglePin();
+    expect((popup.output, popup.canReplace), ('第一', true));
+
+    api.selection = const TakenText(
+      text: 'second',
+      access: ClipboardAccess.allowed,
+    );
+    client.always = '第二';
+    final opening = popup.open(const PopupRequest(editable: true));
+    expect((popup.phase, popup.output), (PopupPhase.waiting, ''));
+    expect(popup.canReplace, isFalse);
+    // A language picked meanwhile waits for the text.
+    popup.choose(Language.ja);
+    await popup.replace();
+    await opening;
+    await pumpEventQueue();
+    expect(client.sent, ['first', 'second']);
+    expect(host.calls, isNot(contains('giveBack')));
+
+    // Pressed again while the window is giving the keyboard back.
+    host.onGiveBack = () => popup.open(const PopupRequest(text: 'third'));
+    await popup.replace();
+    await pumpEventQueue();
+    expect(api.calls.where((call) => call.contains('paste')), isEmpty);
+    expect(popup.source, 'third');
+  });
+
   /// Replacing overwrites the user's own text, so only a translation of all
   /// of it that came to its end may, and a paste that did not arrive leaves
   /// it on the clipboard.

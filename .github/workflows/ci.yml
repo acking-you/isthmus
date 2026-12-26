@@ -18,6 +18,10 @@ env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: "1.100.0"
   FLUTTER_VERSION: "3.50.3"
+  # The Windows app needs a fix from Flutter's beta: with 3.50 the translator's
+  # popup crashes the app while the main window draws (flutter/flutter#197347).
+  # Go back to FLUTTER_VERSION once a stable release has the fix.
+  FLUTTER_VERSION_WINDOWS: "3.52.0-0.2.pre"
 
 jobs:
   rust:
@@ -99,8 +103,8 @@ jobs:
           make build-isthmus-ffi-macos-debug
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
+          flutter-version: ${{ matrix.platform == 'windows' && env.FLUTTER_VERSION_WINDOWS || env.FLUTTER_VERSION }}
+          channel: ${{ matrix.platform == 'windows' && 'beta' || 'stable' }}
           cache: true
       - run: flutter pub get
       - name: The window comes back and still responds

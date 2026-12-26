@@ -171,6 +171,14 @@ class PopupController extends ChangeNotifier {
     replaceFailed = false;
     takenFrom = null;
     session++;
+    // A pinned popup still shows the text before this one, and a paste goes
+    // to the new selection from now on: nothing old may be left to paste.
+    source = '';
+    _output.clear();
+    _complete = false;
+    failure = null;
+    translation = null;
+    if (phase != PopupPhase.closed) _enter(PopupPhase.waiting);
     final reading = _readStatus();
     var text = request.text;
     if (_blank(text) &&
@@ -195,9 +203,7 @@ class PopupController extends ChangeNotifier {
         _typed = !_blank(text);
       }
     }
-    translation = null;
     if (_blank(text)) {
-      source = '';
       // Beside a password the clipboard may hold one: it is read only when
       // the user takes it.
       clipboardAsks = request.secure;
@@ -370,7 +376,9 @@ class PopupController extends ChangeNotifier {
   void startLiftgate() => unawaited(_translate(_restart(), start: true));
 
   void _again() {
-    if (phase == PopupPhase.input) {
+    // Without a text there is nothing to repeat: it is still being typed, or
+    // copied from the app in front.
+    if (phase == PopupPhase.input || _blank(source)) {
       _notify();
     } else {
       unawaited(_translate(_restart()));
@@ -517,7 +525,11 @@ class PopupController extends ChangeNotifier {
     final text = output;
     var pasted = false;
     try {
-      pasted = await host.giveBack() && await api.translatePaste(text);
+      // Pressed again while the window went: the selection is another one.
+      pasted =
+          await host.giveBack() &&
+          run == _run &&
+          await api.translatePaste(text);
     } catch (error) {
       debugPrint('The translation was not pasted: $error');
     }

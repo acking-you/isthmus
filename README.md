@@ -207,7 +207,8 @@ open the menu or quit. If Windows cannot show the icon, the window minimizes
 to the taskbar. If you disconnect a display, reopening brings a window left
 offscreen back to an available display.
 
-Build it in PowerShell with Rust, Flutter and Visual Studio's C++ tools.
+Build it in PowerShell with Rust, Flutter and Visual Studio's C++ tools. The
+Flutter version matters: see [ui/README.md](ui/README.md#building).
 
 ```bash
 make build-ui-windows-release   # builds isthmus_ffi.dll, then Isthmus.exe

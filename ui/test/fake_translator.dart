@@ -64,6 +64,9 @@ class FakePopupHost implements PopupHost {
 
   /// Whether the app in front takes the keyboard back.
   bool givesBack = true;
+
+  /// Runs while the window gives the keyboard back.
+  void Function()? onGiveBack;
   late void Function(PopupRequest request) open;
   late void Function() closed;
 
@@ -97,6 +100,7 @@ class FakePopupHost implements PopupHost {
   @override
   Future<bool> giveBack() async {
     calls.add('giveBack');
+    onGiveBack?.call();
     return givesBack;
   }
 
