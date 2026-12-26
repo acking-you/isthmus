@@ -1,0 +1,27 @@
+[package]
+name = "isthmus-macos-tap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "macOS: the event-tap thread, the synthetic events it posts, its actions worker and the raw event inspector"
+publish = false
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+isthmus-core.workspace = true
+isthmus-input-engine.workspace = true
+isthmus-input-keys.workspace = true
+isthmus-input-settings.workspace = true
+isthmus-input-status.workspace = true
+libc.workspace = true
+objc2-application-services.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+parking_lot.workspace = true
+snafu.workspace = true
+tracing.workspace = true

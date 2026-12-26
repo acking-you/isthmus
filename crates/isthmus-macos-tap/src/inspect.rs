@@ -7,7 +7,7 @@
 //! every one of those fields for each key, flag, button and wheel event. It is
 //! listen-only at the session location so it changes nothing and runs beside
 //! a running Isthmus; it needs Input Monitoring or Accessibility, which macOS
-//! asks for on first use. Reading an event into a [`Record`] is separate from
+//! asks for on first use. Reading an event into a `Record` is separate from
 //! printing it, so the format is tested without a tap.
 
 use std::ffi::c_void;
@@ -22,8 +22,23 @@ use objc2_core_graphics::{
     CGEventTapProxy, CGEventType,
 };
 
-use super::synth::field;
-use crate::error::Error;
+use snafu::Snafu;
+
+use crate::synth::field;
+
+/// Why the inspector could not watch.
+#[derive(Debug, Snafu)]
+pub enum Error {
+    /// The calling thread has no run loop to service the tap on.
+    #[snafu(display("the calling thread has no run loop"))]
+    NoRunLoop,
+    /// macOS refused the listen-only tap: Input Monitoring is not granted.
+    #[snafu(display("macOS has not granted Input Monitoring"))]
+    NotPermitted,
+    /// The tap was created, but no run-loop source could be made for it.
+    #[snafu(display("could not create a run-loop source for the event tap"))]
+    NoSource,
+}
 
 /// Keys, modifiers, side buttons and the wheel: what the tap handles. Never
 /// pointer motion, which would only flood the output.
@@ -228,11 +243,8 @@ unsafe extern "C-unwind" fn callback<F: FnMut(String)>(
 /// Runs a listen-only tap for key, flag, button and wheel events on the
 /// calling thread's run loop until `stop` is set (checked every 100 ms),
 /// handing each event, formatted with the fields Isthmus reads, to `sink`.
-pub(crate) fn run<F: FnMut(String)>(stop: Arc<AtomicBool>, sink: F) -> Result<(), Error> {
-    let run_loop = CFRunLoop::current().ok_or(Error::System {
-        what: "the current run loop",
-        status: 0,
-    })?;
+pub fn run<F: FnMut(String)>(stop: Arc<AtomicBool>, sink: F) -> Result<(), Error> {
+    let run_loop = CFRunLoop::current().ok_or(Error::NoRunLoop)?;
     // SAFETY: reading an immutable CoreFoundation constant.
     let mode = unsafe { kCFRunLoopDefaultMode };
     let inspector = Box::into_raw(Box::new(Inspector { sink, port: None }));
@@ -250,9 +262,7 @@ pub(crate) fn run<F: FnMut(String)>(stop: Arc<AtomicBool>, sink: F) -> Result<()
     };
     let result = match port {
         Some(port) => listen(&run_loop, mode, &port, inspector, &stop),
-        None => Err(Error::PermissionMissing {
-            what: "Input Monitoring",
-        }),
+        None => Err(Error::NotPermitted),
     };
     // SAFETY: the tap, if any, is invalidated, so no callback can still see
     // the inspector; this is the only owner left.
@@ -271,10 +281,7 @@ fn listen<F>(
 ) -> Result<(), Error> {
     let Some(source) = CFMachPort::new_run_loop_source(None, Some(port), 0) else {
         port.invalidate();
-        return Err(Error::System {
-            what: "a run-loop source for the event tap",
-            status: 0,
-        });
+        return Err(Error::NoSource);
     };
     // SAFETY: the callback has not run yet (the tap is not on a run loop),
     // so nothing else holds the inspector.

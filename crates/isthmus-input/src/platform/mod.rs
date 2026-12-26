@@ -55,6 +55,24 @@ pub fn recover_journal(data_dir: &Path) -> Result<RecoveryReport, Error> {
     }
 }
 
+/// A failure of the event inspector as the service reports it.
+#[cfg(target_os = "macos")]
+fn inspect_error(error: macos::inspect::Error) -> Error {
+    match error {
+        macos::inspect::Error::NoRunLoop => Error::System {
+            what: "the current run loop",
+            status: 0,
+        },
+        macos::inspect::Error::NotPermitted => Error::PermissionMissing {
+            what: "Input Monitoring",
+        },
+        macos::inspect::Error::NoSource => Error::System {
+            what: "a run-loop source for the event tap",
+            status: 0,
+        },
+    }
+}
+
 /// A failure of the HID crate as the service reports it.
 #[cfg(target_os = "macos")]
 fn hid_error(error: macos::hid::Error) -> Error {
@@ -107,7 +125,7 @@ fn recover_journal_macos(data_dir: &Path) -> Result<RecoveryReport, Error> {
 pub fn inspect_events(stop: Arc<AtomicBool>, sink: impl FnMut(String)) -> Result<(), Error> {
     #[cfg(target_os = "macos")]
     {
-        macos::inspect::run(stop, sink)
+        macos::inspect::run(stop, sink).map_err(inspect_error)
     }
     #[cfg(not(target_os = "macos"))]
     {

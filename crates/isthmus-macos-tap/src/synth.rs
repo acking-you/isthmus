@@ -16,9 +16,9 @@ use objc2_core_graphics::{
     CGEventType, CGMouseButton, CGScrollEventUnit,
 };
 
-use super::ISTHMUS_TAG;
-use crate::engine::Synth;
-use crate::keys::{Flags, KeyCode};
+use crate::ISTHMUS_TAG;
+use isthmus_input_engine::Synth;
+use isthmus_input_keys::{Flags, KeyCode};
 
 /// The `CGEventField`s Isthmus reads and writes. Several have no name in the
 /// SDK (87, 110, 115, 132, 137), so all of them are numbered here in one
@@ -40,7 +40,7 @@ pub(crate) mod field {
     pub(crate) const SCROLL_LINE_1: CGEventField = CGEventField(11);
     /// `kCGScrollWheelEventDeltaAxis2`: horizontal lines.
     pub(crate) const SCROLL_LINE_2: CGEventField = CGEventField(12);
-    /// `kCGEventSourceUserData`: where Isthmus puts [`super::ISTHMUS_TAG`].
+    /// `kCGEventSourceUserData`: where Isthmus puts [`crate::ISTHMUS_TAG`].
     pub(crate) const SOURCE_USER_DATA: CGEventField = CGEventField(42);
     /// Undocumented: the registry id of the HID service that sent the
     /// event, 0 for software (Mac Mouse Fix's `kMFCGEventFieldSenderID`).
@@ -318,7 +318,7 @@ mod tests {
     use objc2_core_graphics::CGEventFlags;
 
     use super::*;
-    use crate::keys::kc;
+    use isthmus_input_keys::kc;
 
     /// A modifier synth becomes a key-down retyped to `flagsChanged`, with
     /// exactly the engine's flags: the direction of a modifier event is in

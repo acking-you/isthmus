@@ -513,8 +513,8 @@ dependencies = [
  "isthmus-input-settings",
  "isthmus-input-status",
  "isthmus-macos-hid",
+ "isthmus-macos-tap",
  "isthmus-state-file",
- "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-application-services",
@@ -757,6 +757,25 @@ dependencies = [
  "isthmus-input-status",
  "objc2-core-foundation",
  "objc2-io-kit",
+ "parking_lot",
+ "snafu",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-macos-tap"
+version = "0.1.8"
+dependencies = [
+ "block2",
+ "isthmus-core",
+ "isthmus-input-engine",
+ "isthmus-input-keys",
+ "isthmus-input-settings",
+ "isthmus-input-status",
+ "libc",
+ "objc2-application-services",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "parking_lot",
  "snafu",
  "tracing",

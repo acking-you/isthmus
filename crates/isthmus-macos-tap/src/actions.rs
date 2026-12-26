@@ -15,7 +15,7 @@ use std::thread::{self, JoinHandle};
 
 use tracing::{debug, error, warn};
 
-use crate::engine::Action;
+use isthmus_input_engine::Action;
 
 /// How many actions may wait. A person presses a few shortcuts a second at
 /// most; more than this queued means the worker is stuck, and waiting longer
