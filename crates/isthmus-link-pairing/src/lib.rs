@@ -25,7 +25,7 @@
 //! for a user and the pinning of a key to the service.
 
 use hmac::{Hmac, Mac};
-use isthmus_link_identity::DeviceId;
+use isthmus_link_protocol::DeviceId;
 use sha2::{Digest, Sha256};
 use snafu::{ResultExt, Snafu};
 use spake2::{Ed25519Group, Identity as SpakeIdentity, Password, Spake2};

@@ -10,7 +10,7 @@ rules; [architecture.md](architecture.md) maps the code.
 | Layer | What it changes | Where | Needs |
 | --- | --- | --- | --- |
 | **HID key mapping** | Which modifier each physical key is, per keyboard | `UserKeyMapping` on the keyboard's HID services ([`isthmus-input-hidmap`](../crates/isthmus-input-hidmap/src/lib.rs)) | Nothing; the keyboard tap must run for the Windows profile |
-| **Event tap** | Shortcuts one key cannot express, wheel and side buttons | One active `kCGHIDEventTap` on its own thread ([`isthmus-input-engine`](../crates/isthmus-input-engine/src)) | Accessibility |
+| **Event tap** | Shortcuts one key cannot express, wheel and side buttons | One active `kCGHIDEventTap` on its own thread ([`isthmus-macos-tap`](../crates/isthmus-macos-tap/src/lib.rs), deciding through [`isthmus-input-engine`](../crates/isthmus-input-engine/src)) | Accessibility |
 | **Pointer properties** | Pointer speed and acceleration, per mouse | HID event-system properties ([`isthmus-input-pointer`](../crates/isthmus-input-pointer/src/lib.rs)) | Nothing |
 
 Ctrl acting as Command is done by the HID mapping, not by the tap: a mapped

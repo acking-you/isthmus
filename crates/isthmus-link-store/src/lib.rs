@@ -16,8 +16,8 @@
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use isthmus_link_identity::{DeviceId, PublicKey};
 pub use isthmus_link_protocol::PeerOs;
+use isthmus_link_protocol::{DeviceId, PublicKey};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

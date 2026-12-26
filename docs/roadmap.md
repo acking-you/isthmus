@@ -26,9 +26,10 @@ file sharing turned out to be one family, `isthmus-link`: a transfer is a
 connection of the same protocol. The display family's name is a placeholder.
 
 ```text
-isthmus-cli ─┐   ┌─► isthmus-input    built: keyboard and mouse ─────────────┐
-             ├───┼─► isthmus-link     built: discovery, pairing, files ──────├─► isthmus-core
-isthmus-ffi ─┘   └─► isthmus-display  planned: display alignment ────────────┘
+isthmus-ffi ─► isthmus-app ─┬─► isthmus-input    built: keyboard and mouse ─────────┐
+isthmus-cli ────────────────┘                                                   │
+               isthmus-app ─┬─► isthmus-link     built: discovery, pairing, files ──┼─► isthmus-core
+                            └─► isthmus-display  planned: display alignment ────────┘
 ```
 
 What carries over from the keyboard and mouse:

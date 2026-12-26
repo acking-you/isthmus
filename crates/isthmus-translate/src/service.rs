@@ -17,6 +17,8 @@ use crate::settings::{self, Provider, SETTINGS_FILE, TranslateSettings};
 use crate::{SystemVault, Vault, VaultError};
 
 /// Called after anything the window shows has changed.
+///
+/// A stored callback whose type only the caller knows, hence `dyn`.
 pub type ChangeSink = Arc<dyn Fn() + Send + Sync>;
 
 /// What the translator is started with.

@@ -66,6 +66,8 @@ pub(crate) async fn run<R, W>(
     W: AsyncWrite + Unpin,
 {
     let conn = core.next_serial();
+    // Unbounded: only this process sends, a command per act of the user or
+    // copy, and the session's end closes it.
     let (tx, mut commands) = mpsc::unbounded_channel();
     if !core.adopt(&peer, conn, &link, tx, &name, os) {
         writer.close().await;

@@ -12,7 +12,6 @@ publish = false
 workspace = true
 
 [dependencies]
-isthmus-link-identity.workspace = true
 isthmus-link-protocol.workspace = true
 isthmus-state-file.workspace = true
 serde.workspace = true

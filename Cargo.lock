@@ -688,7 +688,6 @@ dependencies = [
 name = "isthmus-link-discovery"
 version = "0.1.8"
 dependencies = [
- "isthmus-link-identity",
  "isthmus-link-protocol",
  "mdns-sd",
  "parking_lot",
@@ -716,7 +715,6 @@ dependencies = [
  "isthmus-state-file",
  "serde",
  "serde_json",
- "sha2",
  "snafu",
  "snow",
 ]
@@ -727,7 +725,7 @@ version = "0.1.8"
 dependencies = [
  "getrandom 0.3.4",
  "hmac",
- "isthmus-link-identity",
+ "isthmus-link-protocol",
  "sha2",
  "snafu",
  "spake2",
@@ -757,6 +755,8 @@ version = "0.1.8"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
+ "snafu",
 ]
 
 [[package]]
@@ -764,7 +764,6 @@ name = "isthmus-link-store"
 version = "0.1.8"
 dependencies = [
  "isthmus-core",
- "isthmus-link-identity",
  "isthmus-link-protocol",
  "isthmus-state-file",
  "serde",

@@ -86,6 +86,8 @@ const RETRY_MAX: Duration = Duration::from_secs(30);
 const STALE_STAGING: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
 /// Called after every change the window should show.
+///
+/// A stored callback whose type only the caller knows, hence `dyn`.
 pub type ChangeSink = Arc<dyn Fn() + Send + Sync>;
 
 /// How to start the service.
@@ -115,6 +117,8 @@ pub struct LinkOptions {
 }
 
 /// Puts text a paired device copied onto this computer's clipboard.
+///
+/// A stored callback whose type only the caller knows, hence `dyn`.
 pub type ClipboardSink = Arc<dyn Fn(&DeviceId, String) + Send + Sync>;
 
 impl LinkOptions {
@@ -387,6 +391,9 @@ impl LinkService {
         runtime.spawn(transfers::progress(core.clone()));
 
         if options.discovery {
+            // Unbounded: the sender is mdns-sd's thread, which must not wait
+            // here, and its cache and 30-second schedule already limit what
+            // the network can put in. Dropping an event would lose a device.
             let (tx, rx) = mpsc::unbounded_channel();
             let discovery = Discovery::start(&core.announcement(), move |event| {
                 let _ = tx.send(event);

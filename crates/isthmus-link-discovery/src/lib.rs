@@ -28,7 +28,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use isthmus_link_identity::DeviceId;
+use isthmus_link_protocol::DeviceId;
 use isthmus_link_protocol::{PROTOCOL_VERSION, PeerOs};
 use mdns_sd::{
     DaemonStatus, IfKind, RecvTimeoutError, ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent,

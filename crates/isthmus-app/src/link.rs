@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use isthmus_clipboard::borrow::Borrowed;
 use isthmus_clipboard::{Access, SystemPasteboard, Watcher};
+use isthmus_core::Causes;
 use isthmus_link::{DeviceId, Error as LinkError, LinkOptions, LinkService, LinkStatus};
 
 use crate::error::{CtlError, ErrorCode};
@@ -218,7 +219,7 @@ pub(crate) fn start(on_hint: HintSink) -> Result<Arc<dyn Link>, CtlError> {
         if let Some(watcher) = landing.get()
             && let Err(error) = watcher.put(&text)
         {
-            tracing::warn!(%error, "text from a paired device did not reach the clipboard");
+            tracing::warn!(error = %Causes(&error), "text from a paired device did not reach the clipboard");
         }
     });
     let mut options = LinkOptions::new(data_dir, Some(on_change));

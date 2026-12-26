@@ -35,20 +35,23 @@ that starts with a context (`macOS:`, `Windows:`) applies only there.
   composition root implements and passes in. Neither features nor platforms
   know each other: `isthmus-app` joins the clipboard to the link and the
   translator. Follow the [dependency map](architecture.md#dependencies).
-- **Layer each feature the same way.** Data and wire types sit at the bottom
-  and take no async runtime, socket, file or OS dependency. Decisions stand
+- **Layer each feature the same way.** Data crates (keys, settings, messages)
+  sit at the bottom and take no async runtime, socket, file or OS
+  dependency. A codec such as `isthmus-link-wire` may use Tokio's I/O traits,
+  never a runtime or a socket. Decisions stand
   on them as plain functions over values, tested on any host. OS calls live
   in adapter crates that only carry decisions out. One service crate owns
   the threads and state and joins the layers.
 - **Keep executables and the C ABI in leaf packages.** `isthmus-cli` owns the
   command line, and `ui/native/isthmus_ffi` owns the exported symbols and
   leaves every operation to `isthmus-app`. Nothing depends on either. A new
-  binary is its own package.
+  binary is its own package and owns `main`, the allocator, feature selection
+  and any build stamp, so a library never rebuilds for a commit hash.
 - **Name the platform in the crate or the folder.** An adapter for one system
   is a crate that is empty elsewhere (`#![cfg(target_os = "macos")]`) and its
   dependents list it under `[target.'cfg(…)'.dependencies]`. A small adapter
-  that every system implements keeps `src/platform/{macos,windows,other}.rs`
-  behind one signature.
+  that every system implements keeps one file per system (`macos.rs`,
+  `windows.rs`, `other.rs`) behind one signature.
 - Declare each dependency once in `[workspace.dependencies]`, with
   `default-features = false` there when any member needs the defaults off.
   Members use `.workspace = true` and add only the features they need. Reserve
@@ -67,7 +70,7 @@ that starts with a context (`macOS:`, `Windows:`) applies only there.
 ## Types and zero-cost abstractions
 
 - **Dispatch statically by default.** Closed sets are enums and seams are
-  generics (`KeepAwake<P: Power = System>`). Reserve `dyn` for stored
+  generics (`KeepAwake<P: Power = SystemPower>`). Reserve `dyn` for stored
   callbacks of different kinds, open registries and a seam that a type
   parameter would spread through the whole app, and say which at the site.
   Write a sendable async trait method as
@@ -128,8 +131,8 @@ that starts with a context (`macOS:`, `Windows:`) applies only there.
 - Give every `unsafe` block a local `// SAFETY:` and every unsafe function a
   `# Safety` section. Never unwind across the C ABI.
 - `Drop` is best-effort, synchronous, non-blocking and never panics. A
-  resource whose release can fail also has `close(self) -> Result`. `Drop`
-  does not run under `panic = "abort"`, so the journal covers a crash.
+  resource whose release can fail also has `close(self) -> Result`. A crash or
+  a kill runs no `Drop`, which is why the journal exists.
 - Document each public item in full sentences that explain its purpose. A
   module's `//!` says which design was chosen and why.
 
@@ -145,7 +148,8 @@ that starts with a context (`macOS:`, `Windows:`) applies only there.
   only stops the wait. Avoid `block_in_place`.
 - Bound whatever buffers data from outside the process: frames, sizes a peer
   chooses, queues, captured output. Decide what a full queue does (wait, drop
-  or fail) and never let one slow consumer hold up the others. Wait for state
+  or fail) and never let one slow consumer hold up the others. An unbounded
+  channel says at the site what already limits its sender. Wait for state
   with `watch`, and resync after broadcast lag.
 - A child process that outlives a call gets its own process group and is
   ended as a group. Null the stdin it does not read and disable prompts.
@@ -165,7 +169,7 @@ that starts with a context (`macOS:`, `Windows:`) applies only there.
 
 ## Tests and lints
 
-Keep tests few and core. A test guards one of these six contracts, across
+Keep tests few and core. A test guards one of these seven contracts, across
 Rust, Flutter and native code. Everything else gets no test.
 
 1. **Input behavior.** Device classification, shortcut decisions, mouse
@@ -180,15 +184,20 @@ Rust, Flutter and native code. Everything else gets no test.
    tray recovery, keep-awake ownership and orderly shutdown.
 6. **Update integrity.** Release selection, signature, hash, size, installer
    handoff and rollback.
+7. **Translation.** Language and direction, the request a service gets,
+   finding Liftgate, the popup's steps, and replacing only with a whole
+   translation.
 
 Extend an existing contract test before adding one. Skip wording, wiring and
 repetitive input matrices. Name each test as a sentence and give it a `///`
 contract. Delete helpers that no test uses.
+The preview and brand renderers under `ui/test` are tools, not tests.
 
 - Keep a test beside the code it guards, in the crate that decides it, so it
   runs with `cargo test -p` on that crate alone.
 - Use plain values, an injected clock or paused Tokio time. Wait for readiness
-  with a deadline, never a fixed sleep. Never change the environment in a
+  with a deadline, never a fixed sleep. Only "nothing happens" may wait out a
+  short period. Never change the environment in a
   parallel test.
 - Keep HID writes, active taps, posted input, `defaults write`, `tccutil`,
   login items, power requests, clipboard access and installer runs out of
@@ -200,7 +209,8 @@ contract. Delete helpers that no test uses.
 - The workspace denies `unwrap_used` and `expect_used`. `clippy.toml` exempts
   unit tests. Targets under `tests/` or `examples/` that unwrap say so with
   one `#![expect(…, reason = "…")]`. Silence any other lint with
-  `#[expect(lint, reason = "…")]` on the narrowest item.
+  `#[expect(lint, reason = "…")]` on the narrowest item, never with
+  `#[allow]`.
 
 Run the [workspace and platform checks](architecture.md#development-workflow).
 

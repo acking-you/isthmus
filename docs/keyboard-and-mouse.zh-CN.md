@@ -7,7 +7,7 @@ Isthmus 让 Mac 的键盘和鼠标按 Windows 教会你双手的方式工作。�
 | 层 | 改变什么 | 在哪里 | 需要什么 |
 | --- | --- | --- | --- |
 | **HID 键位映射** | 每个物理键是哪个修饰键，按键盘 | 键盘 HID 服务上的 `UserKeyMapping`（[`isthmus-input-hidmap`](../crates/isthmus-input-hidmap/src/lib.rs)） | 无；Windows 配置要求键盘 tap 在运行 |
-| **事件 tap** | 单个按键表达不了的快捷键、滚轮和侧键 | 一个主动的 `kCGHIDEventTap`，跑在自己的线程上（[`isthmus-input-engine`](../crates/isthmus-input-engine/src)） | 辅助功能 |
+| **事件 tap** | 单个按键表达不了的快捷键、滚轮和侧键 | 一个主动的 `kCGHIDEventTap`，跑在自己的线程上（[`isthmus-macos-tap`](../crates/isthmus-macos-tap/src/lib.rs)，由 [`isthmus-input-engine`](../crates/isthmus-input-engine/src)） | 辅助功能 |
 | **指针属性** | 指针速度和加速，按鼠标 | HID 事件系统属性（[`isthmus-input-pointer`](../crates/isthmus-input-pointer/src/lib.rs)） | 无 |
 
 Ctrl 充当 Command 由 HID 映射完成，而不是 tap：映射后的键对每个应用都是真正的 Command，包括密码框，而 macOS 的安全事件输入（Secure Event Input）会挡住所有事件 tap。tap 再转换例外情况（Home/End、Ctrl+方向键、Alt+Tab、Win+D……），并守住那些不能变成 Command 组合的 Ctrl 组合（Ctrl+Q、Ctrl+Tab……）。

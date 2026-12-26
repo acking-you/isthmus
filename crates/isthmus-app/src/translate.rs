@@ -116,7 +116,7 @@ pub(crate) fn copy<P: Pasteboard + ?Sized>(lent: &Borrowed<'_, P>) -> Taken {
     Taken::of(
         lent.copy_selection(press, COPY_PATIENCE)
             .unwrap_or_else(|error| {
-                tracing::info!(%error, "the selection was not copied");
+                tracing::info!(error = %Causes(&error), "the selection was not copied");
                 None
             }),
     )

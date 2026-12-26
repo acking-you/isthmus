@@ -2,12 +2,12 @@
 //!
 //! This crate decides the vocabulary of a connection: the JSON messages, why
 //! a connection opens and why it is refused, the entries of an offer, the
-//! protocol version and the sizes a peer may announce. It also holds the
-//! lowercase hex every key, id and tag is written in, and the operating
-//! system a device says it runs.
+//! protocol version and the sizes a peer may announce. It also says who a
+//! device is, its public key and the id derived from that, with the lowercase
+//! hex both are written in and the operating system a device says it runs.
 //!
 //! It leaves the bytes to `isthmus-link-wire` (the preamble, the Noise
-//! handshake and the frames), the keys to `isthmus-link-identity` and every
+//! handshake and the frames), this device's own key to `isthmus-link-identity` and every
 //! decision about a message to the service. Nothing here opens a socket,
 //! reads a file or needs an async runtime, so both ends of any connection,
 //! the state files and the status can all name these types.
@@ -16,9 +16,12 @@
 //! refusal or a system this version does not know reads as a variant that
 //! changes nothing, and unknown fields are ignored.
 
+mod device;
 pub mod hex;
 
 use serde::{Deserialize, Serialize};
+
+pub use device::{DeviceId, InvalidDeviceId, KEY_LEN, PublicKey};
 
 /// The protocol version in announcements and hellos. 2 added pairing by
 /// confirmation (`PairCommit`, `PairNonce`, `PairReveal`) and the

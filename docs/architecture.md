@@ -63,8 +63,8 @@ re-exports the parts under it, so callers above need only the root.
 
 | Crate | Job |
 | --- | --- |
-| `isthmus-link-protocol` | the messages, their limits and the protocol version, as plain data |
-| `isthmus-link-identity` | the Noise static key and the device id derived from it |
+| `isthmus-link-protocol` | the messages, their limits and the protocol version, a device's public key and id, as plain data |
+| `isthmus-link-identity` | this device's own Noise key and its file |
 | `isthmus-link-wire` | the preamble, the Noise XX handshake and encrypted frames |
 | `isthmus-link-pairing` | codes and nonces, SPAKE2 and key confirmation |
 | `isthmus-link-path` | direct cable or LAN, and the order to try addresses in |
@@ -124,16 +124,19 @@ keys ─┬─► hidmap ─┬─► engine ───► macos-tap ─┐
 settings ─► apps ─┘                          ├─► isthmus-input
 device, journal, pointer ─► hid-plan ─► macos-hid ─┘
 
-protocol ─► identity ─┬─► wire, pairing, store, discovery ─┐
-        ├─► files ────┼────────────────────────────────────┼─► isthmus-link
-path ───┴─► platform ─┘                                    ┘
+protocol ─┬─► identity ─► wire ────────────┐
+          ├─► pairing, store, discovery ───┼─► isthmus-link
+          ├─► files ───────────────────────┤
+          └─► platform ◄── path ───────────┘
 ```
 
 A `isthmus-macos-*` crate is empty on every other system. The rest builds
 and tests anywhere, so a rule about keys or HID properties is checked on
 Windows and Linux too. `isthmus-link-platform`, `isthmus-pasteboard`,
-`isthmus-key-vault`, `isthmus-keystroke`, `isthmus-translate-apps`,
-`isthmus-liftgate` and `isthmus-awake` hold the calls that both desktops need.
+`isthmus-key-vault`, `isthmus-keystroke`, `isthmus-translate-apps` and
+`isthmus-awake` hold the calls that both desktops need. `isthmus-core` reads
+the Mac's boot session, and the CLI runs AppKit's main loop and catches
+signals for `isthmus run`.
 
 Later features (display alignment, keyboard and mouse across devices)
 become families of their own on top of `isthmus-core`, and further `op`s of
@@ -214,6 +217,7 @@ for package names, installer identity and signing.
 | Worker (`isthmus-actions`) | blocking side effects: opening apps and Finder windows | a bounded channel |
 | Link runtime (`isthmus-link`, two tokio workers) | the listeners, the connector, sessions, pairings, transfers | `LinkService`'s state under one mutex, never held across an `.await`; a change sink |
 | Discovery (`isthmus-discovery`, plus mdns-sd's own) | the mDNS browse and its 30-second refresh | an unbounded channel into the link runtime |
+| Coordinator (`isthmus-utility`) | what the tap and HID threads report, polling Accessibility, Secure Event Input and the system hotkeys | takes the input service's lock, which the tap and HID threads never do |
 | Clipboard (`isthmus-clipboard`) | four looks a second at the clipboard's change counter, and reading what changed | `LinkService::share_clipboard`, which queues the text on each session; text from a session comes back through the watcher's `put` |
 
 The tap callback does no Objective-C, AX, file or lock-holding work; it
@@ -243,8 +247,8 @@ reads the snapshot, runs the engine and posts what the engine asks for.
    handle is a view of it; Dart's hot restart makes a new handle and finds
    the same service.
 
-**When adding a call**, change all four in step: the Rust op, the Dart
-client interface, its implementation and the test fake.
+**When adding a call**, change these in step: the Rust op, the Dart client
+interface, its implementation, the test fake and the table below.
 
 ### Ops
 
@@ -333,6 +337,8 @@ launch. Both runners handle `isthmus/window`, `isthmus/notifier` and
 `isthmus/drop_corner` on the platform thread. The `isthmus/files` channel
 opens native pickers and reads local previews on workers. Drops and picker
 results share an in-memory Dart draft. Only Send invokes `link_send`.
+`isthmus/permission_helper` shows the card to drag into System Settings on a
+Mac.
 See the [app contracts](../ui/README.md).
 `ui/windows/packaging` and `ui/distribute_options.yaml` make the installer
 with fastforge and Inno Setup.

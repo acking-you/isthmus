@@ -85,7 +85,7 @@ tracing-subscriber = { version = "0.3.18", features = ["env-filter", "fmt"] }
 # reaches only the crates that name it: tokio the wire (its I/O traits and
 # timers) and the service, which alone adds a runtime, sockets and files;
 # snow the identity and the wire; spake2 and hmac the pairing; sha2 the
-# identity and the pairing; getrandom the pairing and the transfer ids.
+# device id and the pairing; getrandom the pairing and the transfer ids.
 # snow's `std` feature would pull in ring through a non-optional feature
 # edge, so it stays off; snow is then no_std with alloc and its errors
 # implement `core::error::Error`. The members that keep a getrandom or spake2
@@ -114,12 +114,15 @@ socket2 = { version = "0.6.5", features = ["all"] }
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std", "fast"] }
 base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 
-# isthmus-awake's Windows power request. Already in the tree (tokio and
-# socket2 use it); only the modules named.
+# The Windows calls: the power request here, and in each crate's manifest the
+# modules it adds (the clipboard, the key vault, key presses, windows).
+# Already in the tree (tokio and socket2 use it).
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Power", "Win32_System_Threading"] }
 
-# The macOS layer (the isthmus-macos-* crates): event taps, HID event
-# system properties, the frontmost application, permissions and login items.
+# The macOS calls: event taps, HID event system properties, the frontmost
+# application, permissions and login items in the isthmus-macos-* crates; the
+# pasteboard, the Keychain, key presses, the power assertion and the CLI's
+# main loop in theirs.
 # The same objc2 family pb-mapper pins; only the headers used.
 objc2 = "0.6.5"
 block2 = "0.6.2"

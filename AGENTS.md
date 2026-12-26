@@ -24,7 +24,7 @@ when changing either the app or the workspace.
 - **Keep errors typed.** A failure a caller can act on is its own variant with
   its cause attached. Turn it into a code and a sentence once, at the FFI or
   the command line. Never carry it as text or branch on its wording.
-- **Test only core contracts.** The [six test categories](docs/rust-engineering-guide.md#tests-and-lints)
+- **Test only core contracts.** The [seven test contracts](docs/rust-engineering-guide.md#tests-and-lints)
   apply across Rust, Flutter and the runners. Extend existing coverage first.
   Not every bug fix needs a new test. Use fakes, scratch folders and loopback.
   Keep tests off the user's system settings, input devices, clipboard and

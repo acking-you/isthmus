@@ -122,6 +122,7 @@ struct Exit(Arc<ExitOnce>);
 
 struct ExitOnce {
     once: Once,
+    /// A stored callback, `dyn` because a static holds it.
     put_back: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -387,53 +388,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use isthmus_input::hidmap::HidProfile;
-    use isthmus_input::status::{HidBackend, HidStatus, PermissionState, Permissions};
-
     use super::*;
-
-    fn status() -> Status {
-        Status {
-            version: "test".into(),
-            enabled: true,
-            running: false,
-            another_instance: true,
-            permissions: Permissions {
-                accessibility: PermissionState::Granted,
-            },
-            keyboard_tap: TapState::Off,
-            mouse_tap: TapState::Off,
-            secure_input: false,
-            hid: HidStatus {
-                backend: HidBackend::Full,
-                keyboards_mapped: 0,
-                mice_tuned: 0,
-            },
-            front_app: None,
-            hid_profile: HidProfile::Positions,
-            issues: Vec::new(),
-        }
-    }
-
-    /// The printer shows a new line only when something the user would see
-    /// changed, and the reason a run changes nothing is part of the line.
-    #[test]
-    fn the_summary_changes_with_what_the_user_should_know() {
-        let mut status = status();
-        let inert = summary(&status);
-        assert!(inert.contains("another Isthmus"), "{inert}");
-
-        status.running = true;
-        status.another_instance = false;
-        status.keyboard_tap = TapState::Running;
-        let running = summary(&status);
-        assert_ne!(running, inert);
-
-        status.issues.push(Issue::RestorePending { count: 2 });
-        let with_issue = summary(&status);
-        assert_ne!(with_issue, running);
-        assert_eq!(with_issue.lines().count(), running.lines().count() + 1);
-    }
 
     /// A logout can SIGHUP the run from the terminal and quit it through
     /// AppKit at the same moment. The second way out must wait for the
