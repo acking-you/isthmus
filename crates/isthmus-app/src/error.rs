@@ -108,7 +108,9 @@ impl CtlError {
         let message = match &error {
             // The system's own reason, which the switch shows.
             AwakeError::Refused { .. } => Causes(&error).to_string(),
-            _ => sentence(code, &error),
+            AwakeError::Settings { .. } | AwakeError::Unsupported | AwakeError::ShutDown => {
+                sentence(code, &error)
+            }
         };
         Self::new(code, message)
     }
@@ -225,7 +227,15 @@ pub fn service_code(error: &ServiceError) -> ErrorCode {
 fn sentence(code: ErrorCode, error: &dyn std::error::Error) -> String {
     match code {
         ErrorCode::Io => Causes(error).to_string(),
-        _ => error.to_string(),
+        ErrorCode::InvalidArgument
+        | ErrorCode::NotRunning
+        | ErrorCode::AnotherInstance
+        | ErrorCode::PermissionMissing
+        | ErrorCode::Unsupported
+        | ErrorCode::Busy
+        | ErrorCode::Unavailable
+        | ErrorCode::NotConfigured
+        | ErrorCode::Internal => error.to_string(),
     }
 }
 

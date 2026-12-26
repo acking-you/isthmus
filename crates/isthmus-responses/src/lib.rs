@@ -99,10 +99,10 @@ impl Endpoint {
 /// has more than one.
 fn instructions(source: Language, target: Language) -> String {
     let target_name = target.english_name();
-    let hint = match source {
-        Language::Unknown => String::new(),
-        _ if source == target => String::new(),
-        _ => format!(" It is mainly in {}.", source.english_name()),
+    let hint = if source == Language::Unknown || source == target {
+        String::new()
+    } else {
+        format!(" It is mainly in {}.", source.english_name())
     };
     format!(
         "You are a translator. Translate the user's whole message into natural, fluent \

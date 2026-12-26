@@ -102,7 +102,8 @@ impl Taken {
                 concealed: true,
                 ..Self::default()
             },
-            _ => Self::default(),
+            // Blank text, something that is no text, or nothing read.
+            Some(Contents::Text(_) | Contents::Other) | None => Self::default(),
         }
     }
 }

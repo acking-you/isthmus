@@ -97,8 +97,8 @@ impl<'a, P: Pasteboard + ?Sized> Borrowed<'a, P> {
         board.restore(&saved)?;
         match contents? {
             Contents::Other => Ok(None),
-            _ if whole_line => Ok(None),
-            contents => Ok(Some(contents)),
+            Contents::Text(_) | Contents::Concealed if whole_line => Ok(None),
+            contents @ (Contents::Text(_) | Contents::Concealed) => Ok(Some(contents)),
         }
     }
 
