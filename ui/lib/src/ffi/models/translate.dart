@@ -1,6 +1,8 @@
-part of 'models.dart';
+/// The translator (`crates/isthmus-translate`, camelCase).
+library;
 
-// The translator (`crates/isthmus-translate`).
+import 'package:isthmus_ui/src/ffi/models/clipboard.dart';
+import 'package:isthmus_ui/src/ffi/models/json.dart';
 
 /// A language the translator can name (`Language`). The first six can be
 /// translated into; the rest are only recognized.
@@ -51,11 +53,11 @@ class Shortcut {
   });
 
   factory Shortcut.fromJson(Map<String, Object?> json) => Shortcut(
-    key: _string(json['key'], standard.key),
-    control: _bool(json['control'], false),
-    option: _bool(json['option'], false),
-    shift: _bool(json['shift'], false),
-    command: _bool(json['command'], false),
+    key: jsonString(json['key'], standard.key),
+    control: jsonBool(json['control'], false),
+    option: jsonBool(json['option'], false),
+    shift: jsonBool(json['shift'], false),
+    command: jsonBool(json['command'], false),
   );
 
   static const standard = Shortcut(key: 'Backquote', control: true);
@@ -116,24 +118,24 @@ typedef TranslateApp = ({String id, String name});
 /// the JSON it was read from and edits copies of it.
 class TranslateSettings {
   TranslateSettings(Map<String, Object?> json)
-    : json = Map.unmodifiable(_deepCopy(json) as Map<String, Object?>);
+    : json = Map.unmodifiable(jsonCopy(json) as Map<String, Object?>);
 
   final Map<String, Object?> json;
 
-  Map<String, Object?> get _liftgate => _map(json['liftgate']);
-  Map<String, Object?> get _custom => _map(json['custom']);
+  Map<String, Object?> get _liftgate => jsonMap(json['liftgate']);
+  Map<String, Object?> get _custom => jsonMap(json['custom']);
 
-  bool get enabled => _bool(json['enabled'], true);
+  bool get enabled => jsonBool(json['enabled'], true);
   Shortcut get shortcut => json['shortcut'] is Map
-      ? Shortcut.fromJson(_map(json['shortcut']))
+      ? Shortcut.fromJson(jsonMap(json['shortcut']))
       : Shortcut.standard;
   TranslateProvider get provider => TranslateProvider.parse(json['provider']);
 
   /// Empty follows Liftgate's own fast model.
-  String get liftgateModel => _string(_liftgate['model']);
-  bool get autoStart => _bool(_liftgate['autoStart'], true);
-  String get customUrl => _string(_custom['url']);
-  String get customModel => _string(_custom['model']);
+  String get liftgateModel => jsonString(_liftgate['model']);
+  bool get autoStart => jsonBool(_liftgate['autoStart'], true);
+  String get customUrl => jsonString(_custom['url']);
+  String get customModel => jsonString(_custom['model']);
 
   /// The language the user keeps, or null for Chinese and English into
   /// each other.
@@ -142,11 +144,14 @@ class TranslateSettings {
 
   /// Without a selection the clipboard is translated at once.
   bool get useClipboard => json['withoutSelection'] == 'clipboard';
-  bool get remoteDesktops => _bool(json['remoteDesktops'], true);
-  bool get vscodeAsked => _bool(json['vscodeAsked'], false);
+  bool get remoteDesktops => jsonBool(json['remoteDesktops'], true);
+  bool get vscodeAsked => jsonBool(json['vscodeAsked'], false);
   List<TranslateApp> get exceptions => [
-    for (final app in _list(json['exceptions']))
-      (id: _string(_map(app)['id']), name: _string(_map(app)['name'])),
+    for (final app in jsonList(json['exceptions']))
+      (
+        id: jsonString(jsonMap(app)['id']),
+        name: jsonString(jsonMap(app)['name']),
+      ),
   ];
 
   TranslateSettings _with(String key, Object? value) =>
@@ -154,7 +159,7 @@ class TranslateSettings {
 
   TranslateSettings withEnabled(bool on) => _with('enabled', on);
   TranslateSettings withShortcut(Shortcut next) => _with('shortcut', {
-    ..._map(json['shortcut']),
+    ...jsonMap(json['shortcut']),
     'key': next.key,
     'control': next.control,
     'option': next.option,
@@ -180,16 +185,16 @@ class TranslateSettings {
   /// Excepts [apps] too. Rust drops one that is there already.
   TranslateSettings withExceptions(Iterable<TranslateApp> apps) =>
       _with('exceptions', [
-        ..._list(json['exceptions']),
+        ...jsonList(json['exceptions']),
         for (final app in apps) {'id': app.id, 'name': app.name},
       ]);
 
   /// Drops every app shown as [name].
   TranslateSettings withoutException(String name) => _with('exceptions', [
-    for (final app in _list(json['exceptions']))
+    for (final app in jsonList(json['exceptions']))
       if (exceptionLabel((
-            id: _string(_map(app)['id']),
-            name: _string(_map(app)['name']),
+            id: jsonString(jsonMap(app)['id']),
+            name: jsonString(jsonMap(app)['name']),
           )) !=
           name)
         app,
@@ -229,20 +234,22 @@ class TranslateStatus {
     final code = json['shortcutCode'];
     final keyError = json['keyError'];
     return TranslateStatus(
-      settings: TranslateSettings(_map(json['settings'])),
-      supported: _bool(json['supported'], false),
+      settings: TranslateSettings(jsonMap(json['settings'])),
+      supported: jsonBool(json['supported'], false),
       shortcutCode: code is num ? code.toInt() : null,
-      keptBy: [for (final id in _list(json['keptBy'])) _string(id)],
-      codeEditors: [for (final id in _list(json['codeEditors'])) _string(id)],
+      keptBy: [for (final id in jsonList(json['keptBy'])) jsonString(id)],
+      codeEditors: [
+        for (final id in jsonList(json['codeEditors'])) jsonString(id),
+      ],
       liftgate: found is Map
           ? (
-              url: _string(found['url']),
-              remote: _bool(found['remote'], false),
-              model: _string(found['model']),
-              canStart: _bool(found['canStart'], false),
+              url: jsonString(found['url']),
+              remote: jsonBool(found['remote'], false),
+              model: jsonString(found['model']),
+              canStart: jsonBool(found['canStart'], false),
             )
           : null,
-      keySaved: _bool(json['keySaved'], false),
+      keySaved: jsonBool(json['keySaved'], false),
       keyError: keyError is String ? keyError : null,
     );
   }
@@ -318,29 +325,29 @@ class Translation {
   });
 
   factory Translation.fromJson(Map<String, Object?> json) {
-    final request = _map(json['request']);
-    final service = _map(json['service']);
+    final request = jsonMap(json['request']);
+    final service = jsonMap(json['service']);
     final direction = json['direction'];
-    final source = direction is Map ? _map(direction['source']) : null;
+    final source = direction is Map ? jsonMap(direction['source']) : null;
     final key = request['key'];
     final health = service['health'];
     return Translation(
       request: TranslateRequest(
-        url: Uri.parse(_string(request['url'])),
+        url: Uri.parse(jsonString(request['url'])),
         body: request['body'],
         key: key is String ? key : null,
       ),
       provider: TranslateProvider.parse(service['provider']),
-      base: Uri.parse(_string(service['base'])),
-      model: _string(service['model']),
+      base: Uri.parse(jsonString(service['base'])),
+      model: jsonString(service['model']),
       health: health is String ? Uri.parse(health) : null,
-      autoStart: _bool(service['autoStart'], false),
+      autoStart: jsonBool(service['autoStart'], false),
       direction: direction is Map && source != null
           ? TranslateDirection(
               source: Language.parse(source['language']) ?? Language.unknown,
-              mixed: _bool(source['mixed'], false),
+              mixed: jsonBool(source['mixed'], false),
               target: Language.parse(direction['target']) ?? Language.unknown,
-              automatic: _bool(direction['automatic'], true),
+              automatic: jsonBool(direction['automatic'], true),
             )
           : null,
     );
@@ -373,7 +380,7 @@ class TakenText {
     return TakenText(
       text: text is String ? text : null,
       access: access == null ? null : ClipboardAccess.parse(access),
-      concealed: _bool(json['concealed'], false),
+      concealed: jsonBool(json['concealed'], false),
     );
   }
 
