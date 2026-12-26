@@ -39,6 +39,14 @@ std::wstring Utf16(const std::string& utf8) {
   return wide;
 }
 
+// The virtual key at a place of the keyboard, in the layout of `window`.
+UINT KeyAt(UINT scan_code, HWND window) {
+  const DWORD thread = ::GetWindowThreadProcessId(window, nullptr);
+  HKL layout = ::GetKeyboardLayout(thread);
+  if (!layout) layout = ::GetKeyboardLayout(0);
+  return ::MapVirtualKeyExW(scan_code, MAPVK_VSC_TO_VK, layout);
+}
+
 }  // namespace
 
 Translator* Translator::instance_ = nullptr;
@@ -77,7 +85,8 @@ Translator::Translator(const flutter::DartProject& project,
   });
 
   // A shortcut an excepted app keeps must reach it as an ordinary key, so
-  // it is let go of while such an app is in front.
+  // it is let go of while such an app is in front. The app in front also
+  // brings its keyboard layout, which can move the shortcut's key.
   hook_ = ::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
                             nullptr, OnForeground, 0, 0,
                             WINEVENT_OUTOFCONTEXT);
@@ -140,13 +149,17 @@ const char* Translator::Register() {
     Release();
     return "off";
   }
-  if (paused_ || IsKept(ProgramOf(::GetForegroundWindow()))) {
+  const HWND front = ::GetForegroundWindow();
+  if (paused_ || IsKept(ProgramOf(front))) {
     Release();
     return "on";
   }
-  if (registered_) return "on";
-  // The key is chosen by its place, so the layout in use names it.
-  const UINT key = ::MapVirtualKeyW(scan_code_, MAPVK_VSC_TO_VK);
+  // The key is chosen by its place, and Windows wants the name that the
+  // layout in front gives it. Another app may use another layout.
+  const UINT key = KeyAt(scan_code_, front);
+  if (registered_ && key == key_) return "on";
+  Release();
+  key_ = key;
   registered_ = key && ::RegisterHotKey(window_, kHotKey,
                                         modifiers_ | MOD_NOREPEAT, key);
   return registered_ ? "on" : "taken";

@@ -72,6 +72,8 @@ class Translator {
   UINT scan_code_ = 0;
   UINT modifiers_ = 0;
   bool registered_ = false;
+  // The virtual key it was last registered with.
+  UINT key_ = 0;
   // Settings is recording a new shortcut and has to see the old one.
   bool paused_ = false;
   std::vector<std::wstring> kept_by_;

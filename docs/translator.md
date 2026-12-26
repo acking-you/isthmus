@@ -44,7 +44,8 @@ automatic way.
 
 The Translate page records another shortcut. It needs Ctrl, Alt or Command,
 unless it is a function key. The key is remembered by its place, so a
-different layout keeps it.
+different layout keeps it. On Windows a layout switched inside an app counts
+from the next time another window comes to the front.
 
 - **VS Code** and its relatives open their terminal with Ctrl+\`. The popup
   asks once whether they should keep it.
