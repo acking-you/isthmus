@@ -6,8 +6,8 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::path::LocalInterface;
-use crate::store::PeerOs;
+use isthmus_link_path::LocalInterface;
+use isthmus_link_protocol::PeerOs;
 
 pub(super) const OS: PeerOs = PeerOs::Macos;
 

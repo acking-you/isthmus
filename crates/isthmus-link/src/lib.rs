@@ -28,8 +28,6 @@
 pub mod discovery;
 pub mod error;
 pub mod files;
-pub mod path;
-mod platform;
 pub mod service;
 pub mod status;
 pub mod store;
@@ -39,8 +37,16 @@ mod tests;
 
 pub use isthmus_link_identity as identity;
 pub use isthmus_link_pairing as pairing;
+use isthmus_link_platform as platform;
 use isthmus_link_protocol::hex;
 pub use isthmus_link_wire as wire;
+
+/// Which way to reach a peer: [`isthmus_link_path`], with the reading of
+/// this computer's interfaces beside it as before the two were split.
+pub mod path {
+    pub use isthmus_link_path::*;
+    pub use isthmus_link_platform::local_interfaces;
+}
 
 pub use error::Error;
 pub use identity::DeviceId;

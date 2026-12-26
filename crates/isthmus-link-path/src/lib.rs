@@ -9,8 +9,10 @@
 //! on its hub, cabled to the other computer's Ethernet port, is exactly such
 //! a cable, and is gigabit where Wi-Fi rarely is.
 //!
-//! The ranking is plain data so it is tested on any host; reading the
-//! interfaces is the one call into the system.
+//! The ranking is plain data so it is tested on any host. This crate
+//! decides the kind of a path, which addresses are worth trying and in which
+//! order. It leaves reading the interfaces to `isthmus-link-platform`, the
+//! one call into the system, and dialling to the service.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 
@@ -183,7 +185,7 @@ pub fn classify(
 }
 
 /// An address the user typed for another device: IPv4, with `port` unless it
-/// names one. Only IPv4, as that is what [`crate::store::PairedPeer`]
+/// names one. Only IPv4, as that is what a paired peer in `peers.json`
 /// remembers to reconnect without mDNS.
 pub fn parse_address(text: &str, port: u16) -> Option<SocketAddr> {
     let text = text.trim();
@@ -256,43 +258,6 @@ pub fn kind_of_local(
             _ => (PathKind::Lan, None),
         },
     }
-}
-
-/// This computer's interfaces that are up, without loopback, grouped by
-/// index. Empty if the system will not say.
-pub fn local_interfaces() -> Vec<LocalInterface> {
-    let Ok(addresses) = if_addrs::get_if_addrs() else {
-        return Vec::new();
-    };
-    let mut interfaces: Vec<LocalInterface> = Vec::new();
-    for address in addresses {
-        if address.is_loopback() || address.oper_status == if_addrs::IfOperStatus::Down {
-            continue;
-        }
-        let Some(index) = address.index else {
-            continue;
-        };
-        let position = match interfaces.iter().position(|known| known.index == index) {
-            Some(position) => position,
-            None => {
-                interfaces.push(LocalInterface {
-                    name: address.name.clone(),
-                    index,
-                    v4: Vec::new(),
-                    v6: Vec::new(),
-                });
-                interfaces.len() - 1
-            }
-        };
-        let Some(interface) = interfaces.get_mut(position) else {
-            continue;
-        };
-        match address.addr {
-            if_addrs::IfAddr::V4(v4) => interface.v4.push((v4.ip, v4.prefixlen)),
-            if_addrs::IfAddr::V6(v6) => interface.v6.push((v6.ip, v6.prefixlen)),
-        }
-    }
-    interfaces
 }
 
 #[cfg(test)]

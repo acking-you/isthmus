@@ -1,0 +1,15 @@
+[package]
+name = "isthmus-link-path"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Which way to reach an Isthmus peer: direct cable or local network, candidates classified and ranked as plain data"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true

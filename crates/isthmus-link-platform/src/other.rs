@@ -5,8 +5,8 @@
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
-use crate::path::LocalInterface;
-use crate::store::PeerOs;
+use isthmus_link_path::LocalInterface;
+use isthmus_link_protocol::PeerOs;
 
 pub(super) const OS: PeerOs = if cfg!(target_os = "linux") {
     PeerOs::Linux

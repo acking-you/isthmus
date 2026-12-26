@@ -523,10 +523,11 @@ name = "isthmus-link"
 version = "0.1.8"
 dependencies = [
  "getrandom 0.3.4",
- "if-addrs",
  "isthmus-core",
  "isthmus-link-identity",
  "isthmus-link-pairing",
+ "isthmus-link-path",
+ "isthmus-link-platform",
  "isthmus-link-protocol",
  "isthmus-link-wire",
  "isthmus-state-file",
@@ -563,6 +564,23 @@ dependencies = [
  "isthmus-link-identity",
  "sha2",
  "spake2",
+]
+
+[[package]]
+name = "isthmus-link-path"
+version = "0.1.8"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "isthmus-link-platform"
+version = "0.1.8"
+dependencies = [
+ "if-addrs",
+ "isthmus-link-path",
+ "isthmus-link-protocol",
+ "socket2",
 ]
 
 [[package]]
