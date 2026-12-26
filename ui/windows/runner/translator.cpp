@@ -15,10 +15,14 @@ using Value = flutter::EncodableValue;
 constexpr wchar_t kClassName[] = L"ISTHMUS_TRANSLATOR";
 constexpr int kHotKey = 1;
 constexpr UINT_PTR kTimer = 1;
+constexpr UINT_PTR kLayoutTimer = 2;
 // Carries the press's generation and a `Selection*` to take over.
 constexpr UINT kSelection = WM_APP + 1;
 // How long the popup waits for the app in front to describe its selection.
 constexpr UINT kPatience = 600;
+// Windows hands the keyboard layout on to an app shortly after it comes to
+// the front.
+constexpr UINT kLayoutDelay = 250;
 
 bool Flag(const flutter::EncodableMap& args, const char* name) {
   const auto found = args.find(Value(name));
@@ -39,12 +43,13 @@ std::wstring Utf16(const std::string& utf8) {
   return wide;
 }
 
-// The virtual key at a place of the keyboard, in the layout of `window`.
-UINT KeyAt(UINT scan_code, HWND window) {
-  const DWORD thread = ::GetWindowThreadProcessId(window, nullptr);
-  HKL layout = ::GetKeyboardLayout(thread);
-  if (!layout) layout = ::GetKeyboardLayout(0);
-  return ::MapVirtualKeyExW(scan_code, MAPVK_VSC_TO_VK, layout);
+// The virtual key at a place of the keyboard, in the layout of `thread`. A
+// console tells no layout, so this thread's own stands in for it.
+UINT KeyAt(UINT scan_code, DWORD thread) {
+  const HKL layout = ::GetKeyboardLayout(thread);
+  const UINT key =
+      layout ? ::MapVirtualKeyExW(scan_code, MAPVK_VSC_TO_VK, layout) : 0;
+  return key ? key : ::MapVirtualKeyW(scan_code, MAPVK_VSC_TO_VK);
 }
 
 }  // namespace
@@ -156,7 +161,12 @@ const char* Translator::Register() {
   }
   // The key is chosen by its place, and Windows wants the name that the
   // layout in front gives it. Another app may use another layout.
-  const UINT key = KeyAt(scan_code_, front);
+  DWORD process_id = 0;
+  const DWORD thread = ::GetWindowThreadProcessId(front, &process_id);
+  // The popup comes up while the keys may still be down. Registering again
+  // would count them as another press.
+  if (registered_ && process_id == ::GetCurrentProcessId()) return "on";
+  const UINT key = KeyAt(scan_code_, thread);
   if (registered_ && key == key_) return "on";
   Release();
   key_ = key;
@@ -177,7 +187,9 @@ bool Translator::IsKept(const std::wstring& program) const {
 
 void CALLBACK Translator::OnForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG,
                                        DWORD, DWORD) {
-  if (instance_) instance_->Register();
+  if (!instance_) return;
+  instance_->Register();
+  ::SetTimer(instance_->window_, kLayoutTimer, kLayoutDelay, nullptr);
 }
 
 void Translator::Pressed() {
@@ -252,6 +264,11 @@ LRESULT CALLBACK Translator::WndProc(HWND window, UINT message, WPARAM wparam,
   if (translator) {
     if (message == WM_HOTKEY && wparam == kHotKey) {
       translator->Pressed();
+      return 0;
+    }
+    if (message == WM_TIMER && wparam == kLayoutTimer) {
+      ::KillTimer(window, kLayoutTimer);
+      translator->Register();
       return 0;
     }
     if (message == WM_TIMER && wparam == kTimer) {
