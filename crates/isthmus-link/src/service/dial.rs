@@ -90,7 +90,7 @@ pub(super) async fn connector(core: Arc<Core>) {
             _ = tick.tick() => {}
             () = core.wake.notified() => {}
         }
-        let locals = path::local_interfaces();
+        let locals = path::local_interfaces().into();
         core.state.lock().locals = locals;
         for (peer, only) in core.due_dials() {
             core.handle.spawn(dial_session(core.clone(), peer, only));

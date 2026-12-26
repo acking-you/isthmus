@@ -42,6 +42,12 @@ pub struct ClipboardText {
     pub text: String,
 }
 
+/// A [`ClipboardText`] to send: the same JSON, borrowing the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ClipboardTextRef<'a> {
+    pub text: &'a str,
+}
+
 /// The most entries one send may hold.
 pub const MAX_ENTRIES: usize = 100_000;
 

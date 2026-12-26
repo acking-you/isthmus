@@ -43,6 +43,15 @@ const IDLE: Duration = Duration::from_secs(20);
 /// sender keeps trying, and a little more.
 const RESUME_WAIT: Duration = Duration::from_secs(135);
 
+const _: () = assert!(
+    IDLE.as_secs() >= 2 * super::send::STALL.as_secs(),
+    "the sender gives up on a dead path before the receiver does"
+);
+const _: () = assert!(
+    RESUME_WAIT.as_secs() > super::send::RESUME_FOR.as_secs(),
+    "a receive waits for as long as its sender keeps trying"
+);
+
 /// How much is buffered before a write to disk.
 const WRITE_BUFFER: usize = 1024 * 1024;
 
@@ -102,6 +111,9 @@ pub(super) async fn run(
         refuse(&mut writer, Refusal::Invalid).await;
         return;
     };
+    // Shared with the two blocking steps, which a list of many files would
+    // otherwise be copied for.
+    let plan = Arc::new(plan);
     let gate = core.receive_gate(&peer, &id);
     let mut latest = gate.latest.subscribe();
     gate.latest
@@ -312,11 +324,18 @@ pub(super) async fn run(
                     core.finish_transfer(&id, Outcome::Failed(TransferFailure::Lost), None);
                     return;
                 };
+                let remaining = entry.size - offset;
                 match open_at(&staging.join(relative), offset).await {
                     Ok(file) => {
                         current = Some(Current {
-                            file: BufWriter::with_capacity(WRITE_BUFFER, file),
-                            remaining: entry.size - offset,
+                            // No more than the file still needs, so many
+                            // small files do not each take the whole buffer.
+                            file: BufWriter::with_capacity(
+                                usize::try_from(remaining)
+                                    .map_or(WRITE_BUFFER, |left| left.min(WRITE_BUFFER)),
+                                file,
+                            ),
+                            remaining,
                         });
                     }
                     Err(_) => {
@@ -394,7 +413,7 @@ async fn disk_full(
     let failed = Outcome::Failed(TransferFailure::Disk);
     let reason = match core.finish_transfer(id, failed, None) {
         Some(Outcome::Canceled) => Refusal::Canceled,
-        _ => Refusal::Disk,
+        Some(Outcome::Done | Outcome::Failed(_)) | None => Refusal::Disk,
     };
     refuse(writer, reason).await;
     // Last, as it can take long.
@@ -417,7 +436,7 @@ async fn open_at(path: &Path, offset: u64) -> std::io::Result<tokio::fs::File> {
     Ok(file)
 }
 
-async fn accept(writer: &mut Writer, offsets: &Vec<u64>) -> Result<(), WireError> {
+async fn accept(writer: &mut Writer, offsets: &[u64]) -> Result<(), WireError> {
     writer.send(&Message::Accept).await?;
     writer.send_blob(offsets).await
 }
@@ -522,7 +541,14 @@ impl Core {
             Some((TransferState::Failed, Some(TransferFailure::Disk))) => {
                 Prior::Refuse(Refusal::Disk)
             }
-            _ => Prior::Fresh,
+            Some((
+                TransferState::Failed
+                | TransferState::Connecting
+                | TransferState::Running
+                | TransferState::Retrying,
+                _,
+            ))
+            | None => Prior::Fresh,
         }
     }
 

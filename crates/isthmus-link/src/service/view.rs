@@ -62,13 +62,14 @@ impl Core {
                 routes: self.routes(&state, id),
             });
         }
-        peers.sort_by(|a, b| {
-            (!a.paired, !a.online, a.name.to_lowercase(), a.id.as_str()).cmp(&(
-                !b.paired,
-                !b.online,
-                b.name.to_lowercase(),
-                b.id.as_str(),
-            ))
+        // The key is made once for each device, not at every comparison.
+        peers.sort_by_cached_key(|peer| {
+            (
+                !peer.paired,
+                !peer.online,
+                peer.name.to_lowercase(),
+                peer.id.clone(),
+            )
         });
         let pairing = state.pairing.as_ref().map(|pairing| PairingView {
             role: pairing.role,

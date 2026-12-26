@@ -204,6 +204,11 @@ fn fullname(id: &DeviceId) -> String {
     format!("{id}.{SERVICE_TYPE}")
 }
 
+/// The instance name of a full service name, `<instance>._isthmus._tcp.local.`.
+fn instance_of(fullname: &str) -> Option<&str> {
+    fullname.strip_suffix(SERVICE_TYPE)?.strip_suffix('.')
+}
+
 fn service_info(me: &Announcement) -> Result<ServiceInfo, Error> {
     let version = PROTOCOL_VERSION.to_string();
     let os = os_text(me.os);
@@ -252,7 +257,7 @@ fn translate(event: ServiceEvent, own: &DeviceId) -> Option<DiscoveryEvent> {
             .filter(|seen| &seen.id != own)
             .map(DiscoveryEvent::Seen),
         ServiceEvent::ServiceRemoved(_, fullname) => {
-            let instance = fullname.strip_suffix(&format!(".{SERVICE_TYPE}"))?;
+            let instance = instance_of(&fullname)?;
             let id = DeviceId::try_from(instance.to_owned()).ok()?;
             (&id != own).then_some(DiscoveryEvent::Gone(id))
         }
@@ -275,9 +280,7 @@ pub fn sighting(resolved: &ResolvedService) -> Option<Sighting> {
             .to_owned(),
     )
     .ok()?;
-    let instance = resolved
-        .fullname
-        .strip_suffix(&format!(".{SERVICE_TYPE}"))?;
+    let instance = instance_of(&resolved.fullname)?;
     if instance != id.as_str() {
         return None;
     }

@@ -219,7 +219,8 @@ pub(super) async fn run(
 fn paths_after(problem: &Problem) -> Paths {
     match (problem.reason, problem.path) {
         (RetryReason::Stalled, Some(kind)) => Paths::AvoidFirst(kind),
-        _ => Paths::Any,
+        (RetryReason::Stalled, None)
+        | (RetryReason::Lost | RetryReason::Unreachable | RetryReason::Busy, _) => Paths::Any,
     }
 }
 

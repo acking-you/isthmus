@@ -30,8 +30,8 @@ use tokio::io::{
 };
 
 pub use isthmus_link_protocol::{
-    CONFIRM_VERSION, ClipboardText, MAX_BLOB, MAX_CLIPBOARD_BLOB, Message, OfferEntries,
-    PROTOCOL_VERSION, Purpose, Refusal,
+    CONFIRM_VERSION, ClipboardText, ClipboardTextRef, MAX_BLOB, MAX_CLIPBOARD_BLOB, Message,
+    OfferEntries, PROTOCOL_VERSION, Purpose, Refusal,
 };
 
 pub use isthmus_link_identity::NOISE_PARAMS;
@@ -226,8 +226,9 @@ where
             io: reader,
             noise: noise.clone(),
             nonce: 0,
-            cipher: vec![0; MAX_FRAME],
-            plain: vec![0; MAX_FRAME],
+            // The handshake's two buffers carry on as the reader's.
+            cipher: frame,
+            plain: scratch,
         },
         SecureWriter {
             io: writer,
@@ -350,6 +351,24 @@ impl<W: AsyncWrite + Unpin> SecureWriter<W> {
         self.plain.clear();
         self.plain.push(kind);
         self.plain.extend_from_slice(payload);
+        self.seal().await
+    }
+
+    /// Encrypts and buffers `message` as one frame. The JSON is written
+    /// straight into the plaintext buffer every frame reuses.
+    async fn message_frame(&mut self, message: &Message) -> Result<(), WireError> {
+        self.plain.clear();
+        self.plain.push(KIND_MESSAGE);
+        serde_json::to_writer(&mut self.plain, message).context(DecodeSnafu)?;
+        if self.plain.len() > MAX_PAYLOAD + 1 {
+            return Err(WireError::Malformed);
+        }
+        self.seal().await
+    }
+
+    /// Encrypts the kind byte and payload in the plaintext buffer and
+    /// buffers the frame.
+    async fn seal(&mut self) -> Result<(), WireError> {
         let len = self
             .noise
             .write_message(self.nonce, &self.plain, &mut self.cipher)
@@ -361,8 +380,7 @@ impl<W: AsyncWrite + Unpin> SecureWriter<W> {
 
     /// Sends a message and flushes, so it leaves now.
     pub async fn send(&mut self, message: &Message) -> Result<(), WireError> {
-        let json = serde_json::to_vec(message).context(DecodeSnafu)?;
-        self.frame(KIND_MESSAGE, &json).await?;
+        self.message_frame(message).await?;
         self.flush().await
     }
 
@@ -376,11 +394,13 @@ impl<W: AsyncWrite + Unpin> SecureWriter<W> {
     }
 
     /// Sends `value` as JSON in data frames after a [`Message::Blob`].
-    pub async fn send_blob<T: Serialize>(&mut self, value: &T) -> Result<(), WireError> {
+    pub async fn send_blob<T>(&mut self, value: &T) -> Result<(), WireError>
+    where
+        T: Serialize + ?Sized,
+    {
         let json = serde_json::to_vec(value).context(DecodeSnafu)?;
         let bytes = u64::try_from(json.len()).map_err(|_| WireError::Malformed)?;
-        let header = serde_json::to_vec(&Message::Blob { bytes }).context(DecodeSnafu)?;
-        self.frame(KIND_MESSAGE, &header).await?;
+        self.message_frame(&Message::Blob { bytes }).await?;
         self.send_data(&json).await?;
         self.flush().await
     }

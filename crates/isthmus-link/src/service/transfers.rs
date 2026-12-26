@@ -29,6 +29,11 @@ const KEEP_FINISHED: usize = 50;
 /// keeps trying.
 const REMEMBER_ENDED: Duration = Duration::from_secs(10 * 60);
 
+const _: () = assert!(
+    REMEMBER_ENDED.as_secs() > send::RESUME_FOR.as_secs(),
+    "an ended receive is remembered past the time its sender keeps trying"
+);
+
 /// How long incoming connections wait at the start for the partial files of
 /// the last run to be found.
 const FIND_STAGING: Duration = Duration::from_secs(2);

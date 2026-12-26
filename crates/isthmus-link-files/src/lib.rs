@@ -153,10 +153,12 @@ impl Names {
             let safe = safe_name(name).unwrap_or_else(|| name.to_owned());
             format!("{folder}/{safe}").to_lowercase()
         };
-        if self.taken.insert(key(name)) {
+        let wanted = key(name);
+        if !self.taken.contains(&wanted) {
+            self.taken.insert(wanted);
             return name.to_owned();
         }
-        let next = self.next.entry(key(name)).or_insert(1);
+        let next = self.next.entry(wanted).or_insert(1);
         loop {
             let free = numbered(name, is_dir, *next);
             *next = next.saturating_add(1);

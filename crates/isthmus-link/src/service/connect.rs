@@ -132,7 +132,7 @@ async fn open_among(
     let locals = core.locals();
     let mut nobody = OpenError::Unreachable;
     let (mut reader, mut writer, remote, won, kind, interface) = loop {
-        let Some((stream, won)) = race(candidates.clone(), locals.clone()).await else {
+        let Some((stream, won)) = race(&candidates, locals.clone()).await else {
             return Err(nobody);
         };
         let (kind, interface) = match (stream.local_addr(), stream.peer_addr()) {
@@ -181,13 +181,12 @@ async fn open_among(
 /// One address tried through several interfaces takes one turn, so a desk
 /// with spare adapters reaches its other addresses no later.
 pub(super) async fn race(
-    candidates: Vec<Candidate>,
-    locals: Vec<LocalInterface>,
+    candidates: &[Candidate],
+    locals: Arc<[LocalInterface]>,
 ) -> Option<(TcpStream, Candidate)> {
-    let locals = Arc::new(locals);
     let mut attempts = JoinSet::new();
     let mut turns: Vec<SocketAddr> = Vec::new();
-    for candidate in candidates {
+    for candidate in candidates.iter().cloned() {
         let turn = turns.iter().position(|addr| *addr == candidate.addr);
         let turn = turn.unwrap_or_else(|| {
             turns.push(candidate.addr);
@@ -237,7 +236,7 @@ async fn connect(candidate: &Candidate, locals: &[LocalInterface]) -> std::io::R
 }
 
 impl Core {
-    pub(super) fn locals(&self) -> Vec<LocalInterface> {
+    pub(super) fn locals(&self) -> Arc<[LocalInterface]> {
         self.state.lock().locals.clone()
     }
 
@@ -250,16 +249,15 @@ impl Core {
     pub(super) fn candidates_in(&self, state: &State, peer: &DeviceId) -> Vec<Candidate> {
         let seen = state.seen.get(peer).into_iter();
         let seen = seen.flat_map(|seen| seen.addrs.iter().copied());
-        let mut found: Vec<Candidate> = seen
-            .flat_map(|(addr, via)| {
-                // The adapter it was seen through may be unplugged since.
-                let via = via.filter(|index| state.locals.iter().any(|it| it.index == *index));
-                match via {
-                    Some(_) => Vec::from_iter(self.candidate(addr, via, &state.locals)),
-                    None => self.candidates_at(addr, &state.locals),
-                }
-            })
-            .collect();
+        let mut found: Vec<Candidate> = Vec::new();
+        for (addr, via) in seen {
+            // The adapter it was seen through may be unplugged since.
+            let via = via.filter(|index| state.locals.iter().any(|it| it.index == *index));
+            match via {
+                Some(_) => found.extend(self.candidate(addr, via, &state.locals)),
+                None => found.extend(self.candidates_at(addr, &state.locals)),
+            }
+        }
         let paired = state.paired(peer).into_iter();
         for addr in paired.flat_map(PairedPeer::remembered) {
             // Seen now, it is known which interface leads there.
@@ -341,7 +339,7 @@ mod tests {
             candidate(dead_addr, PathKind::Direct),
             candidate(live.local_addr().unwrap(), PathKind::Lan),
         ];
-        let (_, won) = race(candidates, Vec::new()).await.unwrap();
+        let (_, won) = race(&candidates, Arc::from([])).await.unwrap();
         assert_eq!(won.kind, PathKind::Lan);
     }
 
@@ -355,13 +353,13 @@ mod tests {
             candidate(direct.local_addr().unwrap(), PathKind::Direct),
             candidate(lan.local_addr().unwrap(), PathKind::Lan),
         ];
-        let (_, won) = race(candidates, Vec::new()).await.unwrap();
+        let (_, won) = race(&candidates, Arc::from([])).await.unwrap();
         assert_eq!(won.kind, PathKind::Direct);
     }
 
     /// No candidate at all is no connection, not a hang.
     #[tokio::test]
     async fn no_candidates_is_unreachable() {
-        assert!(race(Vec::new(), Vec::new()).await.is_none());
+        assert!(race(&[], Arc::from([])).await.is_none());
     }
 }

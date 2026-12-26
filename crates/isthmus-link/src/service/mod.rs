@@ -192,7 +192,9 @@ struct State {
     /// Transfers with partial files at the start, and their receive folder:
     /// a sender still trying carries on there, whichever is in use now.
     resumable: HashMap<String, PathBuf>,
-    locals: Vec<LocalInterface>,
+    /// This computer's interfaces as last read. Replaced whole, so a dial
+    /// takes a snapshot without copying them.
+    locals: Arc<[LocalInterface]>,
 }
 
 /// A device mDNS sees.
@@ -364,7 +366,7 @@ impl LinkService {
             state: Mutex::new(State {
                 settings,
                 peers,
-                locals: path::local_interfaces(),
+                locals: path::local_interfaces().into(),
                 ..State::default()
             }),
             receive_gates: Mutex::default(),

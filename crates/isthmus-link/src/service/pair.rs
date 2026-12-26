@@ -90,7 +90,13 @@ async fn ask_steps(
             Target::At(_) => PairFailure::ThisDevice,
         },
         OpenError::Refused(Refusal::Busy) => PairFailure::Busy,
-        OpenError::Refused(_) => PairFailure::Unreachable,
+        OpenError::Refused(
+            Refusal::NotPaired
+            | Refusal::Canceled
+            | Refusal::Disk
+            | Refusal::Invalid
+            | Refusal::Other,
+        ) => PairFailure::Unreachable,
         OpenError::Handshake(error) | OpenError::Lost(error) if known => {
             debug!(%error, "the pairing connection failed");
             PairFailure::Lost

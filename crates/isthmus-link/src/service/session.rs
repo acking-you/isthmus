@@ -18,13 +18,20 @@ use super::{Core, Session, SessionCommand};
 use crate::identity::DeviceId;
 use crate::path::PathKind;
 use crate::store::{self, PeerOs};
-use crate::wire::{ClipboardText, MAX_CLIPBOARD_BLOB, Message, SecureReader, SecureWriter};
+use crate::wire::{
+    ClipboardText, ClipboardTextRef, MAX_CLIPBOARD_BLOB, Message, SecureReader, SecureWriter,
+};
 
 /// How often each side pings.
 const PING_EVERY: Duration = Duration::from_secs(5);
 
 /// Silence this long ends the session: three pings missed.
 const SILENCE_LIMIT: Duration = Duration::from_secs(16);
+
+const _: () = assert!(
+    SILENCE_LIMIT.as_secs() > 3 * PING_EVERY.as_secs(),
+    "a session ends only after three pings went unanswered"
+);
 
 /// How a session runs.
 #[derive(Debug, Clone)]
@@ -103,7 +110,7 @@ pub(crate) async fn run<R, W>(
                     }
                 }
                 Some(SessionCommand::Clipboard(text)) => {
-                    let clipboard = ClipboardText { text: text.to_string() };
+                    let clipboard = ClipboardTextRef { text: &text };
                     if writer.send(&Message::Clipboard).await.is_err()
                         || writer.send_blob(&clipboard).await.is_err()
                     {
@@ -132,9 +139,31 @@ pub(crate) async fn run<R, W>(
                         break;
                     }
                     Message::Renamed { name } => core.peer_renamed(&peer, &name),
-                    // Pongs only keep `heard` fresh; anything else is a
-                    // later version's news this one ignores.
-                    _ => {}
+                    // Pongs only keep `heard` fresh.
+                    Message::Pong => {}
+                    // A later version's news, which this one ignores.
+                    Message::Unknown => {}
+                    // What a pairing or a transfer says has no place in a
+                    // session and is ignored the same way. A new message
+                    // gets its decision here.
+                    Message::Hello { .. }
+                    | Message::Welcome { .. }
+                    | Message::Refused { .. }
+                    | Message::PairCodeShown
+                    | Message::PairSpake { .. }
+                    | Message::PairConfirm { .. }
+                    | Message::PairResult { .. }
+                    | Message::PairCommit { .. }
+                    | Message::PairNonce { .. }
+                    | Message::PairReveal { .. }
+                    | Message::Offer { .. }
+                    | Message::Accept
+                    | Message::FileStart { .. }
+                    | Message::Done
+                    | Message::Finished
+                    | Message::Cancel
+                    | Message::Blob { .. }
+                    | Message::Clipboard => {}
                 }
             }
             _ = ping.tick() => {
