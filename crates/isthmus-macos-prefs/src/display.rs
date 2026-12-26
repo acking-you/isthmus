@@ -1,4 +1,4 @@
-//! The main display's scale between panel pixels and points (system half).
+//! The main display's scale between panel pixels and points.
 //!
 //! Windows moves the pointer in physical pixels; macOS moves it in points.
 //! On a panel shown "looks like" a smaller size (a 2560×1440 monitor at

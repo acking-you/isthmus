@@ -105,7 +105,7 @@ base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 # socket2 use it); only the modules named.
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Power", "Win32_System_Threading"] }
 
-# The macOS layer (isthmus-input's platform/macos): event taps, HID event
+# The macOS layer (the isthmus-macos-* crates): event taps, HID event
 # system properties, the frontmost application, permissions and login items.
 # The same objc2 family pb-mapper pins; only the headers used.
 objc2 = "0.6.5"

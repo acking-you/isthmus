@@ -1,4 +1,4 @@
-//! Turning the engine's answers into `CGEvent`s (tap half).
+//! Turning the engine's answers into `CGEvent`s.
 //!
 //! Every event Isthmus creates is built here, so every one carries
 //! [`ISTHMUS_TAG`] in `kCGEventSourceUserData` (field 42) and the tap passes

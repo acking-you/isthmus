@@ -65,7 +65,7 @@ pub use thread::TapThread;
 /// which posts a copy and a paste of its own.
 pub const ISTHMUS_TAG: i64 = isthmus_core::SYNTHETIC_EVENT_TAG;
 
-/// What the system half and the tap thread share.
+/// What the service and the tap thread share.
 pub struct TapShared {
     pub snapshot: RwLock<Arc<TapSnapshot>>,
     /// Called (from the tap thread) when either tap's state changes, so the

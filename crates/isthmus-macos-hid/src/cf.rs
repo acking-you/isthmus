@@ -1,4 +1,4 @@
-//! Core Foundation glue for the system half: the values HID properties
+//! Core Foundation glue for the HID thread: the values HID properties
 //! hold, the private symbols Isthmus looks up at run time, and a run-loop
 //! handle other threads may poke.
 //!

@@ -1,4 +1,4 @@
-//! A listen-only tap that prints what devices send (tap half).
+//! A listen-only tap that prints what devices send.
 //!
 //! Several facts the tap relies on can only be checked against real hardware:
 //! how a wheel's line, fixed-point and pixel deltas grow, what the raw and

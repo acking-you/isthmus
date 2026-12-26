@@ -1,4 +1,4 @@
-//! Side effects that may block, done off the tap thread (tap half).
+//! Side effects that may block, done off the tap thread.
 //!
 //! The tap callback must answer the window server within milliseconds or
 //! macOS disables the tap, so anything that waits (launching an app, opening

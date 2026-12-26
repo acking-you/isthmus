@@ -1,4 +1,4 @@
-//! The macOS symbolic hotkeys as this user has them bound (tap half).
+//! The macOS symbolic hotkeys as this user has them bound.
 //!
 //! Win+D, Win+Tab, the Start-menu tap, the input-source and Space switches
 //! and tiling post macOS's own hotkey chords rather than calling private Dock
