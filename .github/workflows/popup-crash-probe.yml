@@ -9,7 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [translator_popup, translator_popup_b, windows_exit]
+        flutter: [{version: 3.50.3, channel: stable}, {version: 3.52.0-0.2.pre, channel: beta}]
+        target: [translator_popup, popup_race]
+        mode: [release]
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -20,13 +22,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.50.3"
-          channel: stable
+          flutter-version: ${{ matrix.flutter.version }}
+          channel: ${{ matrix.flutter.channel }}
           cache: true
       - run: flutter pub get
       - run: |
-          $target = "${{ matrix.target }}" -replace '_b$', ''
-          flutter build windows --debug --no-pub --target "integration_test/$target.dart"
+          $target = "${{ matrix.target }}"
+          flutter build windows --${{ matrix.mode }} --no-pub --target "integration_test/$target.dart"
           if ($LASTEXITCODE -ne 0) { throw "no build" }
       - name: Loop
         run: |
@@ -36,9 +38,9 @@ jobs:
           New-Item $key -Force | Out-Null
           Set-ItemProperty $key DumpFolder $dumps
           Set-ItemProperty $key DumpType 2 -Type DWord
-          $exe = (Get-Item build/windows/x64/runner/Debug/Isthmus.exe).FullName
+          $exe = (Get-Item build/windows/x64/runner/Release/Isthmus.exe).FullName
           $codes = @{}
-          $until = (Get-Date).AddMinutes(20)
+          $until = (Get-Date).AddMinutes(15)
           for ($i = 0; $i -lt 400 -and (Get-Date) -lt $until; $i++) {
             $app = Start-Process $exe -PassThru
             if (!$app.WaitForExit(60000)) { $app.Kill(); $code = 'timeout' } else { $code = "$($app.ExitCode)" }
@@ -48,10 +50,10 @@ jobs:
           $codes | Out-String | Write-Host
           $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
           Write-Host "cdb: $cdb"
-          $pdb = Get-ChildItem "$env:FLUTTER_ROOT\bin\cache\artifacts\engine\windows-x64" -Filter *.pdb
+          $pdb = Get-ChildItem "$env:FLUTTER_ROOT\bin\cache\artifacts\engine\windows-x64-release" -Filter *.pdb
           Write-Host "pdb: $pdb"
-          $symbols = "$(Split-Path $exe);$env:FLUTTER_ROOT\bin\cache\artifacts\engine\windows-x64;srv*$env:RUNNER_TEMP\sym*https://msdl.microsoft.com/download/symbols"
-          Get-ChildItem $dumps | Select-Object -First 4 | ForEach-Object {
+          $symbols = "$(Split-Path $exe);$env:FLUTTER_ROOT\bin\cache\artifacts\engine\windows-x64-release;srv*$env:RUNNER_TEMP\sym*https://msdl.microsoft.com/download/symbols"
+          Get-ChildItem $dumps | Select-Object -First 2 | ForEach-Object {
             Write-Host "==== $($_.Name)"
-            if ($cdb) { & $cdb.FullName -z $_.FullName -y $symbols -lines -c ".ecxr; kb 40; !analyze -v; ~*k 25; q" }
+            if ($cdb) { & $cdb.FullName -z $_.FullName -y $symbols -lines -c ".ecxr; kb 40; !analyze -v; q" }
           }
