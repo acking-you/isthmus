@@ -15,13 +15,13 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use isthmus_core::instance::InstanceLock;
-use isthmus_core::{boot, paths};
+use isthmus_core::{Causes, boot, paths};
 use isthmus_input::journal::Journal;
 use isthmus_input::settings::ProfileStyle;
 use serde::Serialize;
 use snafu::ResultExt;
 
-use crate::error::{CliError, DataDirSnafu, chain};
+use crate::error::{CliError, DataDirSnafu};
 use crate::output::{on_off, print_json};
 use crate::settings_file;
 
@@ -176,7 +176,7 @@ fn settings_report(dir: &Path) -> SettingsReport {
             }
         }
         Err(error) => SettingsReport::Unreadable {
-            error: chain(&error),
+            error: Causes(&error).to_string(),
         },
     }
 }
@@ -190,7 +190,7 @@ fn lock_report(dir: &Path) -> LockReport {
         }
         Ok(None) => LockReport::Held,
         Err(error) => LockReport::Unknown {
-            error: chain(&error),
+            error: Causes(&error).to_string(),
         },
     }
 }

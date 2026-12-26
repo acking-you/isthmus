@@ -8,9 +8,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use snafu::ResultExt;
 
-use crate::error::{Error, ParseSettingsSnafu, ReadSettingsSnafu, WriteSettingsSnafu};
+use crate::error::Error;
 
 /// The file in the data directory.
 pub const SETTINGS_FILE: &str = "awake.json";
@@ -29,31 +28,22 @@ pub struct AwakeSettings {
 
 /// The settings at `path`, or the defaults when there is no file yet.
 pub(crate) fn load(path: &Path) -> Result<AwakeSettings, Error> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(AwakeSettings::default());
-        }
-        Err(source) => return Err(source).context(ReadSettingsSnafu { path }),
-    };
-    serde_json::from_slice(&bytes).context(ParseSettingsSnafu { path })
+    Ok(isthmus_state_file::read(path)?.unwrap_or_default())
 }
 
 /// Replaces `path` with `settings`, atomically.
 pub(crate) fn save(path: &Path, settings: &AwakeSettings) -> Result<(), Error> {
-    let mut bytes = serde_json::to_vec_pretty(settings).unwrap_or_default();
-    bytes.push(b'\n');
     if let Some(dir) = path.parent() {
         // The data directory exists once anything ran; a fresh one is made.
         let _ = std::fs::create_dir_all(dir);
     }
-    isthmus_core::durable_file::replace_contents(path, &bytes).context(WriteSettingsSnafu)
+    Ok(isthmus_state_file::write(path, settings)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::ScratchDir;
+    use isthmus_core::test_support::ScratchDir;
 
     /// A later version's keys survive a rewrite, and a broken file is an
     /// error rather than the defaults.
@@ -75,6 +65,6 @@ mod tests {
         assert!(!load(&path).unwrap().enabled);
 
         std::fs::write(&path, "{not json").unwrap();
-        assert!(matches!(load(&path), Err(Error::ParseSettings { .. })));
+        assert!(matches!(load(&path), Err(Error::Settings { .. })));
     }
 }

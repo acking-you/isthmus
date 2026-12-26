@@ -188,7 +188,7 @@ pub(crate) fn save(path: &Path, settings: &TranslateSettings) -> Result<(), Erro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::ScratchDir;
+    use isthmus_core::test_support::ScratchDir;
 
     /// A later version's keys survive a rewrite at every level, its new
     /// choices read as today's defaults, and a broken file is an error.

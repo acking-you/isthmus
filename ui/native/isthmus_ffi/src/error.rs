@@ -12,6 +12,7 @@
 use std::fmt;
 
 use isthmus_awake::Error as AwakeError;
+use isthmus_core::Causes;
 use isthmus_input::Error as ServiceError;
 use isthmus_link::Error as LinkError;
 use isthmus_translate::Error as TranslateError;
@@ -88,7 +89,7 @@ impl CtlError {
     /// sentence without the cause chain, which is logged here instead.
     pub fn from_service(error: ServiceError) -> Self {
         let code = service_code(&error);
-        tracing::warn!(?code, error = %chain(&error), "an Isthmus operation failed");
+        tracing::warn!(?code, error = %Causes(&error), "an Isthmus operation failed");
         Self::new(code, error.to_string())
     }
 
@@ -96,21 +97,26 @@ impl CtlError {
     /// [`Self::from_service`].
     pub fn from_link(error: LinkError) -> Self {
         let code = link_code(&error);
-        tracing::warn!(?code, error = %chain(&error), "a file sharing operation failed");
+        tracing::warn!(?code, error = %Causes(&error), "a file sharing operation failed");
         Self::new(code, sentence(code, &error))
     }
 
     /// A keep-awake failure, with the code [`awake_code`] gives it.
     pub fn from_awake(error: AwakeError) -> Self {
         let code = awake_code(&error);
-        tracing::warn!(?code, error = %chain(&error), "a keep-awake operation failed");
-        Self::new(code, sentence(code, &error))
+        tracing::warn!(?code, error = %Causes(&error), "a keep-awake operation failed");
+        let message = match &error {
+            // The system's own reason, which the switch shows.
+            AwakeError::Refused { .. } => Causes(&error).to_string(),
+            _ => sentence(code, &error),
+        };
+        Self::new(code, message)
     }
 
     /// A translator failure, with the code [`translate_code`] gives it.
     pub fn from_translate(error: TranslateError) -> Self {
         let code = translate_code(&error);
-        tracing::warn!(?code, error = %chain(&error), "a translator operation failed");
+        tracing::warn!(?code, error = %Causes(&error), "a translator operation failed");
         Self::new(code, sentence(code, &error))
     }
 }
@@ -121,9 +127,7 @@ impl CtlError {
 /// sentence.
 pub fn awake_code(error: &AwakeError) -> ErrorCode {
     match error {
-        AwakeError::ReadSettings { .. }
-        | AwakeError::ParseSettings { .. }
-        | AwakeError::WriteSettings { .. } => ErrorCode::Io,
+        AwakeError::Settings { .. } => ErrorCode::Io,
         AwakeError::Unsupported => ErrorCode::Unsupported,
         AwakeError::Refused { .. } => ErrorCode::Internal,
         AwakeError::ShutDown => ErrorCode::NotRunning,
@@ -210,21 +214,9 @@ pub fn service_code(error: &ServiceError) -> ErrorCode {
 /// otherwise the failure's own sentence.
 fn sentence(code: ErrorCode, error: &dyn std::error::Error) -> String {
     match code {
-        ErrorCode::Io => chain(error),
+        ErrorCode::Io => Causes(error).to_string(),
         _ => error.to_string(),
     }
-}
-
-/// `error` and every cause below it, joined with `: `, for the log.
-pub(crate) fn chain(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }
 
 impl fmt::Display for CtlError {
@@ -346,7 +338,7 @@ mod tests {
         ];
         for (error, code) in cases {
             let text = error.to_string();
-            let full = chain(&error);
+            let full = Causes(&error).to_string();
             let ctl = CtlError::from_link(error);
             assert_eq!(ctl.code(), code, "{text}");
             // A file's failure shows its causes, the rest their sentence.
@@ -382,6 +374,9 @@ mod tests {
             path: PathBuf::from("/x/settings.json"),
             source: io_error(),
         };
-        assert_eq!(chain(&error), format!("{error}: {}", io_error()));
+        assert_eq!(
+            Causes(&error).to_string(),
+            format!("{error}: {}", io_error())
+        );
     }
 }

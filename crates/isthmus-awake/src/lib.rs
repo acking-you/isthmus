@@ -21,42 +21,42 @@ mod error;
 mod platform;
 mod settings;
 
-#[cfg(test)]
-mod test_support;
-
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use isthmus_core::Causes;
 use parking_lot::Mutex;
 use serde::Serialize;
 
-pub use crate::error::Error;
+pub use crate::error::{Error, Refusal};
 pub use crate::settings::{AwakeSettings, SETTINGS_FILE};
 
 /// What the system is asked for, behind a trait so the tests hold nothing.
 pub trait Power: Send + Sync {
+    /// A request the system is honouring. Dropping it lets the system sleep
+    /// again.
+    type Held: Send;
+
     /// Whether this system can keep itself awake on request at all.
     fn supported(&self) -> bool;
 
     /// Asks the system to stay awake until the returned value is dropped.
-    /// The error is the system's own sentence for why it refused.
-    fn hold(&self) -> Result<Box<dyn Held>, String>;
+    fn hold(&self) -> Result<Self::Held, Refusal>;
 }
-
-/// A request the system is honouring; dropping it lets the system sleep
-/// again.
-pub trait Held: Send {}
 
 /// This build's operating system.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemPower;
 
 impl Power for SystemPower {
+    type Held = platform::Held;
+
     fn supported(&self) -> bool {
         platform::SUPPORTED
     }
 
-    fn hold(&self) -> Result<Box<dyn Held>, String> {
-        platform::hold(REASON).map(|held| Box::new(held) as Box<dyn Held>)
+    fn hold(&self) -> Result<platform::Held, Refusal> {
+        platform::hold(REASON)
     }
 }
 
@@ -81,16 +81,16 @@ pub struct AwakeStatus {
 }
 
 /// The choice and the request it holds.
-pub struct KeepAwake {
+pub struct KeepAwake<P: Power = SystemPower> {
     file: PathBuf,
-    power: Box<dyn Power>,
-    state: Mutex<State>,
+    power: P,
+    state: Mutex<State<P::Held>>,
 }
 
-struct State {
+struct State<H> {
     settings: AwakeSettings,
-    held: Option<Box<dyn Held>>,
-    error: Option<String>,
+    held: Option<H>,
+    error: Option<Arc<Refusal>>,
     /// Released for good: the process is quitting.
     stopped: bool,
 }
@@ -99,14 +99,16 @@ impl KeepAwake {
     /// Reads the choice in `data_dir` and, when it is on, holds the request
     /// on this system.
     pub fn start(data_dir: &Path) -> Result<KeepAwake, Error> {
-        Self::with_power(data_dir, Box::new(SystemPower))
+        Self::with_power(data_dir, SystemPower)
     }
+}
 
+impl<P: Power> KeepAwake<P> {
     /// [`KeepAwake::start`] against any [`Power`]. A settings file that
     /// cannot be read is an error; a system that refuses the request is not,
     /// since the choice still stands, and the status says why it is not
     /// held.
-    pub fn with_power(data_dir: &Path, power: Box<dyn Power>) -> Result<KeepAwake, Error> {
+    pub fn with_power(data_dir: &Path, power: P) -> Result<Self, Error> {
         let file = data_dir.join(SETTINGS_FILE);
         let settings = settings::load(&file)?;
         let keep = KeepAwake {
@@ -151,8 +153,8 @@ impl KeepAwake {
         }
         self.apply(&mut state);
         match &state.error {
-            Some(reason) => Err(Error::Refused {
-                reason: reason.clone(),
+            Some(source) => Err(Error::Refused {
+                source: source.clone(),
             }),
             None => Ok(self.status_of(&state)),
         }
@@ -167,7 +169,7 @@ impl KeepAwake {
     }
 
     /// Makes the request match the choice.
-    fn apply(&self, state: &mut State) {
+    fn apply(&self, state: &mut State<P::Held>) {
         state.error = None;
         if !state.settings.enabled || !self.power.supported() || state.stopped {
             if state.held.take().is_some() {
@@ -183,30 +185,32 @@ impl KeepAwake {
                 tracing::info!("keeping the computer awake; the screen may still turn off");
                 state.held = Some(held);
             }
-            Err(reason) => {
-                tracing::warn!(%reason, "the system refused to stay awake");
-                state.error = Some(reason);
+            Err(refusal) => {
+                tracing::warn!(error = %Causes(&refusal), "the system refused to stay awake");
+                state.error = Some(Arc::new(refusal));
             }
         }
     }
 
-    fn status_of(&self, state: &State) -> AwakeStatus {
+    fn status_of(&self, state: &State<P::Held>) -> AwakeStatus {
         AwakeStatus {
             enabled: state.settings.enabled,
             active: state.held.is_some(),
             supported: self.power.supported(),
-            error: state.error.clone(),
+            error: state
+                .error
+                .as_ref()
+                .map(|refusal| Causes(refusal).to_string()),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use super::*;
-    use crate::test_support::ScratchDir;
+    use isthmus_core::test_support::ScratchDir;
 
     /// A system that counts the requests it holds, and refuses or lacks
     /// the feature on command.
@@ -219,8 +223,6 @@ mod tests {
 
     struct FakeHeld(Arc<AtomicUsize>);
 
-    impl Held for FakeHeld {}
-
     impl Drop for FakeHeld {
         fn drop(&mut self) {
             self.0.fetch_sub(1, Ordering::SeqCst);
@@ -228,16 +230,18 @@ mod tests {
     }
 
     impl Power for Arc<FakePower> {
+        type Held = FakeHeld;
+
         fn supported(&self) -> bool {
             !self.unsupported
         }
 
-        fn hold(&self) -> Result<Box<dyn Held>, String> {
+        fn hold(&self) -> Result<FakeHeld, Refusal> {
             if self.refuse.load(Ordering::SeqCst) {
-                return Err("no".into());
+                return Err(Refusal::Unavailable);
             }
             self.held.fetch_add(1, Ordering::SeqCst);
-            Ok(Box::new(FakeHeld(self.held.clone())))
+            Ok(FakeHeld(self.held.clone()))
         }
     }
 
@@ -251,7 +255,7 @@ mod tests {
     fn the_switch_holds_one_request_and_is_remembered() {
         let scratch = ScratchDir::new("switch");
         let power = Arc::new(FakePower::default());
-        let keep = KeepAwake::with_power(scratch.path(), Box::new(power.clone())).unwrap();
+        let keep = KeepAwake::with_power(scratch.path(), power.clone()).unwrap();
         assert_eq!(
             keep.status(),
             AwakeStatus {
@@ -267,7 +271,7 @@ mod tests {
         keep.set(true).unwrap();
         assert_eq!(held(&power), 1, "a second `on` holds nothing more");
 
-        let again = KeepAwake::with_power(scratch.path(), Box::new(power.clone())).unwrap();
+        let again = KeepAwake::with_power(scratch.path(), power.clone()).unwrap();
         assert!(again.status().enabled, "the choice survives a restart");
         drop(again);
 
@@ -282,13 +286,13 @@ mod tests {
     fn a_launch_holds_it_and_the_quit_lets_go() {
         let scratch = ScratchDir::new("launch");
         let power = Arc::new(FakePower::default());
-        KeepAwake::with_power(scratch.path(), Box::new(power.clone()))
+        KeepAwake::with_power(scratch.path(), power.clone())
             .unwrap()
             .set(true)
             .unwrap();
         assert_eq!(held(&power), 0, "dropping the owner lets go");
 
-        let keep = KeepAwake::with_power(scratch.path(), Box::new(power.clone())).unwrap();
+        let keep = KeepAwake::with_power(scratch.path(), power.clone()).unwrap();
         assert_eq!(held(&power), 1);
         keep.shutdown();
         assert_eq!(held(&power), 0);
@@ -304,11 +308,14 @@ mod tests {
         let scratch = ScratchDir::new("refusal");
         let power = Arc::new(FakePower::default());
         power.refuse.store(true, Ordering::SeqCst);
-        let keep = KeepAwake::with_power(scratch.path(), Box::new(power.clone())).unwrap();
+        let keep = KeepAwake::with_power(scratch.path(), power.clone()).unwrap();
         assert!(matches!(keep.set(true), Err(Error::Refused { .. })));
         let status = keep.status();
         assert!(status.enabled && !status.active);
-        assert_eq!(status.error.as_deref(), Some("no"));
+        assert_eq!(
+            status.error.as_deref(),
+            Some("not available on this system")
+        );
 
         power.refuse.store(false, Ordering::SeqCst);
         assert!(keep.set(true).unwrap().active);
@@ -324,7 +331,7 @@ mod tests {
             unsupported: true,
             ..FakePower::default()
         });
-        let keep = KeepAwake::with_power(scratch.path(), Box::new(power.clone())).unwrap();
+        let keep = KeepAwake::with_power(scratch.path(), power.clone()).unwrap();
         assert!(!keep.status().supported);
         assert!(matches!(keep.set(true), Err(Error::Unsupported)));
         assert!(!scratch.path().join(SETTINGS_FILE).exists());

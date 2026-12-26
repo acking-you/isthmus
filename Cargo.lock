@@ -425,6 +425,7 @@ name = "isthmus-awake"
 version = "0.1.8"
 dependencies = [
  "isthmus-core",
+ "isthmus-state-file",
  "objc2-core-foundation",
  "objc2-io-kit",
  "parking_lot",
@@ -536,6 +537,16 @@ dependencies = [
  "spake2",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "isthmus-state-file"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "serde",
+ "serde_json",
+ "snafu",
 ]
 
 [[package]]

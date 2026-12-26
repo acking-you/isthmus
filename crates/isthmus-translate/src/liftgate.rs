@@ -262,7 +262,7 @@ fn start_within(program: &Path, timeout: Duration) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::ScratchDir;
+    use isthmus_core::test_support::ScratchDir;
 
     fn environment(home: &Path) -> Environment {
         Environment {

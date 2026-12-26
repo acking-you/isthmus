@@ -32,12 +32,12 @@ use std::io::IsTerminal;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use isthmus_core::paths;
+use isthmus_core::{Causes, paths};
 use isthmus_input::{Preset, PresetTarget};
 use snafu::ResultExt;
 use tracing_subscriber::EnvFilter;
 
-use crate::error::{CliError, DataDirSnafu, chain};
+use crate::error::{CliError, DataDirSnafu};
 use crate::output::print_json;
 
 #[derive(Debug, Parser)]
@@ -159,7 +159,7 @@ fn main() -> ExitCode {
     match execute(cli.command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("isthmus: {}", chain(&error));
+            eprintln!("isthmus: {}", Causes(&error));
             ExitCode::FAILURE
         }
     }

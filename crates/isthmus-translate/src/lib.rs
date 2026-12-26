@@ -27,9 +27,6 @@ mod service;
 pub mod settings;
 pub mod shortcut;
 
-#[cfg(test)]
-mod test_support;
-
 pub use crate::error::Error;
 pub use crate::language::{Direction, Language};
 pub use crate::platform::{App, Keystroke, SUPPORTED, SystemVault, press, running_apps};

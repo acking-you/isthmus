@@ -67,15 +67,3 @@ pub(crate) enum CliError {
     #[snafu(display("`isthmus run` must start on the main thread"))]
     NotMainThread,
 }
-
-/// `error` and every cause below it, joined with `: `, as `main` prints it.
-pub(crate) fn chain(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
-}
