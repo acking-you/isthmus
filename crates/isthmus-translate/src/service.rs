@@ -14,7 +14,7 @@ use crate::language::{Direction, Language, direction};
 use crate::liftgate::{self, Environment, Liftgate};
 use crate::request::{Endpoint, Key, Request, origin};
 use crate::settings::{self, Provider, SETTINGS_FILE, TranslateSettings};
-use crate::vault::{Vault, VaultError};
+use crate::{Vault, VaultError};
 
 /// Called after anything the window shows has changed.
 pub type ChangeSink = Arc<dyn Fn() + Send + Sync>;
@@ -164,7 +164,7 @@ impl TranslateService {
             )
             .collect();
         TranslateStatus {
-            supported: crate::platform::SUPPORTED,
+            supported: crate::SUPPORTED,
             shortcut_code: settings.shortcut.native_code(),
             kept_by,
             code_editors: self.code_editors.clone(),
@@ -343,10 +343,10 @@ mod tests {
     use isthmus_core::test_support::ScratchDir;
 
     /// A vault in memory, which refuses on command.
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     struct FakeVault {
-        key: Mutex<Option<Key>>,
-        refuse: AtomicBool,
+        key: Arc<Mutex<Option<Key>>>,
+        refuse: Arc<AtomicBool>,
     }
 
     impl FakeVault {
@@ -363,7 +363,7 @@ mod tests {
         }
     }
 
-    impl Vault for Arc<FakeVault> {
+    impl Vault for FakeVault {
         fn load(&self) -> Result<Option<Key>, VaultError> {
             self.check()?;
             Ok(self.key.lock().clone())
@@ -382,8 +382,8 @@ mod tests {
         }
     }
 
-    fn service(scratch: &ScratchDir) -> (TranslateService, Arc<FakeVault>) {
-        let vault = Arc::new(FakeVault::default());
+    fn service(scratch: &ScratchDir) -> (TranslateService, FakeVault) {
+        let vault = FakeVault::default();
         let service = TranslateService::start(
             TranslateOptions {
                 data_dir: scratch.path().into(),

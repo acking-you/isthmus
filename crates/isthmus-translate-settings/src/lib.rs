@@ -4,6 +4,11 @@
 //! this version does not know survive a rewrite (the `unknown` maps), and a
 //! file that cannot be read is an error, never silently the defaults. The
 //! API key is not in here.
+//!
+//! This crate decides what the file holds, its defaults and what a saved
+//! choice is tidied to. `isthmus-state-file` does the reading and the
+//! atomic replacing, and the service decides when to save and what a change
+//! of address does to the key.
 
 use std::path::Path;
 
@@ -11,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use snafu::Snafu;
 
-use crate::language::Language;
-use crate::shortcut::Shortcut;
+use isthmus_language::Language;
+use isthmus_translate_shortcut::Shortcut;
 
 /// The file in the data directory.
 pub const SETTINGS_FILE: &str = "translate.json";
@@ -147,14 +152,14 @@ impl TranslateSettings {
     /// target nothing translates into dropped, each excepted app once.
     /// Refuses an address no request can go to and a shortcut other apps
     /// need for typing.
-    pub(crate) fn normalized(mut self) -> Result<Self, Invalid> {
+    pub fn normalized(mut self) -> Result<Self, Invalid> {
         if !self.shortcut.valid() {
             return Err(Invalid::Shortcut);
         }
         self.custom.url = if self.custom.url.trim().is_empty() {
             String::new()
         } else {
-            crate::request::base_address(&self.custom.url).ok_or(Invalid::Address)?
+            isthmus_responses::base_address(&self.custom.url).ok_or(Invalid::Address)?
         };
         self.custom.model = self.custom.model.trim().to_owned();
         self.liftgate.model = self.liftgate.model.trim().to_owned();
@@ -174,15 +179,12 @@ impl TranslateSettings {
 }
 
 /// The settings at `path`, or the defaults when there is no file yet.
-pub(crate) fn load(path: &Path) -> Result<TranslateSettings, isthmus_state_file::Error> {
+pub fn load(path: &Path) -> Result<TranslateSettings, isthmus_state_file::Error> {
     Ok(isthmus_state_file::read(path)?.unwrap_or_default())
 }
 
 /// Replaces `path` with `settings`, atomically.
-pub(crate) fn save(
-    path: &Path,
-    settings: &TranslateSettings,
-) -> Result<(), isthmus_state_file::Error> {
+pub fn save(path: &Path, settings: &TranslateSettings) -> Result<(), isthmus_state_file::Error> {
     if let Some(dir) = path.parent() {
         // The data directory exists once anything ran; a fresh one is made.
         let _ = std::fs::create_dir_all(dir);

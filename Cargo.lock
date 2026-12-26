@@ -590,10 +590,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "isthmus-key-vault"
+version = "0.1.8"
+dependencies = [
+ "isthmus-responses",
+ "objc2-core-foundation",
+ "snafu",
+ "windows-sys",
+]
+
+[[package]]
+name = "isthmus-keystroke"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "objc2-core-graphics",
+ "snafu",
+ "windows-sys",
+]
+
+[[package]]
 name = "isthmus-language"
 version = "0.1.8"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "isthmus-liftgate"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-responses",
+ "serde_json",
+ "snafu",
+ "tracing",
 ]
 
 [[package]]
@@ -744,18 +775,41 @@ name = "isthmus-translate"
 version = "0.1.8"
 dependencies = [
  "isthmus-core",
+ "isthmus-key-vault",
+ "isthmus-keystroke",
  "isthmus-language",
+ "isthmus-liftgate",
  "isthmus-responses",
  "isthmus-state-file",
+ "isthmus-translate-apps",
+ "isthmus-translate-settings",
  "isthmus-translate-shortcut",
- "objc2-core-foundation",
- "objc2-core-graphics",
  "parking_lot",
  "serde",
  "serde_json",
  "snafu",
- "tracing",
+]
+
+[[package]]
+name = "isthmus-translate-apps"
+version = "0.1.8"
+dependencies = [
+ "serde",
  "windows-sys",
+]
+
+[[package]]
+name = "isthmus-translate-settings"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-language",
+ "isthmus-responses",
+ "isthmus-state-file",
+ "isthmus-translate-shortcut",
+ "serde",
+ "serde_json",
+ "snafu",
 ]
 
 [[package]]

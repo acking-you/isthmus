@@ -2,10 +2,10 @@
 
 use snafu::Snafu;
 
-use crate::liftgate::StartError;
-use crate::platform::PressError;
-use crate::settings::Invalid;
-use crate::vault::VaultError;
+use isthmus_key_vault::VaultError;
+use isthmus_keystroke::PressError;
+use isthmus_liftgate::StartError;
+use isthmus_translate_settings::Invalid;
 
 /// What went wrong, by the step that failed.
 #[derive(Debug, Snafu)]

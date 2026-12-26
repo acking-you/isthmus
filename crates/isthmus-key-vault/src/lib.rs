@@ -1,8 +1,20 @@
-//! Where the API key is kept, and why it could not be.
+//! Where the translator's API key is kept, and why it could not be.
+//!
+//! The key goes to the macOS Keychain or the Windows Credential Manager,
+//! never to a file. [`Vault`] is the seam: the service is generic over it,
+//! so its tests keep the key in memory and no test touches the user's own.
+//!
+//! This crate decides how one key is stored, replaced and forgotten on each
+//! system. Whose key it is, and when moving to another server forgets it,
+//! is the service's. Only `platform` names an OS API.
+
+mod platform;
 
 use snafu::Snafu;
 
-use crate::request::Key;
+use isthmus_responses::Key;
+
+pub use crate::platform::SystemVault;
 
 /// Where the API key is kept: the macOS Keychain, the Windows Credential
 /// Manager, or a test's memory.

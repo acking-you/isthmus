@@ -13,22 +13,19 @@ workspace = true
 
 [dependencies]
 isthmus-core.workspace = true
+isthmus-key-vault.workspace = true
+isthmus-keystroke.workspace = true
 isthmus-language.workspace = true
+isthmus-liftgate.workspace = true
 isthmus-responses.workspace = true
 isthmus-state-file.workspace = true
+isthmus-translate-apps.workspace = true
+isthmus-translate-settings.workspace = true
 isthmus-translate-shortcut.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 snafu.workspace = true
-tracing.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-core-foundation = { workspace = true, features = ["CFData"] }
-objc2-core-graphics.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Security", "Win32_Security_Credentials", "Win32_System_ProcessStatus", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 isthmus-core = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true

@@ -12,6 +12,11 @@
 //! Liftgate may write more. The rules for keys are Liftgate's own: a key
 //! belongs to one origin, and a paired device's token travels only over
 //! HTTPS.
+//!
+//! This crate decides where the gateway is, which key goes to it and how
+//! `lg up` is run. A key it reads is handed on as a [`Key`], which never
+//! shows in a log. Which model and which provider the user chose is the
+//! settings', and building the request is `isthmus-responses`'.
 
 use std::ffi::OsString;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -22,7 +27,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use snafu::Snafu;
 
-use crate::request::{Key, base_address, origin};
+use isthmus_responses::{Key, base_address, origin};
 
 /// Where the gateway listens until told otherwise.
 const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8787);
@@ -272,7 +277,7 @@ fn start_within(program: &Path, timeout: Duration) -> Result<(), StartError> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    crate::platform::without_window(&mut command);
+    without_window(&mut command);
     let mut child = command.spawn()?;
     let deadline = Instant::now() + timeout;
     loop {
@@ -291,6 +296,17 @@ fn start_within(program: &Path, timeout: Duration) -> Result<(), StartError> {
         }
     }
 }
+
+/// Keeps a console window from flashing up.
+#[cfg(windows)]
+fn without_window(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn without_window(_: &mut Command) {}
 
 #[cfg(test)]
 mod tests {
