@@ -1,30 +1,19 @@
 //! What the translator reports failing to its callers.
 
-use std::path::PathBuf;
-
 use snafu::Snafu;
+
+use isthmus_key_vault::VaultError;
+use isthmus_keystroke::PressError;
+use isthmus_liftgate::StartError;
+use isthmus_translate_settings::Invalid;
 
 /// What went wrong, by the step that failed.
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
 pub enum Error {
-    /// `translate.json` could not be read.
-    #[snafu(display("could not read {}", path.display()))]
-    ReadSettings {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-
-    /// `translate.json` is not what this version can read; it is left alone.
-    #[snafu(display("{} is not valid", path.display()))]
-    ParseSettings {
-        path: PathBuf,
-        source: serde_json::Error,
-    },
-
-    /// `translate.json` could not be replaced.
-    #[snafu(display("could not save the translator's settings"))]
-    WriteSettings { source: isthmus_core::Error },
+    /// `translate.json` could not be read, understood or replaced.
+    #[snafu(transparent)]
+    Settings { source: isthmus_state_file::Error },
 
     /// The address is not one a request can go to.
     #[snafu(display("the address must start with http:// or https:// and name a server"))]
@@ -39,8 +28,8 @@ pub enum Error {
     InvalidShortcut,
 
     /// The Keychain or the Credential Manager refused.
-    #[snafu(display("the system could not keep the API key: {reason}"))]
-    Vault { reason: String },
+    #[snafu(display("the system could not keep the API key"))]
+    Vault { source: VaultError },
 
     /// There is nothing to translate.
     #[snafu(display("there is no text to translate"))]
@@ -55,14 +44,35 @@ pub enum Error {
     LiftgateMissing,
 
     /// `lg up` did not get the gateway running.
-    #[snafu(display("lg up did not start the gateway: {reason}"))]
-    LiftgateStart { reason: String },
+    #[snafu(display("lg up did not start the gateway"))]
+    LiftgateStart { source: StartError },
 
     /// The system refused to press the keys for a copy or a paste.
-    #[snafu(display("the system did not press the keys: {reason}"))]
-    Press { reason: String },
+    #[snafu(display("the system did not press the keys"))]
+    Press { source: PressError },
 
     /// The app is quitting.
     #[snafu(display("Isthmus is quitting"))]
     ShutDown,
+}
+
+impl From<StartError> for Error {
+    fn from(source: StartError) -> Self {
+        match source {
+            StartError::NoProgram => Error::LiftgateMissing,
+            StartError::Remote
+            | StartError::Run { .. }
+            | StartError::Exited { .. }
+            | StartError::TimedOut => Error::LiftgateStart { source },
+        }
+    }
+}
+
+impl From<Invalid> for Error {
+    fn from(invalid: Invalid) -> Self {
+        match invalid {
+            Invalid::Shortcut => Error::InvalidShortcut,
+            Invalid::Address => Error::InvalidAddress,
+        }
+    }
 }

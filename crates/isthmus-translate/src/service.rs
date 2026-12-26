@@ -1,30 +1,20 @@
 //! The translator as the app uses it: its choices, its key, and one text at
 //! a time turned into a request.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use isthmus_core::Causes;
 use parking_lot::Mutex;
 use serde::Serialize;
+use snafu::ResultExt;
 
-use crate::error::Error;
+use crate::error::{Error, VaultSnafu};
 use crate::language::{Direction, Language, direction};
 use crate::liftgate::{self, Environment, Liftgate};
 use crate::request::{Endpoint, Key, Request, origin};
 use crate::settings::{self, Provider, SETTINGS_FILE, TranslateSettings};
-
-/// Where the API key is kept: the macOS Keychain, the Windows Credential
-/// Manager, or a test's memory. The error is the system's own sentence.
-pub trait Vault: Send + Sync {
-    /// The key, or `None` when none is saved.
-    fn load(&self) -> Result<Option<Key>, String>;
-
-    /// Saves `key`, replacing the one before it.
-    fn save(&self, key: &Key) -> Result<(), String>;
-
-    /// Forgets the key. Forgetting none is fine.
-    fn forget(&self) -> Result<(), String>;
-}
+use crate::{SystemVault, Vault, VaultError};
 
 /// Called after anything the window shows has changed.
 pub type ChangeSink = Arc<dyn Fn() + Send + Sync>;
@@ -107,10 +97,22 @@ pub struct ServiceView {
     pub auto_start: bool,
 }
 
-/// The translator's choices and key.
-pub struct TranslateService {
+impl ServiceView {
+    /// The service as one request is sent to it, with `key`.
+    fn endpoint(&self, key: Option<Key>) -> Endpoint<'_> {
+        Endpoint {
+            base: &self.base,
+            key,
+            model: &self.model,
+        }
+    }
+}
+
+/// The translator's choices and key. Generic over where the key is kept,
+/// so the tests keep it in memory and the app pays for no indirection.
+pub struct TranslateService<V: Vault = SystemVault> {
     file: PathBuf,
-    vault: Box<dyn Vault>,
+    vault: V,
     environment: Environment,
     on_change: Option<ChangeSink>,
     remote_desktops: Vec<String>,
@@ -123,16 +125,16 @@ struct State {
     settings: TranslateSettings,
     /// What the vault said last; `None` until it is first asked, since
     /// asking may raise a system prompt.
-    key_saved: Option<Result<bool, String>>,
+    key_saved: Option<Result<bool, VaultError>>,
     stopped: bool,
 }
 
-impl TranslateService {
+impl<V: Vault> TranslateService<V> {
     /// Reads the choices in the data directory. A file that cannot be read
     /// is an error: the defaults would overwrite it.
     pub fn start(
         options: TranslateOptions,
-        vault: Box<dyn Vault>,
+        vault: V,
         environment: Environment,
     ) -> Result<Self, Error> {
         let file = options.data_dir.join(SETTINGS_FILE);
@@ -157,8 +159,9 @@ impl TranslateService {
         let mut state = self.state.lock();
         let key = state
             .key_saved
-            .get_or_insert_with(|| self.vault.load().map(|key| key.is_some()))
-            .clone();
+            .get_or_insert_with(|| self.vault.load().map(|key| key.is_some()));
+        let key_saved = matches!(key, Ok(true));
+        let key_error = key.as_ref().err().map(|error| Causes(error).to_string());
         let settings = state.settings.clone();
         drop(state);
         let kept_by = settings
@@ -173,13 +176,13 @@ impl TranslateService {
             )
             .collect();
         TranslateStatus {
-            supported: crate::platform::SUPPORTED,
+            supported: crate::SUPPORTED,
             shortcut_code: settings.shortcut.native_code(),
             kept_by,
             code_editors: self.code_editors.clone(),
             liftgate: liftgate::find(&self.environment).as_ref().map(Into::into),
-            key_saved: matches!(key, Ok(true)),
-            key_error: key.err(),
+            key_saved,
+            key_error,
             settings,
         }
     }
@@ -199,12 +202,12 @@ impl TranslateService {
                     forgotten = self.vault.load().ok().flatten();
                     self.forget_key(&mut state)?;
                 }
-                if let Err(error) = settings::save(&self.file, &next) {
+                if let Err(source) = settings::save(&self.file, &next) {
                     // The old address stays, so its key does too.
                     if forgotten.is_some_and(|key| self.vault.save(&key).is_ok()) {
                         state.key_saved = Some(Ok(true));
                     }
-                    return Err(error);
+                    return Err(Error::Settings { source });
                 }
                 state.settings = next;
             }
@@ -229,9 +232,7 @@ impl TranslateService {
                         // There is no server for it to belong to yet.
                         return Err(Error::InvalidAddress);
                     }
-                    self.vault
-                        .save(&key)
-                        .map_err(|reason| Error::Vault { reason })?;
+                    self.vault.save(&key).context(VaultSnafu)?;
                     state.key_saved = Some(Ok(true));
                 }
                 None => self.forget_key(&mut state)?,
@@ -242,9 +243,7 @@ impl TranslateService {
     }
 
     fn forget_key(&self, state: &mut State) -> Result<(), Error> {
-        self.vault
-            .forget()
-            .map_err(|reason| Error::Vault { reason })?;
+        self.vault.forget().context(VaultSnafu)?;
         state.key_saved = Some(Ok(false));
         Ok(())
     }
@@ -259,13 +258,17 @@ impl TranslateService {
         let state = self.state.lock();
         let settings = &state.settings;
         let direction = direction(text, once, settings.target, settings.other_target);
-        let (endpoint, service) = self.endpoint(settings)?;
+        let (service, key) = self.service(settings)?;
         drop(state);
         if service.model.is_empty() {
             return Err(Error::NoService);
         }
         Ok(Translation {
-            request: endpoint.translate(text, direction.source.language, direction.target),
+            request: service.endpoint(key).translate(
+                text,
+                direction.source.language,
+                direction.target,
+            ),
             direction: Some(direction),
             service,
         })
@@ -275,10 +278,10 @@ impl TranslateService {
     /// service without a model yet can still be asked for its list.
     pub fn probe(&self) -> Result<Translation, Error> {
         let state = self.state.lock();
-        let (endpoint, service) = self.endpoint(&state.settings)?;
+        let (service, key) = self.service(&state.settings)?;
         drop(state);
         Ok(Translation {
-            request: endpoint.probe(),
+            request: service.endpoint(key).probe(),
             direction: None,
             service,
         })
@@ -287,13 +290,7 @@ impl TranslateService {
     /// Starts this computer's stopped gateway with `lg up`. Blocking.
     pub fn start_liftgate(&self) -> Result<(), Error> {
         let found = liftgate::find(&self.environment).ok_or(Error::LiftgateMissing)?;
-        if found.remote {
-            return Err(Error::LiftgateStart {
-                reason: "the gateway runs on another computer".into(),
-            });
-        }
-        let program: &Path = found.program.as_deref().ok_or(Error::LiftgateMissing)?;
-        liftgate::start(program)
+        Ok(found.start()?)
     }
 
     /// Changes nothing more, for the quit.
@@ -301,43 +298,34 @@ impl TranslateService {
         self.state.lock().stopped = true;
     }
 
-    /// The chosen service. The key is read from the vault here and nowhere
-    /// else, so it is in memory only while a request is made.
-    fn endpoint(&self, settings: &TranslateSettings) -> Result<(Endpoint, ServiceView), Error> {
+    /// The chosen service and its key. The key is read from the vault here
+    /// and nowhere else, so it is in memory only while a request is made.
+    fn service(&self, settings: &TranslateSettings) -> Result<(ServiceView, Option<Key>), Error> {
         match settings.provider {
             Provider::Liftgate => {
                 let found = liftgate::find(&self.environment).ok_or(Error::NoService)?;
-                let model = Some(&settings.liftgate.model)
-                    .filter(|model| !model.is_empty())
-                    .unwrap_or(&found.model)
-                    .clone();
-                let base = format!("{}/v1", found.url);
+                let model = if settings.liftgate.model.is_empty() {
+                    found.model
+                } else {
+                    settings.liftgate.model.clone()
+                };
                 let service = ServiceView {
                     provider: Provider::Liftgate,
-                    base: base.clone(),
-                    model: model.clone(),
+                    base: format!("{}/v1", found.url),
+                    model,
                     health: Some(format!("{}/healthz", found.url)),
                     auto_start: settings.liftgate.auto_start
                         && found.program.is_some()
                         && !found.remote,
                 };
-                let key = found.key;
-                Ok((Endpoint { base, key, model }, service))
+                Ok((service, found.key))
             }
             Provider::Custom => {
                 let custom = &settings.custom;
                 if custom.url.is_empty() {
                     return Err(Error::NoService);
                 }
-                let key = self
-                    .vault
-                    .load()
-                    .map_err(|reason| Error::Vault { reason })?;
-                let endpoint = Endpoint {
-                    base: custom.url.clone(),
-                    key,
-                    model: custom.model.clone(),
-                };
+                let key = self.vault.load().context(VaultSnafu)?;
                 let service = ServiceView {
                     provider: Provider::Custom,
                     base: custom.url.clone(),
@@ -345,7 +333,7 @@ impl TranslateService {
                     health: None,
                     auto_start: false,
                 };
-                Ok((endpoint, service))
+                Ok((service, key))
             }
         }
     }
@@ -365,16 +353,16 @@ mod tests {
     use isthmus_core::test_support::ScratchDir;
 
     /// A vault in memory, which refuses on command.
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     struct FakeVault {
-        key: Mutex<Option<Key>>,
-        refuse: AtomicBool,
+        key: Arc<Mutex<Option<Key>>>,
+        refuse: Arc<AtomicBool>,
     }
 
     impl FakeVault {
-        fn check(&self) -> Result<(), String> {
+        fn check(&self) -> Result<(), VaultError> {
             if self.refuse.load(Ordering::SeqCst) {
-                Err("locked".into())
+                Err(VaultError::Unavailable)
             } else {
                 Ok(())
             }
@@ -385,27 +373,27 @@ mod tests {
         }
     }
 
-    impl Vault for Arc<FakeVault> {
-        fn load(&self) -> Result<Option<Key>, String> {
+    impl Vault for FakeVault {
+        fn load(&self) -> Result<Option<Key>, VaultError> {
             self.check()?;
             Ok(self.key.lock().clone())
         }
 
-        fn save(&self, key: &Key) -> Result<(), String> {
+        fn save(&self, key: &Key) -> Result<(), VaultError> {
             self.check()?;
             *self.key.lock() = Some(key.clone());
             Ok(())
         }
 
-        fn forget(&self) -> Result<(), String> {
+        fn forget(&self) -> Result<(), VaultError> {
             self.check()?;
             *self.key.lock() = None;
             Ok(())
         }
     }
 
-    fn service(scratch: &ScratchDir) -> (TranslateService, Arc<FakeVault>) {
-        let vault = Arc::new(FakeVault::default());
+    fn service(scratch: &ScratchDir) -> (TranslateService<FakeVault>, FakeVault) {
+        let vault = FakeVault::default();
         let service = TranslateService::start(
             TranslateOptions {
                 data_dir: scratch.path().into(),
@@ -413,7 +401,7 @@ mod tests {
                 remote_desktops: vec!["remote.exe".into()],
                 code_editors: vec!["code.exe".into()],
             },
-            Box::new(vault.clone()),
+            vault.clone(),
             Environment {
                 home: Some(scratch.path().into()),
                 ..Environment::default()

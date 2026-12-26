@@ -11,7 +11,9 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use crate::{Access, Contents, Error, Pasteboard};
+pub use isthmus_pasteboard::{Format, MAX_SAVED, Saved};
+
+use crate::{Access, Contents, Error, Pasteboard, SystemPasteboard};
 
 /// How long an app gets to act on the copy keys. Nothing selected means
 /// nothing is copied, so this is also what an empty selection costs.
@@ -24,34 +26,12 @@ pub const PASTE_PATIENCE: Duration = Duration::from_secs(1);
 /// How long after [`COPY_PATIENCE`] a slow app's copy is still undone.
 pub const LATE_PATIENCE: Duration = Duration::from_millis(1500);
 
-/// The most kept of a clipboard while it is borrowed. A screenshot of a
-/// large screen comes in two or three formats of tens of megabytes each.
-pub const MAX_SAVED: usize = 256 * 1024 * 1024;
-
 const LOOK: Duration = Duration::from_millis(10);
 
-/// How one representation of an item is named: by text on a Mac, by number
-/// on Windows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Format {
-    Named(String),
-    Numbered(u32),
-}
-
-/// Everything a clipboard held: its items, each in every format it came in.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct Saved(pub Vec<Vec<(Format, Vec<u8>)>>);
-
-impl std::fmt::Debug for Saved {
-    /// Never the contents: they are the user's.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Saved({} items)", self.0.len())
-    }
-}
-
-/// The clipboard while it is lent to the translator.
-pub struct Borrowed<'a> {
-    board: &'a dyn Pasteboard,
+/// The clipboard while it is lent to the translator. Generic over the
+/// clipboard, the system's unless a test lends one in memory.
+pub struct Borrowed<'a, P: Pasteboard + ?Sized = SystemPasteboard> {
+    board: &'a P,
     late: Cell<Option<Late>>,
     /// The user copied something meanwhile, which was left there.
     theirs: Cell<bool>,
@@ -67,8 +47,8 @@ pub struct Late {
     until: Instant,
 }
 
-impl<'a> Borrowed<'a> {
-    pub fn new(board: &'a dyn Pasteboard) -> Self {
+impl<'a, P: Pasteboard + ?Sized> Borrowed<'a, P> {
+    pub fn new(board: &'a P) -> Self {
         Self {
             board,
             late: Cell::new(None),
@@ -117,8 +97,8 @@ impl<'a> Borrowed<'a> {
         board.restore(&saved)?;
         match contents? {
             Contents::Other => Ok(None),
-            _ if whole_line => Ok(None),
-            contents => Ok(Some(contents)),
+            Contents::Text(_) | Contents::Concealed if whole_line => Ok(None),
+            contents @ (Contents::Text(_) | Contents::Concealed) => Ok(Some(contents)),
         }
     }
 
@@ -166,7 +146,7 @@ impl<'a> Borrowed<'a> {
 impl Late {
     /// Undoes the awaited copy if it has arrived: whether it did. Call it
     /// until then or until [`Late::over`].
-    pub fn settle(&self, board: &dyn Pasteboard) -> Result<bool, Error> {
+    pub fn settle<P: Pasteboard + ?Sized>(&self, board: &P) -> Result<bool, Error> {
         if self.over() || board.change_count() == self.before {
             return Ok(false);
         }
@@ -183,7 +163,7 @@ impl Late {
     /// The same copy still awaited after the clipboard was changed on
     /// purpose, to be undone to what it holds now. `None` when that cannot
     /// be kept.
-    pub(crate) fn after_change(self, board: &dyn Pasteboard) -> Option<Self> {
+    pub(crate) fn after_change<P: Pasteboard + ?Sized>(self, board: &P) -> Option<Self> {
         if self.over() || board.change_count() == self.before {
             return Some(self);
         }
@@ -213,7 +193,7 @@ fn wait(patience: Duration, mut done: impl FnMut() -> bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::FakePasteboard;
+    use crate::fake::FakePasteboard;
 
     fn text(text: &str) -> Contents {
         Contents::Text(text.into())

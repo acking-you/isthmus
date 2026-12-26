@@ -8,10 +8,15 @@
 //! a Dart `ReceivePort`), and `isthmus_shutdown`, which Swift's quit hook
 //! calls without a handle to put the keyboard and mouse back before the
 //! process exits.
+//!
+//! This crate is the C side alone: the exported symbols, the handle, C
+//! strings in and out, the Dart port the change hints are posted to,
+//! logging, and the guard that keeps a panic from unwinding into C. What an
+//! operation does, what a failure is called and how the services start and
+//! stop are `isthmus-app`'s, a normal Rust library this one stands on.
 
 mod call;
 mod callback;
-mod error;
 mod events;
 mod handle;
 mod host;
@@ -19,8 +24,6 @@ mod logging;
 mod response;
 #[cfg(test)]
 mod test_support;
-mod translate;
-mod update;
 
 // The C surface the app looks up. `no_mangle` exports each symbol either way;
 // listed here, every one is in one place.

@@ -1,0 +1,17 @@
+[package]
+name = "isthmus-update-signature"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Whether a release manifest carries the release key's Ed25519 signature"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = { workspace = true, features = ["std"] }
+ed25519-dalek.workspace = true
+snafu.workspace = true

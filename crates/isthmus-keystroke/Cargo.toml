@@ -1,0 +1,22 @@
+[package]
+name = "isthmus-keystroke"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Pressing the copy and paste keys in the app in front, for the translator"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+snafu.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+isthmus-core.workspace = true
+objc2-core-graphics.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Security", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

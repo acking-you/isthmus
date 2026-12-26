@@ -1,0 +1,24 @@
+[package]
+name = "isthmus-translate-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "translate.json: the translator's choices, the rules they are tidied by, and reading and replacing the file"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-language.workspace = true
+isthmus-responses.workspace = true
+isthmus-state-file.workspace = true
+isthmus-translate-shortcut.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snafu.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }
