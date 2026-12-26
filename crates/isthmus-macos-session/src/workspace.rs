@@ -23,7 +23,7 @@ use objc2_app_kit::{
     NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidWakeNotification,
     NSWorkspaceSessionDidBecomeActiveNotification, NSWorkspaceSessionDidResignActiveNotification,
 };
-use objc2_foundation::{NSNotification, NSNotificationName};
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSNotificationName};
 use tracing::debug;
 
 /// A running app as the observers report it, before classification.
@@ -93,22 +93,29 @@ impl Observers {
     }
 }
 
+/// Registers `handler` for `name` and keeps the token for removal. Generic
+/// over the handler, so each observer's block calls its closure directly.
+fn observe(
+    center: &NSNotificationCenter,
+    name: &NSNotificationName,
+    handler: impl Fn(&NSNotification) + 'static,
+) {
+    let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
+        // SAFETY: the center passes a valid notification for the call.
+        handler(unsafe { notification.as_ref() });
+    });
+    // SAFETY: a NULL queue runs the block on the posting thread, which
+    // is the main thread for workspace notifications; the block only
+    // reads the notification and calls the sink.
+    let token = unsafe {
+        center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block)
+    };
+    TOKENS.with(|tokens| tokens.borrow_mut().push(token));
+}
+
 fn install_on_main(sink: &WorkspaceSink) {
     let workspace = NSWorkspace::sharedWorkspace();
     let center = workspace.notificationCenter();
-    let observe = |name: &NSNotificationName, handler: Box<dyn Fn(&NSNotification)>| {
-        let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
-            // SAFETY: the center passes a valid notification for the call.
-            handler(unsafe { notification.as_ref() });
-        });
-        // SAFETY: a NULL queue runs the block on the posting thread, which
-        // is the main thread for workspace notifications; the block only
-        // reads the notification and calls the sink.
-        let token = unsafe {
-            center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block)
-        };
-        TOKENS.with(|tokens| tokens.borrow_mut().push(token));
-    };
     // SAFETY: AppKit's notification name constants, set before main runs.
     let (activated, woke, resigned, became_active) = unsafe {
         (
@@ -119,26 +126,21 @@ fn install_on_main(sink: &WorkspaceSink) {
         )
     };
     let on = Arc::clone(sink);
-    observe(
-        activated,
-        Box::new(move |notification| {
-            if let Some(app) = activated_app(notification) {
-                on(WorkspaceEvent::Activated(app));
-            }
-        }),
-    );
+    observe(&center, activated, move |notification| {
+        if let Some(app) = activated_app(notification) {
+            on(WorkspaceEvent::Activated(app));
+        }
+    });
     let on = Arc::clone(sink);
-    observe(woke, Box::new(move |_| on(WorkspaceEvent::DidWake)));
+    observe(&center, woke, move |_| on(WorkspaceEvent::DidWake));
     let on = Arc::clone(sink);
-    observe(
-        resigned,
-        Box::new(move |_| on(WorkspaceEvent::SessionResigned)),
-    );
+    observe(&center, resigned, move |_| {
+        on(WorkspaceEvent::SessionResigned);
+    });
     let on = Arc::clone(sink);
-    observe(
-        became_active,
-        Box::new(move |_| on(WorkspaceEvent::SessionActivated)),
-    );
+    observe(&center, became_active, move |_| {
+        on(WorkspaceEvent::SessionActivated);
+    });
     if let Some(front) = workspace.frontmostApplication() {
         sink(WorkspaceEvent::Activated(running_app(&front)));
     }
