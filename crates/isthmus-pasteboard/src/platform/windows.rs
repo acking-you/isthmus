@@ -154,8 +154,13 @@ fn registered(name: &str) -> u32 {
     unsafe { RegisterClipboardFormatW(name.as_ptr()) }
 }
 
-fn little_endian(units: &[u16]) -> Vec<u8> {
-    units.iter().flat_map(|unit| unit.to_le_bytes()).collect()
+/// `text` as the bytes of `CF_UNICODETEXT`: UTF-16, low byte first, with
+/// the NUL that ends it.
+fn unicode_text(text: &str) -> Vec<u8> {
+    text.encode_utf16()
+        .chain(Some(0))
+        .flat_map(u16::to_le_bytes)
+        .collect()
 }
 
 pub(crate) fn read() -> Result<Contents, Error> {
@@ -170,21 +175,25 @@ pub(crate) fn read() -> Result<Contents, Error> {
     let Some(bytes) = bytes else {
         return Ok(Contents::Other);
     };
-    let units: Vec<u16> = bytes
+    let units = bytes
         .as_chunks::<2>()
         .0
         .iter()
         .map(|pair| u16::from_le_bytes(*pair))
-        .take_while(|&unit| unit != 0)
+        .take_while(|&unit| unit != 0);
+    // As `String::from_utf16_lossy` reads them, without a buffer of units
+    // in between.
+    let text = char::decode_utf16(units)
+        .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect();
-    Ok(Contents::Text(String::from_utf16_lossy(&units)))
+    Ok(Contents::Text(text))
 }
 
 pub(crate) fn write(text: &str) -> Result<(), Error> {
     let open = Open::new()?;
     empty(&open)?;
     // SAFETY: open and emptied; this format is global memory.
-    unsafe { put(CF_UNICODETEXT, &little_endian(&wide(text))) }
+    unsafe { put(CF_UNICODETEXT, &unicode_text(text)) }
 }
 
 /// How a format is kept while the clipboard is lent.
@@ -308,7 +317,7 @@ pub(crate) fn write_passing(text: &str) -> Result<(), Error> {
     empty(&open)?;
     // SAFETY: open and emptied; both formats are global memory.
     unsafe {
-        put(CF_UNICODETEXT, &little_endian(&wide(text)))?;
+        put(CF_UNICODETEXT, &unicode_text(text))?;
         put(registered(DO_NOT_SHARE), &[0; 4])
     }
 }

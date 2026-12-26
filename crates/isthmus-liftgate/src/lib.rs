@@ -18,7 +18,7 @@
 //! shows in a log. Which model and which provider the user chose is the
 //! settings', and building the request is `isthmus-responses`'.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -69,38 +69,46 @@ impl Environment {
     }
 
     fn state_dir(&self) -> Option<PathBuf> {
-        let set = |value: &Option<OsString>| value.clone().filter(|value| !value.is_empty());
+        fn set(value: &Option<OsString>) -> Option<&OsStr> {
+            value.as_deref().filter(|value| !value.is_empty())
+        }
         set(&self.state_dir)
             .map(PathBuf::from)
-            .or_else(|| Some(PathBuf::from(set(&self.home)?).join(".liftgate")))
+            .or_else(|| Some(Path::new(set(&self.home)?).join(".liftgate")))
     }
 
     /// The `lg` program. An app started from the Finder has a bare `PATH`,
     /// so the installer's own folders come first. `lg` is a short name, so
     /// it only counts beside `liftgate`, as the installer leaves them.
     fn program(&self) -> Option<PathBuf> {
-        let mut folders = Vec::new();
-        if let Some(home) = self.home.as_ref().filter(|home| !home.is_empty()) {
-            folders.push(Path::new(home).join(".local").join("bin"));
-        }
-        if let Some(local) = self.local_app_data.as_ref().filter(|dir| !dir.is_empty()) {
-            folders.push(Path::new(local).join("Programs").join("liftgate-cli"));
-        }
-        if !cfg!(windows) {
-            folders.push("/opt/homebrew/bin".into());
-            folders.push("/usr/local/bin".into());
-        }
-        if let Some(path) = &self.path {
-            // An empty or relative entry would run whatever is in the
-            // current folder.
-            folders.extend(std::env::split_paths(path).filter(|folder| folder.is_absolute()));
-        }
+        let home = self.home.as_ref().filter(|home| !home.is_empty());
+        let home = home.map(|home| Path::new(home).join(".local").join("bin"));
+        let local = self.local_app_data.as_ref().filter(|dir| !dir.is_empty());
+        let local = local.map(|local| Path::new(local).join("Programs").join("liftgate-cli"));
+        let shared: &[&str] = if cfg!(windows) {
+            &[]
+        } else {
+            &["/opt/homebrew/bin", "/usr/local/bin"]
+        };
+        // An empty or relative entry of `PATH` would run whatever is in the
+        // current folder.
+        let path = self
+            .path
+            .iter()
+            .flat_map(std::env::split_paths)
+            .filter(|folder| folder.is_absolute());
         let suffix = std::env::consts::EXE_SUFFIX;
-        folders.into_iter().find_map(|folder| {
-            let lg = folder.join(format!("lg{suffix}"));
-            let beside = folder.join(format!("liftgate{suffix}"));
-            (lg.is_file() && beside.is_file()).then_some(lg)
-        })
+        let (lg, liftgate) = (format!("lg{suffix}"), format!("liftgate{suffix}"));
+        // Walked in this order, and no further than the first folder that
+        // has both.
+        home.into_iter()
+            .chain(local)
+            .chain(shared.iter().map(PathBuf::from))
+            .chain(path)
+            .find_map(|folder| {
+                let lg = folder.join(&lg);
+                (lg.is_file() && folder.join(&liftgate).is_file()).then_some(lg)
+            })
     }
 }
 

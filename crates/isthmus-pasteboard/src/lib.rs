@@ -140,12 +140,25 @@ impl Pasteboard for SystemPasteboard {
 /// VS Code and its relatives note beside a copy whether anything was
 /// selected, as JSON in Chromium's custom clipboard data, in UTF-16.
 fn from_empty_selection(data: &[u8]) -> bool {
-    let mark: Vec<u8> = "\"isFromEmptySelection\":true"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    data.windows(mark.len()).any(|window| window == mark)
+    data.windows(EMPTY_SELECTION.len())
+        .any(|window| window == EMPTY_SELECTION)
 }
+
+/// The note that nothing was selected, as it reads in the JSON.
+const EMPTY_SELECTION_NOTE: &[u8] = b"\"isFromEmptySelection\":true";
+
+/// [`EMPTY_SELECTION_NOTE`] as it lies on the clipboard: UTF-16, low byte
+/// first, which for ASCII is each byte followed by a zero.
+const EMPTY_SELECTION: [u8; EMPTY_SELECTION_NOTE.len() * 2] = {
+    let mut mark = [0; EMPTY_SELECTION_NOTE.len() * 2];
+    let mut at = 0;
+    while at < EMPTY_SELECTION_NOTE.len() {
+        assert!(EMPTY_SELECTION_NOTE[at].is_ascii(), "the note is ASCII");
+        mark[at * 2] = EMPTY_SELECTION_NOTE[at];
+        at += 1;
+    }
+    mark
+};
 
 /// The most kept of a clipboard while it is borrowed. A screenshot of a
 /// large screen comes in two or three formats of tens of megabytes each.

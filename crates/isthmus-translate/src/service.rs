@@ -97,6 +97,17 @@ pub struct ServiceView {
     pub auto_start: bool,
 }
 
+impl ServiceView {
+    /// The service as one request is sent to it, with `key`.
+    fn endpoint(&self, key: Option<Key>) -> Endpoint<'_> {
+        Endpoint {
+            base: &self.base,
+            key,
+            model: &self.model,
+        }
+    }
+}
+
 /// The translator's choices and key. Generic over where the key is kept,
 /// so the tests keep it in memory and the app pays for no indirection.
 pub struct TranslateService<V: Vault = SystemVault> {
@@ -247,13 +258,17 @@ impl<V: Vault> TranslateService<V> {
         let state = self.state.lock();
         let settings = &state.settings;
         let direction = direction(text, once, settings.target, settings.other_target);
-        let (endpoint, service) = self.endpoint(settings)?;
+        let (service, key) = self.service(settings)?;
         drop(state);
         if service.model.is_empty() {
             return Err(Error::NoService);
         }
         Ok(Translation {
-            request: endpoint.translate(text, direction.source.language, direction.target),
+            request: service.endpoint(key).translate(
+                text,
+                direction.source.language,
+                direction.target,
+            ),
             direction: Some(direction),
             service,
         })
@@ -263,10 +278,10 @@ impl<V: Vault> TranslateService<V> {
     /// service without a model yet can still be asked for its list.
     pub fn probe(&self) -> Result<Translation, Error> {
         let state = self.state.lock();
-        let (endpoint, service) = self.endpoint(&state.settings)?;
+        let (service, key) = self.service(&state.settings)?;
         drop(state);
         Ok(Translation {
-            request: endpoint.probe(),
+            request: service.endpoint(key).probe(),
             direction: None,
             service,
         })
@@ -283,28 +298,27 @@ impl<V: Vault> TranslateService<V> {
         self.state.lock().stopped = true;
     }
 
-    /// The chosen service. The key is read from the vault here and nowhere
-    /// else, so it is in memory only while a request is made.
-    fn endpoint(&self, settings: &TranslateSettings) -> Result<(Endpoint, ServiceView), Error> {
+    /// The chosen service and its key. The key is read from the vault here
+    /// and nowhere else, so it is in memory only while a request is made.
+    fn service(&self, settings: &TranslateSettings) -> Result<(ServiceView, Option<Key>), Error> {
         match settings.provider {
             Provider::Liftgate => {
                 let found = liftgate::find(&self.environment).ok_or(Error::NoService)?;
-                let model = Some(&settings.liftgate.model)
-                    .filter(|model| !model.is_empty())
-                    .unwrap_or(&found.model)
-                    .clone();
-                let base = format!("{}/v1", found.url);
+                let model = if settings.liftgate.model.is_empty() {
+                    found.model
+                } else {
+                    settings.liftgate.model.clone()
+                };
                 let service = ServiceView {
                     provider: Provider::Liftgate,
-                    base: base.clone(),
-                    model: model.clone(),
+                    base: format!("{}/v1", found.url),
+                    model,
                     health: Some(format!("{}/healthz", found.url)),
                     auto_start: settings.liftgate.auto_start
                         && found.program.is_some()
                         && !found.remote,
                 };
-                let key = found.key;
-                Ok((Endpoint { base, key, model }, service))
+                Ok((service, found.key))
             }
             Provider::Custom => {
                 let custom = &settings.custom;
@@ -312,11 +326,6 @@ impl<V: Vault> TranslateService<V> {
                     return Err(Error::NoService);
                 }
                 let key = self.vault.load().context(VaultSnafu)?;
-                let endpoint = Endpoint {
-                    base: custom.url.clone(),
-                    key,
-                    model: custom.model.clone(),
-                };
                 let service = ServiceView {
                     provider: Provider::Custom,
                     base: custom.url.clone(),
@@ -324,7 +333,7 @@ impl<V: Vault> TranslateService<V> {
                     health: None,
                     auto_start: false,
                 };
-                Ok((endpoint, service))
+                Ok((service, key))
             }
         }
     }
