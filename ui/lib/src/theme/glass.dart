@@ -60,13 +60,26 @@ class GlassRecipe {
   final List<BoxShadow> shadows;
 }
 
+final _recipes = <(Brightness, GlassDepth, double), GlassRecipe>{};
+
 /// The [GlassRecipe] for [depth] in [scheme]; [lift] scales the shadow.
+///
+/// A recipe depends only on the brightness, the depth and the lift, so each
+/// is built once and every surface of that kind shares it. Sharing also keeps
+/// the list of shadows identical between builds. Lift is a design constant,
+/// never an animated value, so the table stays a handful of entries.
 GlassRecipe glassRecipe(
   ColorScheme scheme,
   GlassDepth depth, {
   double lift = 1,
-}) {
-  final light = scheme.brightness == Brightness.light;
+}) => _recipes[(scheme.brightness, depth, lift)] ??= _buildRecipe(
+  scheme.brightness,
+  depth,
+  lift,
+);
+
+GlassRecipe _buildRecipe(Brightness brightness, GlassDepth depth, double lift) {
+  final light = brightness == Brightness.light;
   BoxShadow shadow(double alpha, double blur, double y) => BoxShadow(
     color: Colors.black.withValues(alpha: alpha),
     blurRadius: blur,

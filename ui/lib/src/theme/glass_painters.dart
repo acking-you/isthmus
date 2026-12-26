@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 RRect _rrect(BorderRadius radius, Rect rect) =>
@@ -133,5 +134,5 @@ class OuterShadowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(OuterShadowPainter old) =>
-      old.borderRadius != borderRadius || old.shadows != shadows;
+      old.borderRadius != borderRadius || !listEquals(old.shadows, shadows);
 }
