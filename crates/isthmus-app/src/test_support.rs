@@ -32,9 +32,12 @@ use isthmus_translate::request::Key;
 use isthmus_translate::{TranslateOptions, TranslateService, Vault, VaultError};
 use parking_lot::Mutex;
 
+use crate::awake::Awake;
 use crate::envelope::envelope;
 use crate::error::CtlError;
-use crate::host::{Awake, ClipboardAccess, ClipboardState, Host, Link, Service};
+use crate::host::Host;
+use crate::input::Service;
+use crate::link::{ClipboardAccess, ClipboardState, Link};
 use crate::ops::call;
 
 /// A service that keeps its settings in memory and records what it was

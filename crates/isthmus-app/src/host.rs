@@ -3,326 +3,45 @@
 //!
 //! The service starts on the first `start` op and never twice: later
 //! `start`s return the running service. Shutdown (Swift's quit hook through
-//! the C ABI's `isthmus_shutdown`, or the `shutdown` op) is final for the process: a
-//! `start` racing the quit must not put the mappings back on while the app
-//! exits. Start and shutdown hold the lifecycle lock while they run, so a
+//! the C ABI's `isthmus_shutdown`, or the `shutdown` op) is final for the
+//! process: a `start` racing the quit must not put the mappings back on
+//! while the app exits. Start and shutdown hold the lifecycle lock while they run, so a
 //! shutdown arriving during a start waits for it and then undoes it, and a
 //! second shutdown returns only once the first has put everything back.
 //! Every other op holds the lock only to clone the service, so a slow op
 //! never holds up another.
 //!
 //! The ops reach the service through the [`Service`] trait, which
-//! [`InputService`] implements and the tests implement with a fake, so the
+//! `InputService` implements and the tests implement with a fake, so the
 //! lifecycle and the op table are tested without touching the system.
 //!
-//! File sharing ([`LinkService`]) starts with it, through the [`Link`]
-//! trait, and lives and dies with it, but its failure to start never stops
-//! the keyboard and mouse: the link ops answer with that failure instead.
-//! A link that could not start because another Isthmus holds its lock is
-//! tried again on the next link op, so quitting the other copy is enough.
-//! Keeping the computer awake ([`KeepAwake`], through the [`Awake`] trait)
-//! starts and stops with them the same way, and so does the translator
-//! ([`TranslateService`]), whose vault and environment the tests replace.
+//! File sharing starts with it, through the [`Link`] trait, and lives and
+//! dies with it, but its failure to start never stops the keyboard and
+//! mouse: the link ops answer with that failure instead. A link that could
+//! not start because another Isthmus holds its lock is tried again on the
+//! next link op, so quitting the other copy is enough. Keeping the computer
+//! awake (through the [`Awake`] trait) starts and stops with them the same
+//! way, and so does the translator ([`TranslateService`]), whose vault and
+//! environment the tests replace.
 
-use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
-use isthmus_awake::{AwakeStatus, Error as AwakeError, KeepAwake};
 use isthmus_clipboard::borrow::Borrowed;
-use isthmus_clipboard::{Access, Pasteboard, SystemPasteboard, Watcher};
-use isthmus_input::context::FrontApp;
-use isthmus_input::status::{DeviceEntry, LoginItem, PermissionKind, SettingsPane};
-use isthmus_input::{
-    ChangeSink, Error as ServiceError, InputService, Preset, PresetTarget, ServiceOptions,
-    Settings, Status,
-};
-use isthmus_link::{DeviceId, Error as LinkError, LinkOptions, LinkService, LinkStatus};
+use isthmus_clipboard::{Pasteboard, SystemPasteboard};
+use isthmus_input::Error as ServiceError;
 use isthmus_translate::TranslateService;
 use parking_lot::Mutex;
 
+use crate::awake::{self, Awake};
 use crate::error::{CtlError, ErrorCode};
-use crate::events::{Hint, HintSink};
+use crate::events::HintSink;
+use crate::input::{self, Service};
+use crate::link::{self, Link};
 use crate::translate;
 
-/// What the ops need from the service: [`InputService`]'s methods, as a
-/// trait so the tests can stand in a fake.
-pub(crate) trait Service: Send + Sync {
-    fn status(&self) -> Status;
-    fn settings(&self) -> Settings;
-    fn update_settings(&self, settings: Settings) -> Result<Settings, ServiceError>;
-    fn apply_preset(&self, preset: Preset, target: PresetTarget) -> Result<Settings, ServiceError>;
-    fn devices(&self) -> Vec<DeviceEntry>;
-    fn running_apps(&self) -> Vec<FrontApp>;
-    fn request_permission(&self, kind: PermissionKind) -> Status;
-    fn open_settings_pane(&self, pane: SettingsPane) -> Result<(), ServiceError>;
-    fn restore(&self) -> Result<Settings, ServiceError>;
-    fn begin_layout_probe(&self, device_id: &str) -> Result<(), ServiceError>;
-    fn end_layout_probe(&self);
-    fn login_item(&self) -> LoginItem;
-    fn set_login_item(&self, enabled: bool) -> Result<LoginItem, ServiceError>;
-    fn shutdown(&self);
-}
-
-impl Service for InputService {
-    fn status(&self) -> Status {
-        InputService::status(self)
-    }
-
-    fn settings(&self) -> Settings {
-        InputService::settings(self)
-    }
-
-    fn update_settings(&self, settings: Settings) -> Result<Settings, ServiceError> {
-        InputService::update_settings(self, settings)
-    }
-
-    fn apply_preset(&self, preset: Preset, target: PresetTarget) -> Result<Settings, ServiceError> {
-        InputService::apply_preset(self, preset, target)
-    }
-
-    fn devices(&self) -> Vec<DeviceEntry> {
-        InputService::devices(self)
-    }
-
-    fn running_apps(&self) -> Vec<FrontApp> {
-        InputService::running_apps(self)
-    }
-
-    fn request_permission(&self, kind: PermissionKind) -> Status {
-        InputService::request_permission(self, kind)
-    }
-
-    fn open_settings_pane(&self, pane: SettingsPane) -> Result<(), ServiceError> {
-        InputService::open_settings_pane(self, pane)
-    }
-
-    fn restore(&self) -> Result<Settings, ServiceError> {
-        InputService::restore(self)
-    }
-
-    fn begin_layout_probe(&self, device_id: &str) -> Result<(), ServiceError> {
-        InputService::begin_layout_probe(self, device_id)
-    }
-
-    fn end_layout_probe(&self) {
-        InputService::end_layout_probe(self)
-    }
-
-    fn login_item(&self) -> LoginItem {
-        InputService::login_item(self)
-    }
-
-    fn set_login_item(&self, enabled: bool) -> Result<LoginItem, ServiceError> {
-        InputService::set_login_item(self, enabled)
-    }
-
-    fn shutdown(&self) {
-        InputService::shutdown(self)
-    }
-}
-
-/// What the link ops need from file sharing: [`LinkService`]'s methods, as
-/// a trait so the tests can stand in a fake.
-pub(crate) trait Link: Send + Sync {
-    fn status(&self) -> LinkStatus;
-    fn pair(&self, peer: &DeviceId) -> Result<(), LinkError>;
-    fn pair_address(&self, address: &str) -> Result<(), LinkError>;
-    fn enter_code(&self, code: &str) -> Result<(), LinkError>;
-    fn accept_pairing(&self) -> Result<(), LinkError>;
-    fn cancel_pairing(&self);
-    fn unpair(&self, peer: &DeviceId) -> Result<(), LinkError>;
-    fn send(&self, peer: &DeviceId, paths: Vec<PathBuf>) -> Result<String, LinkError>;
-    fn cancel_transfer(&self, id: &str) -> Result<(), LinkError>;
-    fn clear_transfers(&self);
-    fn rename(&self, name: &str) -> Result<(), LinkError>;
-    fn reveal(&self, id: Option<&str>) -> Result<(), LinkError>;
-    fn set_receive_dir(&self, dir: Option<PathBuf>) -> Result<(), LinkError>;
-    fn set_clipboard_sharing(&self, enabled: bool) -> Result<(), LinkError>;
-    /// What this computer's clipboard allows, for the window.
-    fn clipboard(&self) -> ClipboardState;
-    /// Raises macOS's clipboard prompt once.
-    fn request_clipboard_access(&self);
-    /// Runs `work` on this computer's clipboard without sharing anything it
-    /// does to it.
-    fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>));
-    /// What is copied from now on is the user's, not a late answer to the
-    /// translator.
-    fn stop_awaiting_copy(&self);
-    /// This computer's clipboard, to be read.
-    fn pasteboard(&self) -> Arc<dyn Pasteboard>;
-    fn shutdown(&self);
-}
-
-/// This computer's clipboard, as far as sharing it goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ClipboardState {
-    /// Whether this system's clipboard can be shared at all.
-    pub supported: bool,
-    /// Whether Isthmus may read it without asking: `allowed`, `ask` or
-    /// `denied`.
-    pub access: ClipboardAccess,
-    /// Copies made here that were not shared for want of permission.
-    pub blocked: u64,
-}
-
-/// [`isthmus_clipboard::Access`], for the window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum ClipboardAccess {
-    Allowed,
-    Ask,
-    Denied,
-}
-
-impl From<Access> for ClipboardAccess {
-    fn from(access: Access) -> Self {
-        match access {
-            Access::Allowed => ClipboardAccess::Allowed,
-            Access::Ask => ClipboardAccess::Ask,
-            Access::Denied => ClipboardAccess::Denied,
-        }
-    }
-}
-
-/// File sharing with the clipboard watcher that feeds it, as the app runs
-/// them: copies here go to [`LinkService::share_clipboard`], and text from
-/// paired devices comes back through the watcher, which keeps it from
-/// echoing. The watcher stops before the service.
-pub(crate) struct SharedLink {
-    service: Arc<LinkService>,
-    watcher: Option<Arc<Watcher>>,
-}
-
-impl Link for SharedLink {
-    fn status(&self) -> LinkStatus {
-        self.service.status()
-    }
-
-    fn pair(&self, peer: &DeviceId) -> Result<(), LinkError> {
-        self.service.pair(peer)
-    }
-
-    fn pair_address(&self, address: &str) -> Result<(), LinkError> {
-        self.service.pair_address(address)
-    }
-
-    fn enter_code(&self, code: &str) -> Result<(), LinkError> {
-        self.service.enter_code(code)
-    }
-
-    fn accept_pairing(&self) -> Result<(), LinkError> {
-        self.service.accept_pairing()
-    }
-
-    fn cancel_pairing(&self) {
-        self.service.cancel_pairing()
-    }
-
-    fn unpair(&self, peer: &DeviceId) -> Result<(), LinkError> {
-        self.service.unpair(peer)
-    }
-
-    fn send(&self, peer: &DeviceId, paths: Vec<PathBuf>) -> Result<String, LinkError> {
-        self.service.send(peer, paths)
-    }
-
-    fn cancel_transfer(&self, id: &str) -> Result<(), LinkError> {
-        self.service.cancel_transfer(id)
-    }
-
-    fn clear_transfers(&self) {
-        self.service.clear_transfers()
-    }
-
-    fn rename(&self, name: &str) -> Result<(), LinkError> {
-        self.service.rename(name)
-    }
-
-    fn reveal(&self, id: Option<&str>) -> Result<(), LinkError> {
-        self.service.reveal(id)
-    }
-
-    fn set_receive_dir(&self, dir: Option<PathBuf>) -> Result<(), LinkError> {
-        self.service.set_receive_dir(dir)
-    }
-
-    fn set_clipboard_sharing(&self, enabled: bool) -> Result<(), LinkError> {
-        self.service.set_clipboard_sharing(enabled)
-    }
-
-    fn clipboard(&self) -> ClipboardState {
-        match &self.watcher {
-            Some(watcher) => ClipboardState {
-                supported: true,
-                access: watcher.access().into(),
-                blocked: watcher.blocked(),
-            },
-            None => ClipboardState {
-                supported: false,
-                access: ClipboardAccess::Denied,
-                blocked: 0,
-            },
-        }
-    }
-
-    fn request_clipboard_access(&self) {
-        if let Some(watcher) = &self.watcher {
-            watcher.request_access();
-        }
-    }
-
-    fn borrow_clipboard(&self, work: &mut dyn FnMut(&Borrowed<'_>)) {
-        match &self.watcher {
-            Some(watcher) => watcher.quietly(work),
-            None => work(&Borrowed::new(&SystemPasteboard)),
-        }
-    }
-
-    fn stop_awaiting_copy(&self) {
-        if let Some(watcher) = &self.watcher {
-            watcher.stop_awaiting();
-        }
-    }
-
-    fn pasteboard(&self) -> Arc<dyn Pasteboard> {
-        match &self.watcher {
-            Some(watcher) => watcher.pasteboard().clone(),
-            None => Arc::new(SystemPasteboard),
-        }
-    }
-
-    fn shutdown(&self) {
-        if let Some(watcher) = &self.watcher {
-            watcher.stop();
-        }
-        self.service.shutdown()
-    }
-}
-
-/// What the awake ops need: [`KeepAwake`]'s methods, as a trait so the
-/// tests never hold a real power request.
-pub(crate) trait Awake: Send + Sync {
-    fn status(&self) -> AwakeStatus;
-    fn set(&self, enabled: bool) -> Result<AwakeStatus, AwakeError>;
-    fn shutdown(&self);
-}
-
-impl Awake for KeepAwake {
-    fn status(&self) -> AwakeStatus {
-        KeepAwake::status(self)
-    }
-
-    fn set(&self, enabled: bool) -> Result<AwakeStatus, AwakeError> {
-        KeepAwake::set(self, enabled)
-    }
-
-    fn shutdown(&self) {
-        KeepAwake::shutdown(self)
-    }
-}
-
-/// Starts the service; the host calls it at most once per process.
+/// Starts the service; the host calls it at most once per process. Boxed,
+/// like the three starters below: each is a stored callback, the real start
+/// in the app and a closure over a fake in a test.
 pub(crate) type Starter = Box<dyn Fn() -> Result<Arc<dyn Service>, ServiceError> + Send + Sync>;
 
 /// Starts file sharing, answering its failure as the link ops will.
@@ -384,9 +103,9 @@ impl Host {
     /// the first `start` op.
     pub fn system(on_hint: HintSink) -> Self {
         Self::new(
-            Box::new(move || start_input_service(on_hint)),
-            Box::new(move || start_link_service(on_hint)),
-            Box::new(start_keep_awake),
+            Box::new(move || input::start(on_hint)),
+            Box::new(move || link::start(on_hint)),
+            Box::new(awake::start),
             Box::new(move || translate::start(on_hint)),
         )
     }
@@ -554,68 +273,6 @@ impl Host {
 /// The answer for an op after shutdown.
 fn shut_down() -> CtlError {
     CtlError::not_running("Isthmus has shut down in this process")
-}
-
-/// Starts [`InputService`] on the user's data directory, with its change
-/// hints going to `on_hint`.
-fn start_input_service(on_hint: HintSink) -> Result<Arc<dyn Service>, ServiceError> {
-    let data_dir =
-        isthmus_core::paths::data_dir().map_err(|source| ServiceError::DataDir { source })?;
-    let on_change: ChangeSink = Arc::new(move |change| on_hint(Hint::Input(change)));
-    let service = InputService::start(ServiceOptions {
-        data_dir,
-        on_change: Some(on_change),
-    })?;
-    Ok(Arc::new(service))
-}
-
-/// Starts file sharing on the user's data directory, with its change hints
-/// going to `on_hint`, and the clipboard watcher beside it.
-fn start_link_service(on_hint: HintSink) -> Result<Arc<dyn Link>, CtlError> {
-    let data_dir = isthmus_core::paths::data_dir()
-        .map_err(|error| CtlError::new(ErrorCode::Io, error.to_string()))?;
-    let on_change: isthmus_link::ChangeSink = Arc::new(move || on_hint(Hint::Link));
-    // The watcher starts after the service it feeds; text arriving before
-    // it does is dropped, as nothing was copied there yet.
-    let slot: Arc<OnceLock<Arc<Watcher>>> = Arc::new(OnceLock::new());
-    let landing = slot.clone();
-    let on_clipboard: isthmus_link::ClipboardSink = Arc::new(move |_, text| {
-        if let Some(watcher) = landing.get()
-            && let Err(error) = watcher.put(&text)
-        {
-            tracing::warn!(%error, "text from a paired device did not reach the clipboard");
-        }
-    });
-    let mut options = LinkOptions::new(data_dir, Some(on_change));
-    options.on_clipboard = Some(on_clipboard);
-    let service = Arc::new(LinkService::start(options).map_err(CtlError::from_link)?);
-    let watcher = SystemPasteboard::supported()
-        .then(|| {
-            // Weak: the service owns the watcher's sink, not the reverse.
-            let sharing = Arc::downgrade(&service);
-            Watcher::start(Arc::new(SystemPasteboard), move |text| {
-                if let Some(service) = sharing.upgrade() {
-                    service.share_clipboard(&text);
-                }
-            })
-            .map_err(|error| tracing::warn!(%error, "the clipboard watcher did not start"))
-            .ok()
-            .map(Arc::new)
-        })
-        .flatten();
-    if let Some(watcher) = &watcher {
-        let _ = slot.set(watcher.clone());
-    }
-    Ok(Arc::new(SharedLink { service, watcher }))
-}
-
-/// Reads the keep-awake choice in the user's data directory and holds the
-/// request when it is on.
-fn start_keep_awake() -> Result<Arc<dyn Awake>, CtlError> {
-    let data_dir = isthmus_core::paths::data_dir()
-        .map_err(|error| CtlError::new(ErrorCode::Io, error.to_string()))?;
-    let keep = KeepAwake::start(&data_dir).map_err(CtlError::from_awake)?;
-    Ok(Arc::new(keep))
 }
 
 #[cfg(test)]

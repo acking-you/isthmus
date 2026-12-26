@@ -101,7 +101,7 @@ impl CtlError {
         Self::new(code, sentence(code, &error))
     }
 
-    /// A keep-awake failure, with the code [`awake_code`] gives it.
+    /// A keep-awake failure, with the code `awake_code` gives it.
     pub fn from_awake(error: AwakeError) -> Self {
         let code = awake_code(&error);
         tracing::warn!(?code, error = %Causes(&error), "a keep-awake operation failed");
@@ -113,7 +113,7 @@ impl CtlError {
         Self::new(code, message)
     }
 
-    /// A translator failure, with the code [`translate_code`] gives it.
+    /// A translator failure, with the code `translate_code` gives it.
     pub fn from_translate(error: TranslateError) -> Self {
         let code = translate_code(&error);
         tracing::warn!(?code, error = %Causes(&error), "a translator operation failed");

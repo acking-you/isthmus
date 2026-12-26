@@ -3,7 +3,7 @@
 //! [`TranslateService`] prepares requests and never touches the clipboard;
 //! `isthmus-clipboard` borrows it and never presses a key. This is where
 //! they meet: a clipboard that is changed always comes from file sharing's
-//! watcher ([`crate::host::Link::borrow_clipboard`]), so nothing the
+//! watcher ([`crate::link::Link::borrow_clipboard`]), so nothing the
 //! translator does to it reaches a paired computer.
 
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use crate::error::CtlError;
 use crate::events::{Hint, HintSink};
-use crate::host::ClipboardAccess;
+use crate::link::ClipboardAccess;
 
 /// A request's text that must not show in a log: a key, or what the user
 /// is translating.

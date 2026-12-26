@@ -5,7 +5,7 @@
 //!
 //! - **One table of operations.** A request is `{"op": "…", …args}`, parsed
 //!   whole before anything runs, and answered through one envelope
-//!   ([`call`], [`envelope`]). A new feature is a new op, never a new export.
+//!   ([`call`], [`envelope()`]). A new feature is a new op, never a new export.
 //! - **A failure is a code and a sentence, chosen once.** Every crate below
 //!   returns its own typed error. Here each variant gets its [`ErrorCode`]
 //!   in an exhaustive match, and the sentence the window shows.
@@ -21,15 +21,17 @@
 //! exported symbols, the handle, C strings, the Dart port, logging and the
 //! guard against a panic unwinding into C.
 
+mod awake;
 mod envelope;
 mod error;
 mod events;
 mod host;
+mod input;
+mod link;
 mod ops;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod translate;
-mod update;
 
 pub use crate::envelope::{Reply, envelope};
 pub use crate::error::{CtlError, ErrorCode};
