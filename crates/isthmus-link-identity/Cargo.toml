@@ -1,0 +1,23 @@
+[package]
+name = "isthmus-link-identity"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "An Isthmus device's long-term key, the id derived from it and the file that keeps them"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-link-protocol.workspace = true
+isthmus-state-file.workspace = true
+serde.workspace = true
+snafu.workspace = true
+snow.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true

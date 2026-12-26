@@ -7,7 +7,7 @@ import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/updates/release.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';
 import 'package:isthmus_ui/src/updates/update_installers.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 import 'package:isthmus_ui/src/updates/update_record.dart';
 import 'package:isthmus_ui/src/updates/update_source.dart';
 import 'package:material_ui/material_ui.dart';

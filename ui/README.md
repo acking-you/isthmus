@@ -1,29 +1,56 @@
 # Isthmus app
 
-The Flutter app: a menu bar agent with one window of five pages (Overview,
-Keyboard, Mouse, Devices, Settings); on Windows, Devices and Settings. It
-calls Rust through the C ABI in
+The Flutter app: a menu bar agent with one window of six pages (Overview,
+Keyboard, Mouse, Devices, Translate, Settings); on Windows, Devices,
+Translate and Settings. The translator's popup is a second engine with a
+window of its own. The app calls Rust through the C ABI in
 `native/isthmus_ffi`, one JSON `op` at a time on a worker isolate; the ops,
 their JSON and the error codes are in
 [docs/architecture.md](../docs/architecture.md).
 
+## The layers
+
+Each folder imports only the ones above it in this list, and `l10n/`. Nothing imports
+`app.dart` but `main.dart`.
+
 ```text
 lib/
-├── main.dart              # font licences, the hidden window, change hints, runApp
+├── main.dart              # font licences, the hidden window, change hints, runApp; or the translator's popup
 ├── l10n/                  # app_en.arb and app_zh.arb (every key in both)
 └── src/
-    ├── app.dart           # the store, the tray, showing and hiding the window, quitting
-    ├── ffi/               # loader, isolate service, typed client, JSON models
-    ├── state/             # AppStore (reads, hints, serialized optimistic writes), LinkStore, shortcut examples
-    ├── shell/             # rail, page frame, window chrome, preferences
-    ├── pages/             # overview, keyboard, mouse, devices, settings
     ├── theme/             # colours, type, radii, motion, glass, AppIcons (Lucide only)
-    ├── widgets/           # surfaces, status chips, keycaps, setting rows, brand mark
+    ├── ffi/               # loader, isolate service, typed client; models/ holds the JSON models by subject
+    ├── common/            # small values and helpers without widgets: l10n, locale, sizes, labels, the update proxy
+    ├── widgets/           # surfaces, status chips, keycaps, setting rows, device headers, toasts, brand mark
+    ├── translate/         # the popup's controller and channels, the service's stream; popup/ holds its widgets (docs/translator.md)
+    ├── state/             # AppStore (reads, hints, serialized optimistic writes), LinkStore, TranslateStore, preferences
     ├── updates/           # the update check, its dialog, each platform's installer (docs/updates.md)
-    └── common/            # l10n, locale, toasts, tray, window and screen-corner drops
+    ├── shell/             # rail, page frame, window chrome
+    ├── desktop/           # what the runners own: tray, drops on the window and the corner, file pickers, notices, the permission card
+    ├── pages/             # one folder per page: the page and its cards
+    └── app.dart           # the store, the tray, showing and hiding the window, quitting
 ```
 
-Rules the code keeps:
+How the code is laid out:
+
+- **One job per file.** A page file lays out its cards, and each card, dialog
+  or menu has its own file beside it. Split a file that passes about 600
+  lines. Use imports between files, never `part`.
+- **State flows one way.** Stores and controllers hold state and talk to
+  Rust and the runners. Widgets listen, draw and call a method. A widget
+  that keeps text, focus or an animation keeps only that.
+- **Put a decision in a plain function** that takes values and returns one,
+  so a test needs no widget.
+- **Rebuild and allocate little.** Use `const` constructors and listen to
+  the smallest thing that changes. Keep work out of `build`, and cache a
+  painter's shaders and pictures by the inputs that change them.
+- **Close your own enums.** Give a wire enum an `unknown` or inert case and
+  switch over it without `default`, so a new value shows up in analysis.
+- **The runners stay thin.** Swift and C++ do what only the OS allows and
+  report it over a channel, whose name and methods stand in one place on
+  each side.
+
+What the app must keep:
 
 - The settings model keeps the raw JSON and edits a copy of it, so keys a
   newer library writes survive this app.
@@ -59,6 +86,11 @@ Rules the code keeps:
   optional thumbnail). Previews run off the UI thread and never enumerate
   folders. All entry points share the in-memory `LinkStore.staged` draft.
   Only Send passes the current snapshot and recipient ID to Rust.
+- The runners start the popup's engine with `--translator-popup`, so `main`
+  runs in both engines. The popup registers no plugins and never sets the
+  change port. Its controller drops every step of a press once a newer one
+  or a close comes in. Channels are in
+  [docs/translator.md](../docs/translator.md#channels).
 - Display changing, selectable text with `CopyableText`. A read-only text
   field can trigger an invalid editor call in the macOS accessibility bridge.
 - Icons come from `AppIcons`, never Material `Icons.*`.
@@ -95,12 +127,14 @@ FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX=-local flutter test integration_test/tray_tes
   --dart-define=ISTHMUS_MAC_REOPEN_ROUNDS=150
 swiftc macos/Runner/DropCorner.swift integration_test/drop_corner_macos.swift -o build/drop-test
 ./build/drop-test
+FLUTTER_XCODE_ISTHMUS_LOCAL_SUFFIX=-local pwsh -NoProfile -File integration_test/translator_popup.ps1
 
 # Windows
 flutter test integration_test/tray_test.dart -d windows
 cmake --build build/windows/x64 --config Debug --target drop_corner_test
 ./build/windows/x64/runner/Debug/drop_corner_test.exe
 pwsh -NoProfile -File integration_test/windows_exit.ps1  # checks the process exit code
+pwsh -NoProfile -File integration_test/translator_popup.ps1  # the popup opens, and quitting with it open is clean
 ```
 
 `ISTHMUS_UI_PREVIEW_DIR=/tmp/isthmus flutter test test/preview_test.dart`

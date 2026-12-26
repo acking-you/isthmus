@@ -19,11 +19,56 @@ unwrap_used = "deny"
 expect_used = "deny"
 
 [workspace.dependencies]
+# Shared by every feature.
 isthmus-core = { path = "crates/isthmus-core", version = "0.1.0" }
+isthmus-state-file = { path = "crates/isthmus-state-file", version = "0.1.0" }
+
+# Keyboard and mouse.
+isthmus-input-keys = { path = "crates/isthmus-input-keys", version = "0.1.0" }
+isthmus-input-settings = { path = "crates/isthmus-input-settings", version = "0.1.0" }
+isthmus-input-apps = { path = "crates/isthmus-input-apps", version = "0.1.0" }
+isthmus-input-device = { path = "crates/isthmus-input-device", version = "0.1.0" }
+isthmus-input-hidmap = { path = "crates/isthmus-input-hidmap", version = "0.1.0" }
+isthmus-input-journal = { path = "crates/isthmus-input-journal", version = "0.1.0" }
+isthmus-input-pointer = { path = "crates/isthmus-input-pointer", version = "0.1.0" }
+isthmus-input-engine = { path = "crates/isthmus-input-engine", version = "0.1.0" }
+isthmus-input-status = { path = "crates/isthmus-input-status", version = "0.1.0" }
+isthmus-input-hid-plan = { path = "crates/isthmus-input-hid-plan", version = "0.1.0" }
+isthmus-macos-hid = { path = "crates/isthmus-macos-hid", version = "0.1.0" }
+isthmus-macos-tap = { path = "crates/isthmus-macos-tap", version = "0.1.0" }
+isthmus-macos-session = { path = "crates/isthmus-macos-session", version = "0.1.0" }
+isthmus-macos-prefs = { path = "crates/isthmus-macos-prefs", version = "0.1.0" }
 isthmus-input = { path = "crates/isthmus-input", version = "0.1.0" }
+
+# Other computers and file sharing.
+isthmus-link-protocol = { path = "crates/isthmus-link-protocol", version = "0.1.0" }
+isthmus-link-identity = { path = "crates/isthmus-link-identity", version = "0.1.0" }
+isthmus-link-wire = { path = "crates/isthmus-link-wire", version = "0.1.0" }
+isthmus-link-pairing = { path = "crates/isthmus-link-pairing", version = "0.1.0" }
+isthmus-link-path = { path = "crates/isthmus-link-path", version = "0.1.0" }
+isthmus-link-platform = { path = "crates/isthmus-link-platform", version = "0.1.0" }
+isthmus-link-store = { path = "crates/isthmus-link-store", version = "0.1.0" }
+isthmus-link-files = { path = "crates/isthmus-link-files", version = "0.1.0" }
+isthmus-link-discovery = { path = "crates/isthmus-link-discovery", version = "0.1.0" }
 isthmus-link = { path = "crates/isthmus-link", version = "0.1.0" }
-isthmus-awake = { path = "crates/isthmus-awake", version = "0.1.0" }
+
+# The clipboard and the translator.
+isthmus-pasteboard = { path = "crates/isthmus-pasteboard", version = "0.1.0" }
 isthmus-clipboard = { path = "crates/isthmus-clipboard", version = "0.1.0" }
+isthmus-language = { path = "crates/isthmus-language", version = "0.1.0" }
+isthmus-responses = { path = "crates/isthmus-responses", version = "0.1.0" }
+isthmus-liftgate = { path = "crates/isthmus-liftgate", version = "0.1.0" }
+isthmus-key-vault = { path = "crates/isthmus-key-vault", version = "0.1.0" }
+isthmus-keystroke = { path = "crates/isthmus-keystroke", version = "0.1.0" }
+isthmus-translate-shortcut = { path = "crates/isthmus-translate-shortcut", version = "0.1.0" }
+isthmus-translate-settings = { path = "crates/isthmus-translate-settings", version = "0.1.0" }
+isthmus-translate-apps = { path = "crates/isthmus-translate-apps", version = "0.1.0" }
+isthmus-translate = { path = "crates/isthmus-translate", version = "0.1.0" }
+
+# The rest of the app, and what joins it all for the FFI.
+isthmus-awake = { path = "crates/isthmus-awake", version = "0.1.0" }
+isthmus-update-signature = { path = "crates/isthmus-update-signature", version = "0.1.0" }
+isthmus-app = { path = "crates/isthmus-app", version = "0.1.0" }
 
 clap = { version = "4.5", features = ["derive"] }
 libc = "0.2.190"
@@ -34,36 +79,50 @@ snafu = "0.9.2"
 tracing = "0.1.40"
 tracing-subscriber = { version = "0.3.18", features = ["env-filter", "fmt"] }
 
-# isthmus-link: finding other Isthmus computers, pairing with a code and
-# sending files. Pure Rust throughout (no C or assembly to cross-compile), so
-# the Windows build type-checks from a Mac. snow's `std` feature would pull in
-# ring through a non-optional feature edge, so it stays off; snow is then
-# no_std with alloc and its errors implement `core::error::Error`.
-tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "net", "fs", "io-util", "time", "sync", "macros"] }
+# The isthmus-link family: finding other Isthmus computers, pairing with a
+# code and sending files. Pure Rust throughout (no C or assembly to
+# cross-compile), so the Windows build type-checks from a Mac. Each of these
+# reaches only the crates that name it: tokio the wire (its I/O traits and
+# timers) and the service, which alone adds a runtime, sockets and files;
+# snow the identity and the wire; spake2 and hmac the pairing; sha2 the
+# device id and the pairing; getrandom the pairing and the transfer ids.
+# snow's `std` feature would pull in ring through a non-optional feature
+# edge, so it stays off; snow is then no_std with alloc and its errors
+# implement `core::error::Error`. The members that keep a getrandom or spake2
+# error as a cause turn on that crate's `std`, which only adds the `Error`
+# impl.
+tokio = { version = "1.54.1", default-features = false }
 snow = { version = "0.10.0", default-features = false, features = ["use-chacha20poly1305", "use-blake2", "use-curve25519", "use-getrandom"] }
 spake2 = "0.4.0"
 hmac = "0.12.1"
 sha2 = "0.10.9"
 getrandom = "0.3.4"
-# `logging` routes its `log` records (send failures among them, which is how
-# a Local Network block shows) into tracing: `RUST_LOG=mdns_sd=trace`.
+# isthmus-link-discovery alone. `logging` routes its `log` records (send
+# failures among them, which is how a Local Network block shows) into
+# tracing: `RUST_LOG=mdns_sd=trace`.
 mdns-sd = { version = "0.22.0", default-features = false, features = ["logging"] }
+# isthmus-link-platform reads the interfaces and pins a socket to one; the
+# service uses socket2 for its IPv6-only listener.
 if-addrs = "0.15.0"
 socket2 = { version = "0.6.5", features = ["all"] }
 
 # The app's update check: the Ed25519 signature over each release's
 # manifest, checked in Rust as pb-mapper does (with ed25519-dalek, pure Rust
 # like the rest of the stack, rather than pb-mapper's ring). The op takes
-# its bytes as base64.
+# its bytes as base64. Both reach isthmus-update-signature alone, which
+# turns on base64's `std` for the `Error` impl of its decode error.
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std", "fast"] }
 base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 
-# isthmus-awake's Windows power request. Already in the tree (tokio and
-# socket2 use it); only the modules named.
+# The Windows calls: the power request here, and in each crate's manifest the
+# modules it adds (the clipboard, the key vault, key presses, windows).
+# Already in the tree (tokio and socket2 use it).
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Power", "Win32_System_Threading"] }
 
-# The macOS layer (isthmus-input's platform/macos): event taps, HID event
-# system properties, the frontmost application, permissions and login items.
+# The macOS calls: event taps, HID event system properties, the frontmost
+# application, permissions and login items in the isthmus-macos-* crates; the
+# pasteboard, the Keychain, key presses, the power assertion and the CLI's
+# main loop in theirs.
 # The same objc2 family pb-mapper pins; only the headers used.
 objc2 = "0.6.5"
 block2 = "0.6.2"

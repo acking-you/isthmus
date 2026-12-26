@@ -4,6 +4,10 @@
 //! caller acts on (a device id, a path). Failures inside a connection are
 //! [`crate::wire::WireError`] and end up as a transfer's or a pairing's
 //! failure kind in the status, never as an error of an operation.
+//!
+//! The crates below have their own errors. Each is converted here, one
+//! variant at a time, so the callers above keep this one enum and a new
+//! variant below does not compile until it has a place in it.
 
 use std::path::PathBuf;
 
@@ -14,27 +18,15 @@ use snafu::Snafu;
 #[snafu(visibility(pub(crate)))]
 pub enum Error {
     /// A state file (`link.json`, `peers.json`, the identity) could not be
-    /// read.
-    #[snafu(display("could not read {}", path.display()))]
-    ReadState {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-
-    /// A state file is not what this version can read; it is left alone.
-    #[snafu(display("{} is not valid", path.display()))]
-    ParseState {
-        path: PathBuf,
-        source: serde_json::Error,
-    },
-
-    /// A state file could not be replaced.
-    #[snafu(display("could not save the file sharing state"))]
-    WriteState { source: isthmus_core::Error },
+    /// read, understood or replaced.
+    #[snafu(transparent)]
+    State { source: isthmus_state_file::Error },
 
     /// The identity key could not be made.
     #[snafu(display("could not create this device's key"))]
-    Key { source: snow::Error },
+    Key {
+        source: isthmus_link_identity::KeyError,
+    },
 
     /// The link's own lock file could not be opened.
     #[snafu(display("could not take the file sharing lock"))]
@@ -55,7 +47,9 @@ pub enum Error {
 
     /// mDNS could not start.
     #[snafu(display("could not start looking for other devices"))]
-    Discovery { source: mdns_sd::Error },
+    Discovery {
+        source: isthmus_link_discovery::MdnsError,
+    },
 
     /// The device id is neither paired nor seen on the network.
     #[snafu(display("no device {id} is known"))]
@@ -125,4 +119,62 @@ pub enum Error {
     /// The service has shut down in this process.
     #[snafu(display("file sharing has shut down"))]
     ShutDown,
+}
+
+impl From<isthmus_link_identity::Error> for Error {
+    fn from(error: isthmus_link_identity::Error) -> Self {
+        use isthmus_link_identity::Error as Identity;
+        match error {
+            Identity::State { source } => Error::State { source },
+            Identity::Key { source } => Error::Key { source },
+        }
+    }
+}
+
+impl From<isthmus_link_store::Error> for Error {
+    fn from(error: isthmus_link_store::Error) -> Self {
+        match error {
+            isthmus_link_store::Error::State { source } => Error::State { source },
+        }
+    }
+}
+
+impl From<isthmus_link_files::Error> for Error {
+    fn from(error: isthmus_link_files::Error) -> Self {
+        use isthmus_link_files::Error as Files;
+        match error {
+            Files::NothingToSend => Error::NothingToSend,
+            Files::Source { path, source } => Error::Source { path, source },
+            Files::TooManyFiles { limit } => Error::TooManyFiles { limit },
+            Files::ReceiveDir { path, source } | Files::Stage { path, source } => {
+                Error::ReceiveDir { path, source }
+            }
+            // No operation fails on this alone; it is kept as the failure to
+            // start that it was reported as before the crates were split.
+            Files::Random { source } => Error::Runtime {
+                source: std::io::Error::other(source),
+            },
+        }
+    }
+}
+
+impl From<isthmus_link_discovery::Error> for Error {
+    fn from(error: isthmus_link_discovery::Error) -> Self {
+        use isthmus_link_discovery::Error as Discovery;
+        match error {
+            Discovery::Mdns { source } => Error::Discovery { source },
+            Discovery::Thread { source } => Error::Runtime { source },
+        }
+    }
+}
+
+impl From<isthmus_link_platform::Error> for Error {
+    fn from(error: isthmus_link_platform::Error) -> Self {
+        use isthmus_link_platform::Error as Platform;
+        match error {
+            Platform::Show { path, source } => Error::Reveal { path, source },
+            // Pinning is best effort and never an operation's failure.
+            Platform::Pin { source, .. } => Error::Runtime { source },
+        }
+    }
 }

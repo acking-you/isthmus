@@ -421,10 +421,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
+name = "isthmus-app"
+version = "0.1.8"
+dependencies = [
+ "isthmus-awake",
+ "isthmus-clipboard",
+ "isthmus-core",
+ "isthmus-input",
+ "isthmus-link",
+ "isthmus-translate",
+ "isthmus-update-signature",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "isthmus-awake"
 version = "0.1.8"
 dependencies = [
  "isthmus-core",
+ "isthmus-state-file",
  "objc2-core-foundation",
  "objc2-io-kit",
  "parking_lot",
@@ -443,6 +461,7 @@ dependencies = [
  "clap",
  "isthmus-core",
  "isthmus-input",
+ "isthmus-state-file",
  "libc",
  "objc2",
  "objc2-app-kit",
@@ -459,12 +478,10 @@ dependencies = [
 name = "isthmus-clipboard"
 version = "0.1.8"
 dependencies = [
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
+ "isthmus-core",
+ "isthmus-pasteboard",
  "parking_lot",
  "tracing",
- "windows-sys",
 ]
 
 [[package]]
@@ -479,15 +496,9 @@ dependencies = [
 name = "isthmus-ffi"
 version = "0.1.8"
 dependencies = [
- "base64",
- "ed25519-dalek",
- "isthmus-awake",
- "isthmus-clipboard",
- "isthmus-core",
+ "isthmus-app",
  "isthmus-input",
- "isthmus-link",
  "parking_lot",
- "serde",
  "serde_json",
  "tracing",
  "tracing-subscriber",
@@ -497,20 +508,155 @@ dependencies = [
 name = "isthmus-input"
 version = "0.1.8"
 dependencies = [
- "block2",
- "dispatch2",
  "isthmus-core",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-application-services",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-io-kit",
- "objc2-service-management",
+ "isthmus-input-apps",
+ "isthmus-input-device",
+ "isthmus-input-engine",
+ "isthmus-input-hid-plan",
+ "isthmus-input-hidmap",
+ "isthmus-input-journal",
+ "isthmus-input-keys",
+ "isthmus-input-pointer",
+ "isthmus-input-settings",
+ "isthmus-input-status",
+ "isthmus-macos-hid",
+ "isthmus-macos-prefs",
+ "isthmus-macos-session",
+ "isthmus-macos-tap",
+ "isthmus-state-file",
  "parking_lot",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-input-apps"
+version = "0.1.8"
+dependencies = [
+ "isthmus-input-settings",
  "serde",
+]
+
+[[package]]
+name = "isthmus-input-device"
+version = "0.1.8"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "isthmus-input-engine"
+version = "0.1.8"
+dependencies = [
+ "isthmus-input-apps",
+ "isthmus-input-device",
+ "isthmus-input-hidmap",
+ "isthmus-input-keys",
+ "isthmus-input-settings",
+]
+
+[[package]]
+name = "isthmus-input-hid-plan"
+version = "0.1.8"
+dependencies = [
+ "isthmus-input-device",
+ "isthmus-input-hidmap",
+ "isthmus-input-journal",
+ "isthmus-input-keys",
+ "isthmus-input-pointer",
+ "isthmus-input-settings",
+ "isthmus-input-status",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-input-hidmap"
+version = "0.1.8"
+dependencies = [
+ "isthmus-input-device",
+ "isthmus-input-keys",
+ "isthmus-input-settings",
+ "serde",
+]
+
+[[package]]
+name = "isthmus-input-journal"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-state-file",
+ "serde",
+ "serde_json",
+ "snafu",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-input-keys"
+version = "0.1.8"
+
+[[package]]
+name = "isthmus-input-pointer"
+version = "0.1.8"
+dependencies = [
+ "isthmus-input-settings",
+ "serde",
+]
+
+[[package]]
+name = "isthmus-input-settings"
+version = "0.1.8"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "isthmus-input-status"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-input-apps",
+ "isthmus-input-device",
+ "isthmus-input-hidmap",
+ "serde",
+ "serde_json",
+ "snafu",
+]
+
+[[package]]
+name = "isthmus-key-vault"
+version = "0.1.8"
+dependencies = [
+ "isthmus-responses",
+ "objc2-core-foundation",
+ "snafu",
+ "windows-sys",
+]
+
+[[package]]
+name = "isthmus-keystroke"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "objc2-core-graphics",
+ "snafu",
+ "windows-sys",
+]
+
+[[package]]
+name = "isthmus-language"
+version = "0.1.8"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "isthmus-liftgate"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-responses",
  "serde_json",
  "snafu",
  "tracing",
@@ -520,21 +666,274 @@ dependencies = [
 name = "isthmus-link"
 version = "0.1.8"
 dependencies = [
- "getrandom 0.3.4",
- "hmac",
- "if-addrs",
  "isthmus-core",
+ "isthmus-link-discovery",
+ "isthmus-link-files",
+ "isthmus-link-identity",
+ "isthmus-link-pairing",
+ "isthmus-link-path",
+ "isthmus-link-platform",
+ "isthmus-link-protocol",
+ "isthmus-link-store",
+ "isthmus-link-wire",
+ "isthmus-state-file",
+ "parking_lot",
+ "serde",
+ "snafu",
+ "socket2",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-link-discovery"
+version = "0.1.8"
+dependencies = [
+ "isthmus-link-protocol",
  "mdns-sd",
  "parking_lot",
+ "snafu",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-link-files"
+version = "0.1.8"
+dependencies = [
+ "getrandom 0.3.4",
+ "isthmus-core",
+ "isthmus-link-protocol",
+ "snafu",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-link-identity"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-link-protocol",
+ "isthmus-state-file",
+ "serde",
+ "serde_json",
+ "snafu",
+ "snow",
+]
+
+[[package]]
+name = "isthmus-link-pairing"
+version = "0.1.8"
+dependencies = [
+ "getrandom 0.3.4",
+ "hmac",
+ "isthmus-link-protocol",
+ "sha2",
+ "snafu",
+ "spake2",
+]
+
+[[package]]
+name = "isthmus-link-path"
+version = "0.1.8"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "isthmus-link-platform"
+version = "0.1.8"
+dependencies = [
+ "if-addrs",
+ "isthmus-link-path",
+ "isthmus-link-protocol",
+ "snafu",
+ "socket2",
+]
+
+[[package]]
+name = "isthmus-link-protocol"
+version = "0.1.8"
+dependencies = [
  "serde",
  "serde_json",
  "sha2",
  "snafu",
+]
+
+[[package]]
+name = "isthmus-link-store"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-link-protocol",
+ "isthmus-state-file",
+ "serde",
+ "serde_json",
+ "snafu",
+]
+
+[[package]]
+name = "isthmus-link-wire"
+version = "0.1.8"
+dependencies = [
+ "isthmus-link-identity",
+ "isthmus-link-protocol",
+ "serde",
+ "serde_json",
+ "snafu",
  "snow",
- "socket2",
- "spake2",
  "tokio",
+]
+
+[[package]]
+name = "isthmus-macos-hid"
+version = "0.1.8"
+dependencies = [
+ "block2",
+ "isthmus-input-device",
+ "isthmus-input-hid-plan",
+ "isthmus-input-journal",
+ "isthmus-input-status",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "parking_lot",
+ "snafu",
  "tracing",
+]
+
+[[package]]
+name = "isthmus-macos-prefs"
+version = "0.1.8"
+dependencies = [
+ "isthmus-input-engine",
+ "isthmus-input-keys",
+ "isthmus-input-pointer",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+]
+
+[[package]]
+name = "isthmus-macos-session"
+version = "0.1.8"
+dependencies = [
+ "block2",
+ "dispatch2",
+ "isthmus-input-status",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-io-kit",
+ "objc2-service-management",
+ "snafu",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-macos-tap"
+version = "0.1.8"
+dependencies = [
+ "block2",
+ "isthmus-core",
+ "isthmus-input-engine",
+ "isthmus-input-keys",
+ "isthmus-input-status",
+ "libc",
+ "objc2-application-services",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "parking_lot",
+ "snafu",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-pasteboard"
+version = "0.1.8"
+dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "snafu",
+ "windows-sys",
+]
+
+[[package]]
+name = "isthmus-responses"
+version = "0.1.8"
+dependencies = [
+ "isthmus-language",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "isthmus-state-file"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "serde",
+ "serde_json",
+ "snafu",
+ "tracing",
+]
+
+[[package]]
+name = "isthmus-translate"
+version = "0.1.8"
+dependencies = [
+ "isthmus-core",
+ "isthmus-key-vault",
+ "isthmus-keystroke",
+ "isthmus-language",
+ "isthmus-liftgate",
+ "isthmus-responses",
+ "isthmus-state-file",
+ "isthmus-translate-apps",
+ "isthmus-translate-settings",
+ "isthmus-translate-shortcut",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "snafu",
+]
+
+[[package]]
+name = "isthmus-translate-apps"
+version = "0.1.8"
+dependencies = [
+ "serde",
+ "windows-sys",
+]
+
+[[package]]
+name = "isthmus-translate-settings"
+version = "0.1.8"
+dependencies = [
+ "isthmus-language",
+ "isthmus-responses",
+ "isthmus-translate-shortcut",
+ "serde",
+ "serde_json",
+ "snafu",
+]
+
+[[package]]
+name = "isthmus-translate-shortcut"
+version = "0.1.8"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "isthmus-update-signature"
+version = "0.1.8"
+dependencies = [
+ "base64",
+ "ed25519-dalek",
+ "snafu",
 ]
 
 [[package]]

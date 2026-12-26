@@ -1,0 +1,22 @@
+[package]
+name = "isthmus-link-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "File sharing's state files: link.json for what the user set and peers.json for who is paired, with the rules of their fields"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-link-protocol.workspace = true
+isthmus-state-file.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snafu.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }

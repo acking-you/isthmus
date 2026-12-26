@@ -17,9 +17,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:isthmus_ui/src/pages/devices/devices_page.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/state/link_store.dart';
-import 'package:isthmus_ui/src/pages/devices_page.dart';
 import 'package:isthmus_ui/src/theme/app_icons.dart';
 import 'package:isthmus_ui/src/widgets/brand_mark.dart';
 import 'package:material_ui/material_ui.dart';

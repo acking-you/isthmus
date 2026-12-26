@@ -1,0 +1,18 @@
+[package]
+name = "isthmus-input-hidmap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "The HID key mapping for a layout and the app in front, and reading it back"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-input-device.workspace = true
+isthmus-input-keys.workspace = true
+isthmus-input-settings.workspace = true
+serde.workspace = true

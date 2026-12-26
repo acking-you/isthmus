@@ -13,21 +13,26 @@ workspace = true
 
 [dependencies]
 isthmus-core.workspace = true
+isthmus-input-apps.workspace = true
+isthmus-input-device.workspace = true
+isthmus-input-engine.workspace = true
+isthmus-input-hid-plan.workspace = true
+isthmus-input-hidmap.workspace = true
+isthmus-input-journal.workspace = true
+isthmus-input-keys.workspace = true
+isthmus-input-pointer.workspace = true
+isthmus-input-settings.workspace = true
+isthmus-input-status.workspace = true
+isthmus-state-file.workspace = true
 parking_lot.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-snafu.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-block2.workspace = true
-dispatch2.workspace = true
-libc.workspace = true
-objc2.workspace = true
-objc2-app-kit.workspace = true
-objc2-application-services.workspace = true
-objc2-core-foundation.workspace = true
-objc2-core-graphics.workspace = true
-objc2-foundation.workspace = true
-objc2-io-kit.workspace = true
-objc2-service-management.workspace = true
+isthmus-macos-hid.workspace = true
+isthmus-macos-prefs.workspace = true
+isthmus-macos-session.workspace = true
+isthmus-macos-tap.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+isthmus-core = { workspace = true, features = ["test-support"] }

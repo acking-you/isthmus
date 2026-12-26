@@ -2,7 +2,7 @@ import 'package:flutter/services.dart'
     show LogicalKeyboardKey, PhysicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/src/ffi/models.dart';
-import 'package:isthmus_ui/src/pages/keyboard_page.dart' show modeFromKey;
+import 'package:isthmus_ui/src/pages/keyboard/identify_mode_dialog.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/widgets/keycap.dart';
 import 'package:material_ui/material_ui.dart';

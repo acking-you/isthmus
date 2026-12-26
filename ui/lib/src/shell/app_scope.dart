@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:isthmus_ui/src/common/l10n_extension.dart';
-import 'package:isthmus_ui/src/shell/app_prefs.dart';
+import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/state/app_store.dart';
 import 'package:isthmus_ui/src/theme/app_icons.dart';
 import 'package:isthmus_ui/src/updates/update_controller.dart';
@@ -19,12 +19,14 @@ enum AppPage {
   keyboard,
   mouse,
   devices,
+  translate,
   settings;
 
   /// The pages this system shows: the keyboard and mouse are a Mac's, so a
-  /// PC has file sharing and the settings alone.
-  static List<AppPage> get available =>
-      hasInputPages ? values : const [AppPage.devices, AppPage.settings];
+  /// PC has file sharing, the translator and the settings alone.
+  static List<AppPage> get available => hasInputPages
+      ? values
+      : const [AppPage.devices, AppPage.translate, AppPage.settings];
 
   /// Where the window opens.
   static AppPage get home => hasInputPages ? AppPage.overview : AppPage.devices;
@@ -34,6 +36,7 @@ enum AppPage {
     AppPage.keyboard => AppIcons.keyboard,
     AppPage.mouse => AppIcons.mouse,
     AppPage.devices => AppIcons.devices,
+    AppPage.translate => AppIcons.translate,
     AppPage.settings => AppIcons.settings,
   };
 
@@ -45,6 +48,7 @@ enum AppPage {
       AppPage.keyboard => l10n.navKeyboard,
       AppPage.mouse => l10n.navMouse,
       AppPage.devices => l10n.navDevices,
+      AppPage.translate => l10n.navTranslate,
       AppPage.settings => l10n.navSettings,
     };
   }

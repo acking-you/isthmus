@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use isthmus_core::Causes;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::watch;
 use tracing::{debug, info};
@@ -213,26 +214,13 @@ pub(super) async fn run(
     core.finish_transfer(&id, outcome, None);
 }
 
-/// The system's whole account of a connection failure: the wire's sentence
-/// and every cause below it ("the connection failed: Connection reset by
-/// peer").
-fn detail(error: &WireError) -> String {
-    let mut text = error.to_string();
-    let mut source = std::error::Error::source(error);
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
-}
-
 /// Where to try after `problem`: a path that went quiet comes last; one that
 /// broke outright gets no such doubt.
 fn paths_after(problem: &Problem) -> Paths {
     match (problem.reason, problem.path) {
         (RetryReason::Stalled, Some(kind)) => Paths::AvoidFirst(kind),
-        _ => Paths::Any,
+        (RetryReason::Stalled, None)
+        | (RetryReason::Lost | RetryReason::Unreachable | RetryReason::Busy, _) => Paths::Any,
     }
 }
 
@@ -271,7 +259,7 @@ async fn attempt_once(
         OpenError::Handshake(error) | OpenError::Lost(error) => {
             debug!(%error, "the transfer connection failed");
             Stop::Retry(Problem {
-                detail: Some(detail(&error)),
+                detail: Some(Causes(&error).to_string()),
                 ..Problem::new(RetryReason::Lost)
             })
         }
@@ -291,7 +279,7 @@ async fn attempt_once(
             detail,
         })
     };
-    let lost = |error: WireError| at(RetryReason::Lost, Some(detail(&error)));
+    let lost = |error: WireError| at(RetryReason::Lost, Some(Causes(&error).to_string()));
     let stalled = |limit: Duration| {
         at(
             RetryReason::Stalled,

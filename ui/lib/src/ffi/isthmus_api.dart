@@ -16,6 +16,7 @@ abstract final class ErrorCode {
   static const io = 'IO';
   static const busy = 'BUSY';
   static const unavailable = 'UNAVAILABLE';
+  static const notConfigured = 'NOT_CONFIGURED';
   static const internal = 'INTERNAL';
 
   static const _known = {
@@ -27,6 +28,7 @@ abstract final class ErrorCode {
     io,
     busy,
     unavailable,
+    notConfigured,
     internal,
   };
 
@@ -159,6 +161,45 @@ abstract interface class IsthmusApiClient {
 
   /// `awake_set`: turns keeping the computer awake on or off.
   Future<AwakeStatus> setAwake(bool enabled);
+
+  /// `translate_status`: the translator's choices, and what it found to
+  /// translate with.
+  Future<TranslateStatus> translateStatus();
+
+  /// `translate_settings_set`.
+  Future<TranslateStatus> translateSave(TranslateSettings settings);
+
+  /// `translate_key_set`: saves the key of the user's own service in the
+  /// system's vault, or with null forgets it.
+  Future<TranslateStatus> translateSetKey(String? key);
+
+  /// `translate_prepare`: the request that translates [text], into [target]
+  /// when the user picked one for it alone. Without a text, the request
+  /// that tests the service. Fails with [ErrorCode.notConfigured] when no
+  /// service is set up.
+  Future<Translation> translatePrepare({String? text, Language? target});
+
+  /// `translate_liftgate_start`: runs `lg up` and waits for the gateway.
+  Future<void> translateStartLiftgate();
+
+  /// `translate_apps`: the apps running now, which could keep the shortcut.
+  Future<List<TranslateApp>> translateApps();
+
+  /// `translate_copy`: the selection of the app in front, copied with its
+  /// own copy keys; the clipboard is put back.
+  Future<TakenText> translateCopy();
+
+  /// `translate_clipboard`: the clipboard's text. With [ask], macOS may ask
+  /// the user first.
+  Future<TakenText> translateClipboard({bool ask = false});
+
+  /// `translate_own_copy`: the user is about to copy from Isthmus, so the
+  /// next copy is not a late answer to [translateCopy].
+  Future<void> translateOwnCopy();
+
+  /// `translate_paste`: pastes [text] over the selection of the app in
+  /// front and puts the clipboard back. False when it could not.
+  Future<bool> translatePaste(String text);
 
   /// `update_verify`: whether [signature] is [publicKey]'s Ed25519
   /// signature over exactly [message]. Needs no running service.
@@ -349,6 +390,64 @@ class IsthmusApi implements IsthmusApiClient {
   Future<AwakeStatus> setAwake(bool enabled) async => AwakeStatus.fromJson(
     _object(await _call('awake_set', {'enabled': enabled})),
   );
+
+  @override
+  Future<TranslateStatus> translateStatus() async =>
+      TranslateStatus.fromJson(_object(await _call('translate_status')));
+
+  @override
+  Future<TranslateStatus> translateSave(TranslateSettings settings) async =>
+      TranslateStatus.fromJson(
+        _object(
+          await _call('translate_settings_set', {'settings': settings.json}),
+        ),
+      );
+
+  @override
+  Future<TranslateStatus> translateSetKey(String? key) async =>
+      TranslateStatus.fromJson(
+        _object(await _call('translate_key_set', {'key': key})),
+      );
+
+  @override
+  Future<Translation> translatePrepare({
+    String? text,
+    Language? target,
+  }) async => Translation.fromJson(
+    _object(
+      await _call('translate_prepare', {
+        'text': ?text,
+        'target': ?target?.name,
+      }),
+    ),
+  );
+
+  @override
+  Future<void> translateStartLiftgate() => _call('translate_liftgate_start');
+
+  @override
+  Future<List<TranslateApp>> translateApps() async => [
+    for (final app in _objects(await _call('translate_apps')))
+      if ((app['id'], app['name']) case (final String id, final String name))
+        (id: id, name: name),
+  ];
+
+  @override
+  Future<TakenText> translateCopy() async =>
+      TakenText.fromJson(_object(await _call('translate_copy')));
+
+  @override
+  Future<TakenText> translateClipboard({bool ask = false}) async =>
+      TakenText.fromJson(
+        _object(await _call('translate_clipboard', {'ask': ask})),
+      );
+
+  @override
+  Future<void> translateOwnCopy() => _call('translate_own_copy');
+
+  @override
+  Future<bool> translatePaste(String text) async =>
+      _object(await _call('translate_paste', {'text': text}))['pasted'] == true;
 
   @override
   Future<bool> verifySignature({

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "drop_corner.h"
+#include "translator.h"
 #include "tray_icon.h"
 #include "win32_window.h"
 
@@ -43,6 +44,7 @@ class FlutterWindow : public Win32Window {
   DropCorner drop_corner_;
   std::unique_ptr<Channel> notifier_channel_;
   TrayIcon tray_;
+  std::unique_ptr<Translator> translator_;
   const UINT taskbar_created_ = ::RegisterWindowMessageW(L"TaskbarCreated");
 
   void Open(bool user_requested);

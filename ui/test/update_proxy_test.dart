@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:isthmus_ui/src/shell/app_prefs.dart';
+import 'package:isthmus_ui/src/state/app_prefs.dart';
 import 'package:isthmus_ui/src/updates/release.dart';
-import 'package:isthmus_ui/src/updates/update_proxy.dart';
+import 'package:isthmus_ui/src/common/update_proxy.dart';
 import 'package:isthmus_ui/src/updates/update_source.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

@@ -11,6 +11,9 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "local_files.cpp"
   "main.cpp"
+  "translator.cpp"
+  "translator_popup.cpp"
+  "translator_selection.cpp"
   "tray_icon.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -37,7 +40,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 set(DROP_LIBRARIES ole32 shell32 shcore shlwapi windowscodecs uuid)
-target_link_libraries(${BINARY_NAME} PRIVATE dwmapi ${DROP_LIBRARIES})
+target_link_libraries(${BINARY_NAME} PRIVATE dwmapi oleaut32 uiautomationcore ${DROP_LIBRARIES})
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

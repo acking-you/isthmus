@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
 import 'package:isthmus_ui/src/state/app_store.dart';
+import 'package:isthmus_ui/src/state/store_action.dart';
 
 import 'fake_isthmus_api.dart';
 

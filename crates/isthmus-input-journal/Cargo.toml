@@ -1,0 +1,22 @@
+[package]
+name = "isthmus-input-journal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "The journal of system changes: what was there before, and what may be put back"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-state-file.workspace = true
+serde.workspace = true
+snafu.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+isthmus-core = { workspace = true, features = ["test-support"] }

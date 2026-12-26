@@ -1,10 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:isthmus_ui/src/shell/app_scope.dart';
 import 'package:isthmus_ui/src/shell/navigation.dart';
 import 'package:isthmus_ui/src/shell/window_chrome.dart';
+import 'package:isthmus_ui/src/theme/app_backdrop.dart';
 import 'package:isthmus_ui/src/theme/app_theme.dart';
-import 'package:isthmus_ui/src/theme/glass.dart';
+import 'package:isthmus_ui/src/theme/content_sheet.dart';
+import 'package:isthmus_ui/src/theme/entrance_motion.dart';
 import 'package:isthmus_ui/src/theme/metrics.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The app's frame, in the layers of POCOX's design: the rail sits straight
 /// on the lit backdrop and the page on a rounded sheet beside it. The window

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:isthmus_ui/src/ffi/isthmus_api.dart';
-import 'package:isthmus_ui/src/state/app_store.dart' show StoreAction;
+import 'package:isthmus_ui/src/state/store_action.dart';
 
 /// File sharing as the Devices page and the app see it: Rust's snapshot,
 /// the files waiting to be sent, and the calls that change either.

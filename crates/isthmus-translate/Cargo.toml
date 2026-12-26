@@ -1,0 +1,31 @@
+[package]
+name = "isthmus-translate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "The translator: which way a text goes, which service it goes to, and the request it is sent as"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-core.workspace = true
+isthmus-key-vault.workspace = true
+isthmus-keystroke.workspace = true
+isthmus-language.workspace = true
+isthmus-liftgate.workspace = true
+isthmus-responses.workspace = true
+isthmus-state-file.workspace = true
+isthmus-translate-apps.workspace = true
+isthmus-translate-settings.workspace = true
+isthmus-translate-shortcut.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+snafu.workspace = true
+
+[dev-dependencies]
+isthmus-core = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true

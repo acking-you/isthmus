@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isthmus_ui/l10n/app_localizations.dart';
-import 'package:isthmus_ui/src/common/tray/tray_transfer.dart';
+import 'package:isthmus_ui/src/desktop/tray/tray_transfer.dart';
 import 'package:isthmus_ui/src/ffi/models.dart';
 
 import 'fake_isthmus_api.dart';

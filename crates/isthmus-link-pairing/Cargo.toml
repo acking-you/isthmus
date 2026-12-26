@@ -1,0 +1,20 @@
+[package]
+name = "isthmus-link-pairing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "The cryptography of pairing two Isthmus devices: comparison codes from committed nonces, and SPAKE2 on a typed code"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+getrandom = { workspace = true, features = ["std"] }
+hmac.workspace = true
+isthmus-link-protocol.workspace = true
+sha2.workspace = true
+snafu.workspace = true
+spake2 = { workspace = true, features = ["std"] }

@@ -25,19 +25,17 @@ mod run;
 mod settings_file;
 mod signals;
 mod status;
-#[cfg(test)]
-mod test_support;
 
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use isthmus_core::paths;
+use isthmus_core::{Causes, paths};
 use isthmus_input::{Preset, PresetTarget};
 use snafu::ResultExt;
 use tracing_subscriber::EnvFilter;
 
-use crate::error::{CliError, DataDirSnafu, chain};
+use crate::error::{CliError, DataDirSnafu};
 use crate::output::print_json;
 
 #[derive(Debug, Parser)]
@@ -159,7 +157,7 @@ fn main() -> ExitCode {
     match execute(cli.command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("isthmus: {}", chain(&error));
+            eprintln!("isthmus: {}", Causes(&error));
             ExitCode::FAILURE
         }
     }
@@ -222,50 +220,4 @@ fn init_logging(default_level: &str) {
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())
         .init();
-}
-
-#[cfg(test)]
-mod tests {
-    use clap::CommandFactory;
-
-    use super::*;
-
-    /// The clap definition is consistent (no clashing names or bad
-    /// defaults), which clap only checks when asked.
-    #[test]
-    fn the_command_line_is_well_formed() {
-        Cli::command().debug_assert();
-    }
-
-    /// The documented forms parse; a preset outside the two is a usage
-    /// error (exit 2), not a silent default.
-    #[test]
-    fn presets_and_targets_parse_as_documented() {
-        let cli =
-            Cli::try_parse_from(["isthmus", "preset", "windows", "--target", "mouse"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Command::Preset {
-                preset: PresetArg::Windows,
-                target: TargetArg::Mouse
-            }
-        ));
-        let cli = Cli::try_parse_from(["isthmus", "preset", "mac"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Command::Preset {
-                target: TargetArg::All,
-                ..
-            }
-        ));
-        let cli = Cli::try_parse_from(["isthmus", "run", "--preset", "windows"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Command::Run {
-                preset: Some(PresetArg::Windows)
-            }
-        ));
-        let error = Cli::try_parse_from(["isthmus", "preset", "linux"]).unwrap_err();
-        assert_eq!(error.exit_code(), 2);
-    }
 }

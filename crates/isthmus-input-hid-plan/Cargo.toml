@@ -1,0 +1,24 @@
+[package]
+name = "isthmus-input-hid-plan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "What each HID service should carry, the writes and restores that get it there, and the journal kept in step"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+isthmus-input-device.workspace = true
+isthmus-input-hidmap.workspace = true
+isthmus-input-journal.workspace = true
+isthmus-input-pointer.workspace = true
+isthmus-input-settings.workspace = true
+isthmus-input-status.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+isthmus-input-keys.workspace = true

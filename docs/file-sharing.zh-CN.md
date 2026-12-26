@@ -78,7 +78,7 @@ Isthmus 监听 TCP 47821 端口（被占用时改用任意空闲端口），并�
 - 已配对设备发送文件无需确认；没有逐次的接收确认。
 - 剪贴板只共享文本，不含图片和文件（文件请用「发送」）。
 - 传输中每一帧都经过认证，但没有整个文件的哈希。发送过程中长度发生变化的文件会让传输失败。
-- Windows 版只有「设备」和「设置」两个页面：键盘鼠标习惯是 Mac 上的功能。
+- Windows 版没有「概览」「键盘」「鼠标」页面：键盘鼠标习惯是 Mac 上的功能。
 
 ## 在一台电脑上试用
 
@@ -92,7 +92,7 @@ cargo run -p isthmus-link --example peer -- "Test peer"
 
 ## 协议
 
-面向贡献者；以 `crates/isthmus-link/src/wire.rs` 为准。
+面向贡献者；以 `crates/isthmus-link-protocol` 和 `crates/isthmus-link-wire` 为准。
 
 - 连接以 8 字节前导 `ISTHMUS\x01` 开始（它同时是 Noise prologue），接着是按长度前缀分帧的 Noise XX 握手。
 - 之后每一帧都是一个大端 `u16` 长度加一条 Noise 传输消息，其明文是一个类型字节（1 为 JSON 消息，2 为文件数据）加内容。超过一帧的值（传输清单）以 `blob` 消息加数据帧发送。
