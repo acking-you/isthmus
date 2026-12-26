@@ -14,49 +14,9 @@ isthmus/
 ├── README.md, README.zh-CN.md
 ├── CHANGELOG.md
 ├── Makefile                   # build the FFI library, the app and the CLI
-├── crates/
-│   ├── isthmus-core/          # data directory, atomic state files, instance lock, boot session
-│   ├── isthmus-input/         # keyboard and mouse habits
-│   │   └── src/
-│   │       ├── keys.rs        # keycodes, flag bits, HID usages
-│   │       ├── settings.rs    # the settings file, presets, normalization
-│   │       ├── context.rs     # app classes and traits, built-in bundle lists
-│   │       ├── device.rs      # HID services → devices, stable ids, layout detection
-│   │       ├── hidmap.rs      # UserKeyMapping per layout and profile, side-bit decoding
-│   │       ├── pointer.rs     # Windows pointer speed → HID gain
-│   │       ├── journal.rs     # the journal of system changes and recovery decisions
-│   │       ├── engine/        # the event tap's decisions: keyboard, rules, mouse
-│   │       ├── status.rs      # what the UI shows
-│   │       ├── error.rs       # what the service reports failing
-│   │       ├── service.rs     # InputService: settings in, system changes out
-│   │       └── platform/macos # event tap, HID event system, front app, permissions, login item
-│   ├── isthmus-link/          # other computers: discovery, pairing, file sharing
-│   │   ├── src/
-│   │   │   ├── identity.rs    # the Noise static key and the device id derived from it
-│   │   │   ├── store.rs       # link.json and peers.json
-│   │   │   ├── path.rs        # interfaces, direct cable vs LAN, candidate ranking
-│   │   │   ├── wire.rs        # preamble, Noise XX handshake, frames, messages
-│   │   │   ├── pairing.rs     # six-digit codes, SPAKE2, key confirmation
-│   │   │   ├── files.rs       # collecting a send, safe names on receive
-│   │   │   ├── discovery.rs   # mDNS announce and browse
-│   │   │   ├── status.rs      # what the Devices page shows
-│   │   │   ├── service/       # LinkService: connect race, sessions, pair, send, receive
-│   │   │   └── platform/      # computer name, Downloads, reveal, socket pinning (macOS, Windows)
-│   │   └── examples/peer.rs   # a second device in a terminal
-│   ├── isthmus-awake/         # keeping the computer awake while the screen sleeps (awake.json, one power request)
-│   ├── isthmus-clipboard/     # the system clipboard: a change-counter watcher, reading and writing text, lending it for a copy or a paste
-│   ├── isthmus-translate/     # the translator
-│   │   └── src/
-│   │       ├── language.rs    # reading a text's language offline, choosing the direction
-│   │       ├── settings.rs    # translate.json
-│   │       ├── shortcut.rs    # the shortcut's key by place, for both systems
-│   │       ├── liftgate.rs    # finding the lg gateway and starting it
-│   │       ├── request.rs     # addresses, the key's type, one Responses API request
-│   │       ├── service.rs     # TranslateService: the choices, the key, a text turned into a request
-│   │       └── platform/      # the key vault, pressing copy and paste, running apps (macOS, Windows)
-│   └── isthmus-cli/           # the `isthmus` command: devices, status, settings, preset, run, restore, inspect
+├── crates/                    # the Rust workspace, one job per crate (listed below)
 ├── ui/                        # the Flutter app
-│   ├── native/isthmus_ffi/    # the C ABI the app calls
+│   ├── native/isthmus_ffi/    # the C ABI the app calls, and nothing else
 │   ├── macos/                 # the Runner: menu-bar agent, quit hook, single instance
 │   └── windows/               # the Windows runner: Isthmus.exe beside isthmus_ffi.dll; packaging/ for the installer
 ├── docs/                      # these pages; docs/README.md indexes them
@@ -65,23 +25,119 @@ isthmus/
     └── release/               # the DMG, the update manifest and its key (docs/updates.md)
 ```
 
+### Crates
+
+Each crate has one job, and its `lib.rs` says what it decides and what it
+leaves to others. A family's root crate (`isthmus-input`, `isthmus-link`,
+`isthmus-translate`, `isthmus-clipboard`) owns the state and the threads and
+re-exports the parts under it, so callers above need only the root.
+
+**Shared**
+
+| Crate | Job |
+| --- | --- |
+| `isthmus-core` | the data directory, atomic file replacement, the instance lock, the boot session, an error printed with its causes |
+| `isthmus-state-file` | reading and replacing one JSON state file |
+
+**Keyboard and mouse**
+
+| Crate | Job |
+| --- | --- |
+| `isthmus-input-keys` | Mac keycodes, modifier flags and HID usages |
+| `isthmus-input-settings` | `settings.json`, the presets, normalization |
+| `isthmus-input-apps` | the class and traits of the app in front, the built-in lists |
+| `isthmus-input-device` | HID services grouped into devices, stable ids, layout detection |
+| `isthmus-input-hidmap` | `UserKeyMapping` per layout and profile, side-bit decoding |
+| `isthmus-input-pointer` | Windows pointer speed as a HID gain |
+| `isthmus-input-journal` | `journal.json`, recording a change before it is made, deciding what may be put back |
+| `isthmus-input-engine` | the event tap's decisions for keys, wheel and buttons, and the snapshot they read |
+| `isthmus-input-hid-plan` | which HID properties to write, restore or leave, in which order |
+| `isthmus-input-status` | what the UI shows and what the service reports failing |
+| `isthmus-macos-hid` | the HID event-system thread, which carries the plan out |
+| `isthmus-macos-tap` | the event-tap thread, posted events and slow actions |
+| `isthmus-macos-session` | permissions, the app in front, sleep and user switches, Secure Input, the login item |
+| `isthmus-macos-prefs` | the system's hotkeys, input sources and display scale |
+| `isthmus-input` | `InputService`: settings in, system changes out |
+
+**Other computers**
+
+| Crate | Job |
+| --- | --- |
+| `isthmus-link-protocol` | the messages, their limits and the protocol version, as plain data |
+| `isthmus-link-identity` | the Noise static key and the device id derived from it |
+| `isthmus-link-wire` | the preamble, the Noise XX handshake and encrypted frames |
+| `isthmus-link-pairing` | codes and nonces, SPAKE2 and key confirmation |
+| `isthmus-link-path` | direct cable or LAN, and the order to try addresses in |
+| `isthmus-link-platform` | the interfaces, socket pinning, the computer's name, Downloads, showing a file |
+| `isthmus-link-store` | `link.json` and `peers.json` |
+| `isthmus-link-files` | collecting a send, safe names, staging and placing what arrives |
+| `isthmus-link-discovery` | announcing and browsing with mDNS |
+| `isthmus-link` | `LinkService`: the connect race, sessions, pairings and transfers |
+
+**Clipboard and translator**
+
+| Crate | Job |
+| --- | --- |
+| `isthmus-pasteboard` | reading and writing the system clipboard, and what may be read |
+| `isthmus-clipboard` | the change-counter watcher, and lending the clipboard for a copy or a paste |
+| `isthmus-language` | reading a text's language offline and choosing the direction |
+| `isthmus-responses` | addresses, the API key's type and one Responses API request |
+| `isthmus-liftgate` | finding the `lg` gateway and starting it |
+| `isthmus-key-vault` | the API key in the Keychain or the Credential Manager |
+| `isthmus-keystroke` | pressing copy and paste |
+| `isthmus-translate-shortcut` | the shortcut's key by place, for both systems |
+| `isthmus-translate-settings` | `translate.json` |
+| `isthmus-translate-apps` | running apps that could keep the shortcut |
+| `isthmus-translate` | `TranslateService`: the choices, the key, a text turned into a request |
+
+**The app and the command**
+
+| Crate | Job |
+| --- | --- |
+| `isthmus-awake` | keeping the computer awake while the screen sleeps: `awake.json`, one power request |
+| `isthmus-update-signature` | the Ed25519 check of a release's manifest |
+| `isthmus-app` | the services' life in one process, the JSON ops, error codes and sentences |
+| `isthmus-ffi` | in `ui/native`: the six C symbols, the handle, the port to Dart, logging |
+| `isthmus-cli` | the `isthmus` command: devices, status, settings, preset, run, restore, inspect |
+
 ### Dependencies
 
-Dependencies point one way:
+Dependencies point one way. The families know nothing of each other, and
+`isthmus-app` is where they meet: it joins the clipboard to file sharing and
+to the translator.
 
 ```text
-isthmus-cli ───► isthmus-input ─────┐
-                                    ├─► isthmus-core
-isthmus-ffi ─┬─► isthmus-input ─────┤
-             ├─► isthmus-link ──────┤
-             ├─► isthmus-awake ─────┤
-             ├─► isthmus-translate ─┘
-             └─► isthmus-clipboard   (the FFI joins it to the link and the translator)
+isthmus-ffi ─► isthmus-app ─┬─► isthmus-input ────► input-* ─► isthmus-state-file ─► isthmus-core
+                            │        └─ on a Mac ─► macos-*
+isthmus-cli ────────────────┼─► isthmus-input
+                            ├─► isthmus-link ─────► link-* ──► isthmus-state-file
+                            ├─► isthmus-translate ► language, responses, liftgate, key-vault, keystroke, translate-*
+                            ├─► isthmus-clipboard ► pasteboard
+                            ├─► isthmus-awake ────► isthmus-state-file
+                            └─► isthmus-update-signature
 ```
 
+Inside a family the same rule holds, from data to threads. The main edges:
+
+```text
+keys ─┬─► hidmap ─┬─► engine ───► macos-tap ─┐
+settings ─► apps ─┘                          ├─► isthmus-input
+device, journal, pointer ─► hid-plan ─► macos-hid ─┘
+
+protocol ─► identity ─┬─► wire, pairing, store, discovery ─┐
+        ├─► files ────┼────────────────────────────────────┼─► isthmus-link
+path ───┴─► platform ─┘                                    ┘
+```
+
+A `isthmus-macos-*` crate is empty on every other system. The rest builds
+and tests anywhere, so a rule about keys or HID properties is checked on
+Windows and Linux too. `isthmus-link-platform`, `isthmus-pasteboard`,
+`isthmus-key-vault`, `isthmus-keystroke`, `isthmus-translate-apps`,
+`isthmus-liftgate` and `isthmus-awake` hold the calls that both desktops need.
+
 Later features (display alignment, keyboard and mouse across devices)
-become sibling crates on top of `isthmus-core`, and further `op`s of the
-same FFI export ([roadmap.md](roadmap.md)).
+become families of their own on top of `isthmus-core`, and further `op`s of
+the same FFI export ([roadmap.md](roadmap.md)).
 
 ## Compatibility contracts
 
@@ -121,7 +177,7 @@ same FFI export ([roadmap.md](roadmap.md)).
   `isthmus_shutdown` is reserved for the Swift quit hook.
 - Peers on different versions must interoperate. Accept unknown fields,
   messages and enum values with an inert fallback. Bump the preamble version
-  in `isthmus-link/src/wire.rs` for incompatible changes. Report unreadable
+  in `isthmus-link-wire` for incompatible changes. Report unreadable
   `peers.json` or `link-identity.json` and never silently regenerate keys.
 - Check every offered path with `files::safe_relative`. Stage the complete
   transfer before making it visible. Send clipboard text only between
@@ -239,10 +295,10 @@ client interface, its implementation and the test fake.
 | `update_verify` | `message`, `signature`, `publicKey` (base64) | `{"valid": bool}` (Ed25519, strict; needs no running service) |
 
 The JSON shapes are the serde forms of the Rust types in
-[`settings.rs`](../crates/isthmus-input/src/settings.rs),
-[`status.rs`](../crates/isthmus-input/src/status.rs),
-[`context.rs`](../crates/isthmus-input/src/context.rs) and
-[`device.rs`](../crates/isthmus-input/src/device.rs) and
+[`isthmus-input-settings`](../crates/isthmus-input-settings/src/lib.rs),
+[`isthmus-input-status`](../crates/isthmus-input-status/src/lib.rs),
+[`isthmus-input-apps`](../crates/isthmus-input-apps/src/lib.rs),
+[`isthmus-input-device`](../crates/isthmus-input-device/src/lib.rs) and
 [`isthmus-link/src/status.rs`](../crates/isthmus-link/src/status.rs), and of
 [`isthmus-translate/src/service.rs`](../crates/isthmus-translate/src/service.rs),
 all camelCase. File sharing, keep-awake and the translator start with the
@@ -257,15 +313,10 @@ reached), `NOT_CONFIGURED` (no translation service is set up), `INTERNAL`. Dart 
 
 ## The app
 
-`ui/lib/src`: `ffi/` (raw symbols and loader, the isolate service, the typed
-API and its models), `state/` (`AppStore`, one `ChangeNotifier` every page
-reads), `shell/` (navigation rail, page frame, window chrome), `pages/`
-(overview, keyboard, mouse, devices, translate, settings), `theme/` (colours, type,
-metrics, motion, `AppIcons`), `widgets/`, `common/` (l10n, tray, window
-and screen-corner drops), `updates/` (the update check, its dialog
-and each platform's installer: [updates.md](updates.md)), `translate/` (the
-popup, an app of its own in a second Flutter engine, and the request on the
-wire: [translator.md](translator.md)).
+The Dart code in `ui/lib/src` is in one-way [layers](../ui/README.md#the-layers). One store
+(`AppStore`) feeds every page. The popup is an app of its own in a second
+Flutter engine ([translator.md](translator.md)), and `updates/` holds the
+update check and each platform's installer ([updates.md](updates.md)).
 `state/link_store.dart` holds file sharing's snapshot and the files waiting
 to be sent. The Runner (`ui/macos/Runner`)
 makes the app a menu-bar agent (`LSUIElement`), keeps a single instance,

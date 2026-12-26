@@ -2,7 +2,7 @@
 //! keeps the cause as its source; `main` prints the whole chain as
 //! `isthmus: <step>: <cause>: …` and exits with 1.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use snafu::Snafu;
 
@@ -66,4 +66,19 @@ pub(crate) enum CliError {
 
     #[snafu(display("`isthmus run` must start on the main thread"))]
     NotMainThread,
+}
+
+impl CliError {
+    /// A failure of the settings file at `path`, by the step that failed:
+    /// what to do about it differs between them.
+    pub(crate) fn from_settings_file(path: &Path, error: isthmus_state_file::Error) -> Self {
+        use isthmus_state_file::Error;
+        let path = path.to_owned();
+        match error {
+            Error::Read { source, .. } => CliError::ReadSettings { path, source },
+            Error::Parse { source, .. } => CliError::ParseSettings { path, source },
+            Error::Encode { source, .. } => CliError::EncodeSettings { source },
+            Error::Write { source } => CliError::SaveSettings { path, source },
+        }
+    }
 }

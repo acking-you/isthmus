@@ -6,9 +6,9 @@ Isthmus 让 Mac 的键盘和鼠标按 Windows 教会你双手的方式工作。�
 
 | 层 | 改变什么 | 在哪里 | 需要什么 |
 | --- | --- | --- | --- |
-| **HID 键位映射** | 每个物理键是哪个修饰键，按键盘 | 键盘 HID 服务上的 `UserKeyMapping`（[`hidmap.rs`](../crates/isthmus-input/src/hidmap.rs)） | 无；Windows 配置要求键盘 tap 在运行 |
-| **事件 tap** | 单个按键表达不了的快捷键、滚轮和侧键 | 一个主动的 `kCGHIDEventTap`，跑在自己的线程上（[`engine/`](../crates/isthmus-input/src/engine)） | 辅助功能 |
-| **指针属性** | 指针速度和加速，按鼠标 | HID 事件系统属性（[`pointer.rs`](../crates/isthmus-input/src/pointer.rs)） | 无 |
+| **HID 键位映射** | 每个物理键是哪个修饰键，按键盘 | 键盘 HID 服务上的 `UserKeyMapping`（[`isthmus-input-hidmap`](../crates/isthmus-input-hidmap/src/lib.rs)） | 无；Windows 配置要求键盘 tap 在运行 |
+| **事件 tap** | 单个按键表达不了的快捷键、滚轮和侧键 | 一个主动的 `kCGHIDEventTap`，跑在自己的线程上（[`isthmus-input-engine`](../crates/isthmus-input-engine/src)） | 辅助功能 |
+| **指针属性** | 指针速度和加速，按鼠标 | HID 事件系统属性（[`isthmus-input-pointer`](../crates/isthmus-input-pointer/src/lib.rs)） | 无 |
 
 Ctrl 充当 Command 由 HID 映射完成，而不是 tap：映射后的键对每个应用都是真正的 Command，包括密码框，而 macOS 的安全事件输入（Secure Event Input）会挡住所有事件 tap。tap 再转换例外情况（Home/End、Ctrl+方向键、Alt+Tab、Win+D……），并守住那些不能变成 Command 组合的 Ctrl 组合（Ctrl+Q、Ctrl+Tab……）。
 
@@ -49,7 +49,7 @@ Ctrl 充当 Command 由 HID 映射完成，而不是 tap：映射后的键对每
 
 ### 应用类别
 
-| 类别 | 哪些应用（内置列表见 [`context.rs`](../crates/isthmus-input/src/context.rs)） | Ctrl | 快捷键组 |
+| 类别 | 哪些应用（内置列表见 [`isthmus-input-apps`](../crates/isthmus-input-apps/src/lib.rs)） | Ctrl | 快捷键组 |
 | --- | --- | --- | --- |
 | Standard（标准） | 其余所有应用 | 充当 Command | 全部 |
 | Terminal（终端） | Terminal、iTerm2、Warp、Ghostty、kitty、WezTerm、Alacritty、Hyper、Tabby…… | 仍是 Ctrl（Ctrl+C 中断） | 窗口、开始菜单、系统、输入法、终端 |
@@ -60,7 +60,7 @@ Ctrl 充当 Command 由 HID 映射完成，而不是 tap：映射后的键对每
 
 ### 快捷键表
 
-表中的「Ctrl」「Win」「Alt」指 Windows 的键，按当前配置从左右标志位解码得到（[`hidmap::decode`](../crates/isthmus-input/src/hidmap.rs)）。带有来自 Mac 风格键盘的修饰键的事件从不转换。从上到下，第一条匹配的规则生效。每次改写都保留事件中修饰键以外的标志位；改了键码的，作为一个新的按键事件发出；一个键的自动重复和抬起，得到它按下时得到的那种转换。
+表中的「Ctrl」「Win」「Alt」指 Windows 的键，按当前配置从左右标志位解码得到（[`hidmap::decode`](../crates/isthmus-input-hidmap/src/lib.rs)）。带有来自 Mac 风格键盘的修饰键的事件从不转换。从上到下，第一条匹配的规则生效。每次改写都保留事件中修饰键以外的标志位；改了键码的，作为一个新的按键事件发出；一个键的自动重复和抬起，得到它按下时得到的那种转换。
 
 **守卫**（在标准应用里始终开启；Ctrl 是以 Command 到达的，这些规则让它不当作 Command）：
 
@@ -192,7 +192,7 @@ Windows 指针的增益会除以主显示器每个点对应的面板像素数，
 
 ## 设置与一键切换
 
-Isthmus 做什么，都设在一个文件里：`~/Library/Application Support/Isthmus/settings.json`（[`settings.rs`](../crates/isthmus-input/src/settings.rs)）：
+Isthmus 做什么，都设在一个文件里：`~/Library/Application Support/Isthmus/settings.json`（[`isthmus-input-settings`](../crates/isthmus-input-settings/src/lib.rs)）：
 
 | 部分 | 内容 |
 | --- | --- |
@@ -200,7 +200,7 @@ Isthmus 做什么，都设在一个文件里：`~/Library/Application Support/Is
 | **键盘** | 自己的开关；没有单独条目的键盘用的风格；每个键盘的风格、布局（自动、Mac 或 PC）和功能键（标准，或按系统设置）；八个快捷键组；单按 Shift 是否切换输入法；用户自己的应用规则 |
 | **鼠标** | 自己的开关；没有单独条目的鼠标用的配置；每只鼠标自己的配置：鼠标表里的各项设置，每格 1–12 行，速度 1–20 |
 
-设备的条目在重新插拔、KVM 切换和重启后仍跟着它：它的 id 由传输方式、厂商、产品、种类和序列号组成，没有序列号时用 USB 端口（[`device.rs`](../crates/isthmus-input/src/device.rs)）。有单独条目的设备在断开时也会列出。
+设备的条目在重新插拔、KVM 切换和重启后仍跟着它：它的 id 由传输方式、厂商、产品、种类和序列号组成，没有序列号时用 USB 端口（[`isthmus-input-device`](../crates/isthmus-input-device/src/lib.rs)）。有单独条目的设备在断开时也会列出。
 
 预设是一组值，不是模式。每个预设都能一键作用于键盘、鼠标或两者：
 

@@ -92,7 +92,7 @@ cargo run -p isthmus-link --example peer -- "Test peer"
 
 ## 协议
 
-面向贡献者；以 `crates/isthmus-link/src/wire.rs` 为准。
+面向贡献者；以 `crates/isthmus-link-protocol` 和 `crates/isthmus-link-wire` 为准。
 
 - 连接以 8 字节前导 `ISTHMUS\x01` 开始（它同时是 Noise prologue），接着是按长度前缀分帧的 Noise XX 握手。
 - 之后每一帧都是一个大端 `u16` 长度加一条 Noise 传输消息，其明文是一个类型字节（1 为 JSON 消息，2 为文件数据）加内容。超过一帧的值（传输清单）以 `blob` 消息加数据帧发送。

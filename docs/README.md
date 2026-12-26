@@ -25,7 +25,7 @@ has a Chinese translation that changes with it.
 
 | Page | Covers |
 | --- | --- |
-| [Architecture](architecture.md) | the code map: crates and modules, the layering, threads, the FFI and its ops, the app, the development loop |
+| [Architecture](architecture.md) | the code map: what each crate does and depends on, the compatibility contracts, threads, the FFI and its ops, the app, the development loop |
 | [Roadmap](roadmap.md) | what was planned and what is built: finding devices, pairing and file sharing (built), display alignment and keyboard and mouse across devices (planned) |
-| [Rust engineering guide](rust-engineering-guide.md) | crate boundaries, zero-cost abstractions, errors, async, persistence, the six [test categories](rust-engineering-guide.md#tests-and-lints) and lints |
+| [Rust engineering guide](rust-engineering-guide.md) | when and how to split a crate, zero-cost abstractions, errors, safety, async, persistence, the six [test categories](rust-engineering-guide.md#tests-and-lints) and lints |
 | [Contributor rules](../AGENTS.md) | [compatibility contracts](architecture.md#compatibility-contracts), [checks](architecture.md#development-workflow) and [releases](updates.md#making-a-release) |

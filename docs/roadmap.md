@@ -19,11 +19,11 @@ keeps; [architecture.md](architecture.md) maps the code they extend.
 
 ## How new features fit
 
-Each step is a sibling crate of `isthmus-input` on `isthmus-core`, with its
-own `platform/<os>/` and its own ops of the one FFI export,
-`isthmus_call_json`. Discovery, pairing and file sharing turned out to be
-one crate, `isthmus-link`: a transfer is a connection of the same protocol.
-The display crate's name is a placeholder.
+Each step is a family of crates beside `isthmus-input` on `isthmus-core`,
+[data at the bottom and one service on top](architecture.md#crates), with its
+own ops of the one FFI export, `isthmus_call_json`. Discovery, pairing and
+file sharing turned out to be one family, `isthmus-link`: a transfer is a
+connection of the same protocol. The display family's name is a placeholder.
 
 ```text
 isthmus-cli ─┐   ┌─► isthmus-input    built: keyboard and mouse ─────────────┐

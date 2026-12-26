@@ -25,8 +25,6 @@ mod run;
 mod settings_file;
 mod signals;
 mod status;
-#[cfg(test)]
-mod test_support;
 
 use std::io::IsTerminal;
 use std::process::ExitCode;

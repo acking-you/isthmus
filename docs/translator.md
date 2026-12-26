@@ -110,10 +110,10 @@ paste.
 
 | Part | Where |
 | --- | --- |
-| languages, settings, the key, finding Liftgate, the request | [`isthmus-translate`](../crates/isthmus-translate/src/lib.rs) |
+| languages, settings, the key, finding Liftgate, the request | [`isthmus-translate`](../crates/isthmus-translate/src/lib.rs), which joins [a crate for each](architecture.md#crates) |
 | borrowing the clipboard for a copy or a paste | [`isthmus-clipboard/src/borrow.rs`](../crates/isthmus-clipboard/src/borrow.rs) |
 | the shortcut, the selection and the popup's window | [`Translator.swift`](../ui/macos/Runner/Translator.swift), [`translator*.cpp`](../ui/windows/runner/translator.cpp) |
-| the request on the wire, the popup, the Translate page | [`ui/lib/src/translate`](../ui/lib/src/translate/popup_controller.dart), [`translate_page.dart`](../ui/lib/src/pages/translate_page.dart) |
+| the request on the wire, the popup, the Translate page | [`ui/lib/src/translate`](../ui/lib/src/translate/popup_controller.dart), [`pages/translate`](../ui/lib/src/pages/translate/translate_page.dart) |
 
 The popup is a second Flutter engine in the same process. It starts with the
 first translation and stays, so later ones open at once. The runners start

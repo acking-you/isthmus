@@ -14,14 +14,6 @@ edition = "2024"
 rust-version = "1.100.0"
 license = "MIT"
 
-# Thin LTO lets the compiler inline across crates. Every key and wheel event
-# runs through isthmus-macos-tap, isthmus-input-engine and the data crates
-# under them, and a function that is not generic is otherwise not inlined
-# across a crate boundary. Measure with
-# `cargo run --release -p isthmus-input-engine --example events`.
-[profile.release]
-lto = "thin"
-
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"

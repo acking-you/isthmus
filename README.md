@@ -238,13 +238,13 @@ All pages: [docs index](docs/README.md).
 
 ## Development
 
-`crates/` holds the Rust workspace (`isthmus-core` for the data directory,
-state files and the instance lock; `isthmus-input` for the keyboard and
-mouse service; `isthmus-link` for finding, pairing and sending files;
-`isthmus-translate` for the translator's languages, service and key;
-`isthmus-cli` for the `isthmus` command), `ui/` the Flutter app with its C
-ABI and its macOS and Windows runners, and `scripts/` the build steps. The
-rules a change must keep are in [AGENTS.md](AGENTS.md).
+`crates/` holds the Rust workspace, [one job per crate](docs/architecture.md#crates):
+`isthmus-input` and its parts for the keyboard and mouse, `isthmus-link` for
+finding, pairing and sending files, `isthmus-translate` for the translator,
+`isthmus-app` for what the app calls and `isthmus-cli` for the `isthmus`
+command. `ui/` is the Flutter app with its C ABI and its macOS and Windows
+runners, and `scripts/` the build steps. The rules a change must keep are in
+[AGENTS.md](AGENTS.md).
 
 ```bash
 make build-ui-macos-local   # Isthmus-local.app, with its own Accessibility grant

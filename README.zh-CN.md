@@ -128,7 +128,7 @@ make release-ui-windows         # 在 ui/dist 生成安装包和 zip（需要 In
 
 ## 开发
 
-`crates/` 是 Rust workspace（`isthmus-core` 负责数据目录、状态文件和单实例锁，`isthmus-input` 是键盘鼠标服务，`isthmus-link` 负责发现、配对和传文件，`isthmus-translate` 负责翻译的语言、服务和密钥，`isthmus-cli` 是 `isthmus` 命令），`ui/` 是 Flutter 应用及其 C ABI 和 macOS、Windows 两个 Runner，`scripts/` 是构建步骤。改动必须遵守的规则见 [AGENTS.md](AGENTS.md)。
+`crates/` 是 Rust workspace，[一个 crate 只做一件事](docs/architecture.md#crates)：`isthmus-input` 及其各部分负责键盘鼠标，`isthmus-link` 负责发现、配对和传文件，`isthmus-translate` 负责翻译，`isthmus-app` 是应用调用的部分，`isthmus-cli` 是 `isthmus` 命令。`ui/` 是 Flutter 应用及其 C ABI 和 macOS、Windows 两个 Runner，`scripts/` 是构建步骤。改动必须遵守的规则见 [AGENTS.md](AGENTS.md)。
 
 ```bash
 make build-ui-macos-local   # Isthmus-local.app，拥有独立的辅助功能授权

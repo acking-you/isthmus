@@ -10,7 +10,7 @@ their JSON and the error codes are in
 
 ## The layers
 
-Each folder imports only the ones above it in this list. Nothing imports
+Each folder imports only the ones above it in this list, and `l10n/`. Nothing imports
 `app.dart` but `main.dart`.
 
 ```text
@@ -20,13 +20,13 @@ lib/
 └── src/
     ├── theme/             # colours, type, radii, motion, glass, AppIcons (Lucide only)
     ├── ffi/               # loader, isolate service, typed client; models/ holds the JSON models by subject
-    ├── common/            # small values and helpers without widgets: l10n, locale, sizes, the update proxy
-    ├── widgets/           # surfaces, status chips, keycaps, setting rows, toasts, brand mark
-    ├── translate/         # the popup, the service's stream, the runner's channels (docs/translator.md)
+    ├── common/            # small values and helpers without widgets: l10n, locale, sizes, labels, the update proxy
+    ├── widgets/           # surfaces, status chips, keycaps, setting rows, device headers, toasts, brand mark
+    ├── translate/         # the popup's controller and channels, the service's stream; popup/ holds its widgets (docs/translator.md)
     ├── state/             # AppStore (reads, hints, serialized optimistic writes), LinkStore, TranslateStore, preferences
     ├── updates/           # the update check, its dialog, each platform's installer (docs/updates.md)
     ├── shell/             # rail, page frame, window chrome
-    ├── desktop/           # what the runners own: tray, drops on the window and the corner, file pickers, notices
+    ├── desktop/           # what the runners own: tray, drops on the window and the corner, file pickers, notices, the permission card
     ├── pages/             # one folder per page: the page and its cards
     └── app.dart           # the store, the tray, showing and hiding the window, quitting
 ```
@@ -47,7 +47,8 @@ How the code is laid out:
 - **Close your own enums.** Give a wire enum an `unknown` or inert case and
   switch over it without `default`, so a new value shows up in analysis.
 - **The runners stay thin.** Swift and C++ do what only the OS allows and
-  report it over a channel. Each channel has one file on each side.
+  report it over a channel, whose name and methods stand in one place on
+  each side.
 
 What the app must keep:
 

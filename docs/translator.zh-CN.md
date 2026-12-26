@@ -63,10 +63,10 @@ Liftgate 会把缓存命中低的请求内容存在它自己的目录里，翻�
 
 | 部分 | 位置 |
 | --- | --- |
-| 语言、设置、key、查找 Liftgate、请求内容 | [`isthmus-translate`](../crates/isthmus-translate/src/lib.rs) |
+| 语言、设置、key、查找 Liftgate、请求内容 | [`isthmus-translate`](../crates/isthmus-translate/src/lib.rs)，由它把[各自独立的 crate](architecture.md#crates) 合在一起 |
 | 借用剪贴板来复制或粘贴 | [`isthmus-clipboard/src/borrow.rs`](../crates/isthmus-clipboard/src/borrow.rs) |
 | 快捷键、选中的文字、弹窗的窗口 | [`Translator.swift`](../ui/macos/Runner/Translator.swift)、[`translator*.cpp`](../ui/windows/runner/translator.cpp) |
-| 收发请求、弹窗、「翻译」页 | [`ui/lib/src/translate`](../ui/lib/src/translate/popup_controller.dart)、[`translate_page.dart`](../ui/lib/src/pages/translate_page.dart) |
+| 收发请求、弹窗、「翻译」页 | [`ui/lib/src/translate`](../ui/lib/src/translate/popup_controller.dart)、[`pages/translate`](../ui/lib/src/pages/translate/translate_page.dart) |
 
 弹窗是同一个进程里的第二个 Flutter 引擎，第一次翻译时启动，之后一直留着，所以后面打开很快。Runner 用 `--translator-popup` 启动它。它不注册插件，也不接收变更提示，因为这两样都属于主窗口的引擎。语言和代理随每段文字一起传给它。
 

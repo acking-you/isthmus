@@ -33,7 +33,7 @@ that starts with a context (`macOS:`, `Windows:`) applies only there.
   share a type between two components, move it into a lower crate that both
   use. Break a would-be cycle with a trait in the lower crate that the
   composition root implements and passes in. Neither features nor platforms
-  know each other: `ui/native` joins the clipboard to the link and the
+  know each other: `isthmus-app` joins the clipboard to the link and the
   translator. Follow the [dependency map](architecture.md#dependencies).
 - **Layer each feature the same way.** Data and wire types sit at the bottom
   and take no async runtime, socket, file or OS dependency. Decisions stand
@@ -41,8 +41,9 @@ that starts with a context (`macOS:`, `Windows:`) applies only there.
   in adapter crates that only carry decisions out. One service crate owns
   the threads and state and joins the layers.
 - **Keep executables and the C ABI in leaf packages.** `isthmus-cli` owns the
-  command line, and `ui/native/isthmus_ffi` owns the exported symbols. Nothing
-  depends on either. A new binary is its own package.
+  command line, and `ui/native/isthmus_ffi` owns the exported symbols and
+  leaves every operation to `isthmus-app`. Nothing depends on either. A new
+  binary is its own package.
 - **Name the platform in the crate or the folder.** An adapter for one system
   is a crate that is empty elsewhere (`#![cfg(target_os = "macos")]`) and its
   dependents list it under `[target.'cfg(…)'.dependencies]`. A small adapter
@@ -91,10 +92,13 @@ that starts with a context (`macOS:`, `Windows:`) applies only there.
   `const _: () = assert!(A > B, "why");`.
 - **Keep the [tap budget](architecture.md#input-and-recovery).** A callback
   that passes an event through takes no lock beyond the snapshot's, allocates
-  nothing and calls no Objective-C. Release builds use thin LTO, so a crate
-  boundary costs nothing there. Measure before and after a change to the tap
-  or the engine with the `events` example of `isthmus-input-engine`, name the
-  machine, and publish only measured figures.
+  nothing and calls no Objective-C. A crate boundary stops the compiler from
+  inlining a function that is not generic, so mark the small accessors on the
+  path `#[inline]`. Measure before and after a change to the tap or the engine
+  with `cargo run --release -p isthmus-input-engine --example events`, name
+  the machine, and publish only measured figures. Tighten the profile (LTO,
+  codegen units) only when that shows a gain, because every release build
+  pays for it.
 
 ## Errors
 

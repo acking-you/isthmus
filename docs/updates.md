@@ -4,7 +4,7 @@ Isthmus updates itself from this repository's GitHub releases, after
 pb-mapper's updater. This page covers what the app does, why it can trust
 what it installs, how each platform puts the new version in place, and how
 a release is made. The code is in `ui/lib/src/updates/`,
-`ui/native/isthmus_ffi/src/update.rs`, `scripts/release/` and
+`crates/isthmus-update-signature`, `scripts/release/` and
 `.github/workflows/release.yml`.
 
 ## What the user sees

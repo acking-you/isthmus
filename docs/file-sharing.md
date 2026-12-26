@@ -211,7 +211,7 @@ it from Terminal or iTerm, which have their own Local Network permission.
 
 ## The protocol
 
-For contributors; `crates/isthmus-link/src/wire.rs` is the reference.
+For contributors; `crates/isthmus-link-protocol` and `crates/isthmus-link-wire` are the reference.
 
 - A connection opens with the 8-byte preamble `ISTHMUS\x01`, which is also
   the Noise prologue, then the Noise XX handshake in length-prefixed frames.
